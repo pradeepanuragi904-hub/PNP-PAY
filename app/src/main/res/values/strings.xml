@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">PNP Pay</string>
+    <string name="demo_mode_badge">SIMULATED DEMO</string>
+    <string name="demo_disclaimer">All balances, orders, commissions, and transactions are simulated for demonstration only.</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_payment">Payment</string>
+    <string name="nav_center">Order</string>
+    <string name="nav_statistics">Statistics</string>
+    <string name="nav_account">My Account</string>
+</resources>

@@ -1,5 +1,6 @@
 package com.example.firebase
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.util.Log
@@ -35,7 +36,6 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.example.R
 import com.example.ui.theme.TurqBorder
 import com.example.ui.theme.TurqCardWhite
 import com.example.ui.theme.TurqIcon
@@ -59,6 +59,23 @@ import kotlinx.coroutines.withContext
 fun isFirebaseConfigured(context: Context): Boolean =
   runCatching { FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)
 
+@SuppressLint("DiscouragedApi")
+private fun resolveDefaultWebClientId(context: Context): String? {
+  val packageNames =
+    listOfNotNull(
+      context.packageName.takeIf { it.isNotBlank() },
+      context.applicationContext?.packageName?.takeIf { it.isNotBlank() },
+    ).distinct()
+  for (pkg in packageNames) {
+    val resId = context.resources.getIdentifier("default_web_client_id", "string", pkg)
+    if (resId != 0) {
+      val value = runCatching { context.getString(resId) }.getOrNull()?.trim()
+      if (!value.isNullOrEmpty()) return value
+    }
+  }
+  return null
+}
+
 fun attemptAutoSignIn(
   context: Context,
   credentialManager: CredentialManager,
@@ -75,13 +92,11 @@ fun attemptAutoSignIn(
     onAuthSuccess(existingUser)
     return
   }
-  val clientId =
-    try {
-      context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-      onUnauthenticated()
-      return
-    }
+  val clientId = resolveDefaultWebClientId(context)
+  if (clientId == null) {
+    onUnauthenticated()
+    return
+  }
   val googleIdOption =
     GetGoogleIdOption.Builder()
       .setFilterByAuthorizedAccounts(true)
@@ -123,13 +138,11 @@ fun onGoogleSignInClicked(
     onAuthError("Activity context is required for Google Sign-In.")
     return
   }
-  val clientId =
-    try {
-      context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-      onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
-      return
-    }
+  val clientId = resolveDefaultWebClientId(context)
+  if (clientId == null) {
+    onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+    return
+  }
   val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
   val request = GetCredentialRequest.Builder().addCredentialOption(signInOption).build()
   scope.launch {

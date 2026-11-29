@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -65,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -72,30 +78,45 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
+import java.io.File
 import com.example.model.CurrencyType
 import com.example.model.DemoTransaction
+import com.example.model.MINIMUM_WITHDRAWAL_ERROR
 import com.example.model.PnpUiState
 import com.example.model.PromoBanner
+import com.example.model.USDT_CONFIGURED_RATE_LABEL
+import com.example.model.isCashbackTransactionRecord
+import com.example.model.isValidWithdrawalAmount
 import com.example.ui.components.DemoBadge
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpRoutes
+import com.example.ui.components.RequestDepositDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatInr
 import com.example.ui.components.formatUsdt
+import androidx.compose.ui.draw.shadow
 import com.example.ui.theme.JetBrainsMono
-import com.example.ui.theme.PnpBackground
-import com.example.ui.theme.PnpBackgroundSecondary
-import com.example.ui.theme.PnpCardWhite
 import com.example.ui.theme.PnpError
-import com.example.ui.theme.PnpGreen
-import com.example.ui.theme.PnpGreenBorder
-import com.example.ui.theme.PnpGreenDark
-import com.example.ui.theme.PnpGreenDeep
-import com.example.ui.theme.PnpGreenLight
-import com.example.ui.theme.PnpGreenSoft
-import com.example.ui.theme.PnpTextPrimary
-import com.example.ui.theme.PnpTextSecondary
+import com.example.ui.theme.TurqBackground
+import com.example.ui.theme.TurqBackgroundSecondary
+import com.example.ui.theme.TurqBannerCyan
+import com.example.ui.theme.TurqBannerMid
+import com.example.ui.theme.TurqBannerTeal
+import com.example.ui.theme.TurqBorder
+import com.example.ui.theme.TurqCardShadow
+import com.example.ui.theme.TurqCardWhite
+import com.example.ui.theme.TurqHeaderEnd
+import com.example.ui.theme.TurqHeaderStart
+import com.example.ui.theme.TurqIcon
+import com.example.ui.theme.TurqLight
+import com.example.ui.theme.TurqPrimary
+import com.example.ui.theme.TurqSoft
+import com.example.ui.theme.TurqTextPrimary
+import com.example.ui.theme.TurqTextSecondary
+import com.example.ui.theme.TurqWalletEnd
+import com.example.ui.theme.TurqWalletStart
 
 @Composable
 fun HomeScreen(
@@ -104,15 +125,32 @@ fun HomeScreen(
   onOpenUsdtPayments: () -> Unit,
   onDeposit: (Double, String) -> Unit,
   onWithdraw: (Double, String) -> Unit,
+  onOpenWithdrawal: (() -> Unit)? = null,
+  onUploadProfilePhoto: (Uri, (Boolean, String) -> Unit) -> Unit = { _, cb ->
+    cb(false, "Photo upload unavailable")
+  },
+  onRemoveProfilePhoto: ((Boolean, String) -> Unit) -> Unit = { cb ->
+    cb(false, "Photo removal unavailable")
+  },
   onShowMessage: (String) -> Unit,
 ) {
+  val context = LocalContext.current
   val clipboard = LocalClipboardManager.current
   var showDepositDialog by remember { mutableStateOf(false) }
   var showWithdrawDialog by remember { mutableStateOf(false) }
-  var showSupportDialog by remember { mutableStateOf(false) }
+  var showProfilePhotoDialog by remember { mutableStateOf(false) }
+  val photoPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+      if (uri != null) {
+        onUploadProfilePhoto(uri) { _, msg -> onShowMessage(msg) }
+      }
+    }
+  val avatarFile = remember(state.profile.avatarPath) {
+    state.profile.avatarPath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
+  }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize().background(PnpBackground),
+    modifier = Modifier.fillMaxSize().background(TurqBackground),
     contentPadding = PaddingValues(16.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
@@ -122,30 +160,45 @@ fun HomeScreen(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Image(
-          painter = painterResource(id = R.drawable.img_user_avatar),
-          contentDescription = "User profile avatar",
-          contentScale = ContentScale.Crop,
-          modifier =
-            Modifier
-              .size(48.dp)
-              .clip(CircleShape)
-              .border(2.dp, PnpGreen, CircleShape)
-              .clickable { onNavigate(PnpRoutes.ACCOUNT) }
-              .testTag("home_profile_avatar"),
-        )
+        if (avatarFile != null) {
+          AsyncImage(
+            model = avatarFile,
+            contentDescription = "User profile avatar",
+            contentScale = ContentScale.Crop,
+            placeholder = painterResource(id = R.drawable.img_user_avatar),
+            error = painterResource(id = R.drawable.img_user_avatar),
+            modifier =
+              Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .border(2.dp, TurqPrimary, CircleShape)
+                .clickable { showProfilePhotoDialog = true }
+                .testTag("home_profile_avatar"),
+          )
+        } else {
+          Image(
+            painter = painterResource(id = R.drawable.img_user_avatar),
+            contentDescription = "User profile avatar",
+            contentScale = ContentScale.Crop,
+            modifier =
+              Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .border(2.dp, TurqPrimary, CircleShape)
+                .clickable { showProfilePhotoDialog = true }
+                .testTag("home_profile_avatar"),
+          )
+        }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
               text = state.profile.displayName,
               style = MaterialTheme.typography.titleMedium,
-              color = PnpTextPrimary,
+              color = TurqTextPrimary,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.width(6.dp))
-            DemoBadge(text = "PREVIEW")
           }
           Spacer(modifier = Modifier.height(2.dp))
           Row(
@@ -166,25 +219,33 @@ fun HomeScreen(
                   fontFamily = JetBrainsMono,
                   fontWeight = FontWeight.Medium,
                 ),
-              color = PnpTextSecondary,
+              color = TurqTextSecondary,
             )
             Spacer(modifier = Modifier.width(4.dp))
             Icon(
               imageVector = Icons.Default.ContentCopy,
               contentDescription = "Copy User ID",
-              tint = PnpGreen,
+              tint = TurqIcon,
               modifier = Modifier.size(13.dp),
             )
           }
         }
         IconButton(
-          onClick = { showSupportDialog = true },
+          onClick = {
+            val intent =
+              Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/Pnppaylivechat")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+            runCatching { context.startActivity(intent) }.onFailure {
+              onShowMessage("Unable to open https://t.me/Pnppaylivechat on this device.")
+            }
+          },
           modifier = Modifier.size(48.dp).testTag("home_support_button"),
         ) {
           Icon(
             imageVector = Icons.Default.SupportAgent,
             contentDescription = "Customer support",
-            tint = PnpTextPrimary,
+            tint = TurqTextPrimary,
           )
         }
         IconButton(
@@ -207,14 +268,14 @@ fun HomeScreen(
             Icon(
               imageVector = Icons.Default.Notifications,
               contentDescription = "Notifications",
-              tint = PnpTextPrimary,
+              tint = TurqTextPrimary,
             )
           }
         }
       }
     }
 
-    // Promotional Cashback Banner Carousel (Green Emerald Theme)
+    // Promotional Cashback Banner Carousel (Cyan & Teal Gradient)
     item {
       PromoBannerCarousel(
         banners = state.banners,
@@ -222,42 +283,76 @@ fun HomeScreen(
       )
     }
 
-    // Available Balance Card — Green Gradient, White Text, White Deposit & Withdrawal Buttons
+    // Available Balance Card — Bright Turquoise Gradient, White Text, White Deposit & Withdrawal Buttons
     item {
       Surface(
         shape = RoundedCornerShape(22.dp),
         color = Color.Transparent,
-        shadowElevation = 4.dp,
-        modifier = Modifier.fillMaxWidth(),
+        shadowElevation = 0.dp,
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .shadow(
+              elevation = 12.dp,
+              shape = RoundedCornerShape(22.dp),
+              ambientColor = TurqCardShadow.copy(alpha = 0.36f),
+              spotColor = TurqCardShadow.copy(alpha = 0.36f),
+            ),
       ) {
         Box(
           modifier =
             Modifier
               .fillMaxWidth()
-              .background(Brush.linearGradient(listOf(PnpGreen, PnpGreenDark)))
-              .padding(18.dp)
+              .background(Brush.linearGradient(listOf(TurqWalletStart, TurqWalletEnd)))
         ) {
-          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Canvas(modifier = Modifier.matchParentSize()) {
+            drawCircle(
+              color = Color.White.copy(alpha = 0.14f),
+              radius = size.height * 0.65f,
+              center = Offset(size.width * 0.88f, size.height * 0.22f),
+            )
+            drawCircle(
+              color = TurqHeaderStart.copy(alpha = 0.18f),
+              radius = size.height * 0.50f,
+              center = Offset(size.width * 0.84f, size.height * 0.82f),
+            )
+          }
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                  Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onNavigate(PnpRoutes.WALLET) }
+                    .padding(vertical = 2.dp)
+                    .testTag("home_open_wallet_button"),
+              ) {
                 Icon(
                   imageVector = Icons.Default.AccountBalanceWallet,
-                  contentDescription = null,
+                  contentDescription = "Open My Wallet",
                   tint = Color.White,
                   modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                  text = "Available Balance",
-                  style = MaterialTheme.typography.labelLarge,
+                  text = "My Wallet →",
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                   color = Color.White,
                 )
               }
-              DemoBadge(text = "NON-WITHDRAWABLE PREVIEW", darkBackdrop = true)
+              DemoBadge(
+                text = "NON-WITHDRAWABLE",
+                darkBackdrop = true,
+                useTurquoiseTheme = true,
+              )
             }
 
             Column {
@@ -272,10 +367,23 @@ fun HomeScreen(
               )
               Spacer(modifier = Modifier.height(2.dp))
               Text(
-                text = "≈ ${formatUsdt(state.previewBalanceUsdt)} • Preview Balance Only",
+                text = "≈ ${formatUsdt(state.previewBalanceUsdt)} • Requires verification before withdrawal",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.9f),
+                color = Color.White.copy(alpha = 0.94f),
               )
+              Spacer(modifier = Modifier.height(6.dp))
+              Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.White.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+              ) {
+                Text(
+                  text = USDT_CONFIGURED_RATE_LABEL,
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                  color = Color.White,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp).testTag("home_usdt_rate_label"),
+                )
+              }
             }
 
             Row(
@@ -287,14 +395,15 @@ fun HomeScreen(
                 shape = RoundedCornerShape(12.dp),
                 colors =
                   ButtonDefaults.buttonColors(
-                    containerColor = PnpCardWhite,
-                    contentColor = PnpGreenDark,
+                    containerColor = TurqCardWhite,
+                    contentColor = TurqTextPrimary,
                   ),
                 modifier = Modifier.weight(1f).height(48.dp).testTag("home_deposit_button"),
               ) {
                 Icon(
                   imageVector = Icons.Default.ArrowDownward,
                   contentDescription = null,
+                  tint = TurqIcon,
                   modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -302,18 +411,19 @@ fun HomeScreen(
               }
 
               Button(
-                onClick = { showWithdrawDialog = true },
+                onClick = { onOpenWithdrawal?.invoke() ?: run { showWithdrawDialog = true } },
                 shape = RoundedCornerShape(12.dp),
                 colors =
                   ButtonDefaults.buttonColors(
-                    containerColor = PnpCardWhite,
-                    contentColor = PnpGreenDark,
+                    containerColor = TurqCardWhite,
+                    contentColor = TurqTextPrimary,
                   ),
                 modifier = Modifier.weight(1f).height(48.dp).testTag("home_withdrawal_button"),
               ) {
                 Icon(
                   imageVector = Icons.Default.ArrowUpward,
                   contentDescription = null,
+                  tint = TurqIcon,
                   modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -327,7 +437,7 @@ fun HomeScreen(
 
     // 4 Quick Shortcuts: USDT, Task, Team, Order
     item {
-      PnpCard {
+      PnpCard(useTurquoiseTheme = true) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -344,7 +454,7 @@ fun HomeScreen(
             icon = Icons.Default.TaskAlt,
             tag = "shortcut_task",
             modifier = Modifier.weight(1f),
-            onClick = { onNavigate(PnpRoutes.CASHBACK) },
+            onClick = { onNavigate(PnpRoutes.TASK_REWARD) },
           )
           HomeShortcutButton(
             label = "Team",
@@ -371,39 +481,42 @@ fun HomeScreen(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
           Text(
             text = "Recent Transactions",
             style = MaterialTheme.typography.titleLarge,
-            color = PnpTextPrimary,
+            color = TurqTextPrimary,
           )
           Text(
-            text = "Sample preview ledger (backend required for live transfers)",
+            text = "Unverified entries • Live settlements require backend verification",
             style = MaterialTheme.typography.bodySmall,
-            color = PnpTextSecondary,
+            color = TurqTextSecondary,
           )
         }
         TextButton(
-          onClick = { onNavigate(PnpRoutes.PAYMENT) },
+          onClick = { onNavigate(PnpRoutes.ORDER) },
           modifier = Modifier.testTag("home_see_all_button"),
         ) {
           Text(
             text = "See All",
-            color = PnpGreen,
+            color = TurqPrimary,
             style = MaterialTheme.typography.labelLarge,
           )
           Spacer(modifier = Modifier.width(4.dp))
           Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
             contentDescription = null,
-            tint = PnpGreen,
+            tint = TurqIcon,
             modifier = Modifier.size(16.dp),
           )
         }
       }
     }
 
-    items(state.transactions.take(4), key = { it.id }) { tx ->
+    items(
+      state.transactions.filterNot(::isCashbackTransactionRecord).take(4),
+      key = { it.id },
+    ) { tx ->
       HomeTransactionRow(
         tx = tx,
         onClick = { onNavigate(PnpRoutes.PAYMENT) },
@@ -414,14 +527,12 @@ fun HomeScreen(
   }
 
   if (showDepositDialog) {
-    PreviewActionAmountDialog(
-      title = "Request Deposit (Backend Required)",
-      subtitle =
-        "Submit a preview deposit request. Actual deposits and balance updates require a verified payment provider. Your preview balance stays ₹200.00.",
-      actionLabel = "Log Preview Request",
-      extraFieldLabel = "Preferred Method",
-      defaultExtraValue = "UPI Preview",
-      onConfirm = { amount, method ->
+    RequestDepositDialog(
+      onOpenUsdtNetworks = {
+        showDepositDialog = false
+        onNavigate(PnpRoutes.USDT_DEPOSIT)
+      },
+      onConfirmDeposit = { amount, method ->
         showDepositDialog = false
         onDeposit(amount, method)
       },
@@ -433,10 +544,11 @@ fun HomeScreen(
     PreviewActionAmountDialog(
       title = "Withdrawal Eligibility Notice",
       subtitle =
-        "The ₹200.00 shown is a non-withdrawable preview balance. Real payouts require an authorized backend and verified payment provider.",
+        "Minimum withdrawal must be more than ₹500. Real payouts require an authorized backend and verified payment provider.",
       actionLabel = "Check Eligibility",
       extraFieldLabel = "Payout UPI Handle",
       defaultExtraValue = state.profile.payoutUpi,
+      isWithdrawal = true,
       onConfirm = { amount, target ->
         showWithdrawDialog = false
         onWithdraw(amount, target)
@@ -445,52 +557,86 @@ fun HomeScreen(
     )
   }
 
-  if (showSupportDialog) {
+  if (showProfilePhotoDialog) {
     AlertDialog(
-      onDismissRequest = { showSupportDialog = false },
-      containerColor = PnpCardWhite,
-      titleContentColor = PnpTextPrimary,
-      textContentColor = PnpTextSecondary,
-      icon = {
-        Icon(
-          imageVector = Icons.Default.SupportAgent,
-          contentDescription = null,
-          tint = PnpGreen,
-          modifier = Modifier.size(32.dp),
-        )
-      },
-      title = { Text("PNP Pay Customer Support") },
+      onDismissRequest = { showProfilePhotoDialog = false },
+      containerColor = TurqCardWhite,
+      titleContentColor = TurqTextPrimary,
+      textContentColor = TurqTextSecondary,
+      title = { Text("Profile Picture") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          if (avatarFile != null) {
+            AsyncImage(
+              model = avatarFile,
+              contentDescription = "Current profile picture",
+              contentScale = ContentScale.Crop,
+              placeholder = painterResource(id = R.drawable.img_user_avatar),
+              error = painterResource(id = R.drawable.img_user_avatar),
+              modifier =
+                Modifier
+                  .size(72.dp)
+                  .clip(CircleShape)
+                  .border(2.dp, TurqPrimary, CircleShape),
+            )
+          } else {
+            Image(
+              painter = painterResource(id = R.drawable.img_user_avatar),
+              contentDescription = "Default profile picture",
+              contentScale = ContentScale.Crop,
+              modifier =
+                Modifier
+                  .size(72.dp)
+                  .clip(CircleShape)
+                  .border(2.dp, TurqPrimary, CircleShape),
+            )
+          }
           Text(
-            text = "Preview environment support desk for User ID ${state.profile.userId}.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = PnpTextPrimary,
-          )
-          Text(
-            text = "• Preview Balance: ₹200.00 (Non-withdrawable)\n• Backend Status: Frontend Preview Mode\n• Check Tutorials for step-by-step guides.",
+            text =
+              "Select a photo from your device to save as your independent profile picture for ${state.profile.displayName}.",
             style = MaterialTheme.typography.bodySmall,
           )
+          if (avatarFile != null) {
+            TextButton(
+              onClick = {
+                showProfilePhotoDialog = false
+                onRemoveProfilePhoto { _, msg -> onShowMessage(msg) }
+              },
+              modifier = Modifier.testTag("home_remove_photo_button"),
+            ) {
+              Text("Remove Photo", color = PnpError)
+            }
+          }
         }
       },
       confirmButton = {
         Button(
           onClick = {
-            showSupportDialog = false
-            onNavigate(PnpRoutes.TUTORIALS)
+            showProfilePhotoDialog = false
+            photoPickerLauncher.launch(
+              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
           },
-          colors = ButtonDefaults.buttonColors(containerColor = PnpGreen, contentColor = Color.White),
+          colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = Color.White),
+          modifier = Modifier.testTag("home_choose_photo_button"),
         ) {
-          Text("Open Tutorials")
+          Text("Upload Photo")
         }
       },
       dismissButton = {
         OutlinedButton(
-          onClick = { showSupportDialog = false },
-          border = BorderStroke(1.dp, PnpGreen),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpGreen),
+          onClick = {
+            showProfilePhotoDialog = false
+            onNavigate(PnpRoutes.ACCOUNT)
+          },
+          border = BorderStroke(1.dp, TurqPrimary),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
         ) {
-          Text("Close")
+          Text("My Account")
         }
       },
     )
@@ -513,28 +659,34 @@ private fun PromoBannerCarousel(
     ) { page ->
       val banner = banners[page]
       val gradientColors =
-        if (banner.isPurpleTheme) listOf(PnpGreen, PnpGreenDark)
-        else listOf(PnpGreenDark, PnpGreenDeep)
+        if (banner.isPurpleTheme) listOf(TurqBannerCyan, TurqBannerMid, TurqBannerTeal)
+        else listOf(TurqHeaderStart, TurqWalletStart, TurqWalletEnd)
 
       Box(
         modifier =
           Modifier
             .fillMaxSize()
+            .shadow(
+              elevation = 10.dp,
+              shape = RoundedCornerShape(20.dp),
+              ambientColor = TurqCardShadow.copy(alpha = 0.34f),
+              spotColor = TurqCardShadow.copy(alpha = 0.34f),
+            )
             .clip(RoundedCornerShape(20.dp))
             .background(Brush.linearGradient(gradientColors))
-            .border(1.dp, PnpGreenBorder, RoundedCornerShape(20.dp))
+            .border(1.dp, TurqBorder.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
             .clickable { onBannerClick(banner) }
             .testTag("promo_banner_$page")
       ) {
-        // Subtle green-white decorative circles
+        // Subtle cyan-white decorative circles
         Canvas(modifier = Modifier.fillMaxSize()) {
           drawCircle(
-            color = Color.White.copy(alpha = 0.08f),
+            color = Color.White.copy(alpha = 0.16f),
             radius = size.height * 0.7f,
             center = Offset(size.width * 0.92f, size.height * 0.25f),
           )
           drawCircle(
-            color = Color.White.copy(alpha = 0.06f),
+            color = Color.White.copy(alpha = 0.12f),
             radius = size.height * 0.45f,
             center = Offset(size.width * 0.78f, size.height * 0.85f),
           )
@@ -544,7 +696,7 @@ private fun PromoBannerCarousel(
           modifier = Modifier.fillMaxSize().padding(16.dp),
           verticalArrangement = Arrangement.SpaceBetween,
         ) {
-          DemoBadge(text = banner.tag, darkBackdrop = true)
+          DemoBadge(text = banner.tag, darkBackdrop = true, useTurquoiseTheme = true)
           Column(modifier = Modifier.fillMaxWidth(0.86f)) {
             Text(
               text = banner.title,
@@ -557,19 +709,19 @@ private fun PromoBannerCarousel(
             Text(
               text = banner.subtitle,
               style = MaterialTheme.typography.bodySmall,
-              color = Color.White.copy(alpha = 0.9f),
+              color = Color.White.copy(alpha = 0.94f),
               maxLines = 2,
               overflow = TextOverflow.Ellipsis,
             )
           }
           Surface(
             shape = RoundedCornerShape(50),
-            color = PnpCardWhite,
+            color = TurqCardWhite,
           ) {
             Text(
               text = banner.ctaLabel,
               style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-              color = PnpGreenDark,
+              color = TurqIcon,
               modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
             )
           }
@@ -590,7 +742,7 @@ private fun PromoBannerCarousel(
               .height(6.dp)
               .width(if (selected) 20.dp else 6.dp)
               .clip(CircleShape)
-              .background(if (selected) PnpGreen else PnpGreenBorder)
+              .background(if (selected) TurqPrimary else TurqBorder)
         )
       }
     }
@@ -619,14 +771,14 @@ private fun HomeShortcutButton(
         Modifier
           .size(48.dp)
           .clip(RoundedCornerShape(14.dp))
-          .background(PnpGreenSoft)
-          .border(1.dp, PnpGreenBorder, RoundedCornerShape(14.dp)),
+          .background(TurqSoft)
+          .border(1.dp, TurqBorder, RoundedCornerShape(14.dp)),
       contentAlignment = Alignment.Center,
     ) {
       Icon(
         imageVector = icon,
         contentDescription = label,
-        tint = PnpGreen,
+        tint = TurqIcon,
         modifier = Modifier.size(24.dp),
       )
     }
@@ -634,7 +786,7 @@ private fun HomeShortcutButton(
     Text(
       text = label,
       style = MaterialTheme.typography.labelMedium,
-      color = PnpTextPrimary,
+      color = TurqTextPrimary,
       maxLines = 1,
     )
   }
@@ -645,7 +797,7 @@ private fun HomeTransactionRow(
   tx: DemoTransaction,
   onClick: () -> Unit,
 ) {
-  PnpCard(onClick = onClick) {
+  PnpCard(onClick = onClick, useTurquoiseTheme = true) {
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
@@ -655,14 +807,14 @@ private fun HomeTransactionRow(
           Modifier
             .size(42.dp)
             .clip(CircleShape)
-            .background(PnpGreenLight)
-            .border(1.dp, PnpGreenBorder, CircleShape),
+            .background(TurqLight)
+            .border(1.dp, TurqBorder, CircleShape),
         contentAlignment = Alignment.Center,
       ) {
         Icon(
           imageVector = Icons.Default.AddCircleOutline,
           contentDescription = null,
-          tint = PnpGreenDark,
+          tint = TurqIcon,
           modifier = Modifier.size(22.dp),
         )
       }
@@ -671,7 +823,7 @@ private fun HomeTransactionRow(
         Text(
           text = tx.title,
           style = MaterialTheme.typography.titleSmall,
-          color = PnpTextPrimary,
+          color = TurqTextPrimary,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
@@ -679,7 +831,7 @@ private fun HomeTransactionRow(
         Text(
           text = "${tx.orderCode} • ${tx.date}",
           style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
-          color = PnpTextSecondary,
+          color = TurqTextSecondary,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
@@ -695,10 +847,10 @@ private fun HomeTransactionRow(
               fontFamily = JetBrainsMono,
               fontWeight = FontWeight.Bold,
             ),
-          color = PnpTextPrimary,
+          color = TurqTextPrimary,
         )
         Spacer(modifier = Modifier.height(4.dp))
-        StatusPill(status = tx.status)
+        StatusPill(status = tx.status, useTurquoiseTheme = true)
       }
     }
   }
@@ -711,22 +863,40 @@ private fun PreviewActionAmountDialog(
   actionLabel: String,
   extraFieldLabel: String,
   defaultExtraValue: String,
+  isWithdrawal: Boolean = false,
+  secondarySwitchLabel: String? = null,
+  onSecondarySwitch: (() -> Unit)? = null,
   onConfirm: (Double, String) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  var amountText by remember { mutableStateOf("200") }
+  var amountText by remember { mutableStateOf(if (isWithdrawal) "501" else "200") }
   var extraText by remember { mutableStateOf(defaultExtraValue) }
   var errorText by remember { mutableStateOf<String?>(null) }
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    containerColor = PnpCardWhite,
-    titleContentColor = PnpTextPrimary,
-    textContentColor = PnpTextSecondary,
+    containerColor = TurqCardWhite,
+    titleContentColor = TurqTextPrimary,
+    textContentColor = TurqTextSecondary,
     title = { Text(title) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(text = subtitle, style = MaterialTheme.typography.bodySmall)
+        if (secondarySwitchLabel != null && onSecondarySwitch != null) {
+          OutlinedButton(
+            onClick = onSecondarySwitch,
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, TurqPrimary),
+            colors =
+              ButtonDefaults.outlinedButtonColors(
+                containerColor = TurqSoft,
+                contentColor = TurqIcon,
+              ),
+            modifier = Modifier.fillMaxWidth().testTag("dialog_switch_usdt_deposit"),
+          ) {
+            Text(secondarySwitchLabel, style = MaterialTheme.typography.labelMedium)
+          }
+        }
         OutlinedTextField(
           value = amountText,
           onValueChange = {
@@ -737,10 +907,14 @@ private fun PreviewActionAmountDialog(
           singleLine = true,
           colors =
             OutlinedTextFieldDefaults.colors(
-              focusedBorderColor = PnpGreen,
-              unfocusedBorderColor = PnpGreenBorder,
-              focusedContainerColor = PnpBackgroundSecondary,
-              unfocusedContainerColor = PnpBackgroundSecondary,
+              focusedBorderColor = TurqPrimary,
+              unfocusedBorderColor = TurqBorder,
+              focusedContainerColor = TurqBackgroundSecondary,
+              unfocusedContainerColor = TurqBackgroundSecondary,
+              focusedLabelColor = TurqIcon,
+              unfocusedLabelColor = TurqTextSecondary,
+              focusedTextColor = TurqTextPrimary,
+              unfocusedTextColor = TurqTextPrimary,
             ),
           keyboardOptions =
             androidx.compose.foundation.text.KeyboardOptions(
@@ -759,10 +933,14 @@ private fun PreviewActionAmountDialog(
           singleLine = true,
           colors =
             OutlinedTextFieldDefaults.colors(
-              focusedBorderColor = PnpGreen,
-              unfocusedBorderColor = PnpGreenBorder,
-              focusedContainerColor = PnpBackgroundSecondary,
-              unfocusedContainerColor = PnpBackgroundSecondary,
+              focusedBorderColor = TurqPrimary,
+              unfocusedBorderColor = TurqBorder,
+              focusedContainerColor = TurqBackgroundSecondary,
+              unfocusedContainerColor = TurqBackgroundSecondary,
+              focusedLabelColor = TurqIcon,
+              unfocusedLabelColor = TurqTextSecondary,
+              focusedTextColor = TurqTextPrimary,
+              unfocusedTextColor = TurqTextPrimary,
             ),
           modifier = Modifier.fillMaxWidth(),
         )
@@ -781,12 +959,13 @@ private fun PreviewActionAmountDialog(
           val parsed = amountText.toDoubleOrNull()
           when {
             parsed == null || parsed <= 0.0 -> errorText = "Enter a valid positive amount."
-            parsed > 50000.0 -> errorText = "Amount exceeds preview limit (₹50,000)."
+            isWithdrawal && !isValidWithdrawalAmount(parsed) -> errorText = MINIMUM_WITHDRAWAL_ERROR
+            parsed > 50000.0 -> errorText = "Amount exceeds single request limit (₹50,000)."
             extraText.isBlank() -> errorText = "$extraFieldLabel cannot be empty."
             else -> onConfirm(parsed, extraText.trim())
           }
         },
-        colors = ButtonDefaults.buttonColors(containerColor = PnpGreen, contentColor = Color.White),
+        colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = Color.White),
         modifier = Modifier.testTag("dialog_submit_amount"),
       ) {
         Text(actionLabel)
@@ -795,8 +974,8 @@ private fun PreviewActionAmountDialog(
     dismissButton = {
       OutlinedButton(
         onClick = onDismiss,
-        border = BorderStroke(1.dp, PnpGreen),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpGreen),
+        border = BorderStroke(1.dp, TurqPrimary),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
       ) {
         Text("Cancel")
       }

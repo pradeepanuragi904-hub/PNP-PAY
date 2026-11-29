@@ -3,19 +3,32 @@ package com.example.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.CURRENT_STATS_BASELINE_VERSION
 import com.example.model.CurrencyType
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private val Context.pnpDataStore: DataStore<Preferences> by
   preferencesDataStore(name = "pnp_pay_prefs")
 
 data class FrontendPreferences(
   val preferredCurrency: CurrencyType = CurrencyType.INR,
-  val preferredScoreTier: String = "Preview Tier A (1 pt = ₹1.00 Preview)",
+  val preferredScoreTier: String = "Tier A (1 pt = ₹1.00)",
+  val isAuthenticated: Boolean = false,
+  val activeUserId: String? = null,
+  val registeredName: String? = null,
+  val registeredMobile: String? = null,
+  val registeredPasswordHash: String? = null,
+  val claimedLifetimeRewards: Set<String> = emptySet(),
+  val claimedDailyReward: Boolean = false,
 )
 
 class PnpPreferencesRepository(private val context: Context) {
@@ -23,6 +36,14 @@ class PnpPreferencesRepository(private val context: Context) {
   private object Keys {
     val PREFERRED_CURRENCY = stringPreferencesKey("preferred_currency")
     val PREFERRED_SCORE_TIER = stringPreferencesKey("preferred_score_tier")
+    val IS_AUTHENTICATED = booleanPreferencesKey("is_authenticated")
+    val ACTIVE_USER_ID = stringPreferencesKey("active_user_id")
+    val ACCOUNTS_DATABASE_JSON = stringPreferencesKey("accounts_database_json")
+    val REGISTERED_NAME = stringPreferencesKey("registered_name")
+    val REGISTERED_MOBILE = stringPreferencesKey("registered_mobile")
+    val REGISTERED_PASSWORD_HASH = stringPreferencesKey("registered_password_hash")
+    val CLAIMED_LIFETIME_REWARDS = stringSetPreferencesKey("claimed_lifetime_rewards")
+    val CLAIMED_DAILY_REWARD = booleanPreferencesKey("claimed_daily_reward")
   }
 
   val preferencesFlow: Flow<FrontendPreferences> =
@@ -31,8 +52,18 @@ class PnpPreferencesRepository(private val context: Context) {
       val currency =
         runCatching { CurrencyType.valueOf(currencyStr) }.getOrDefault(CurrencyType.INR)
       val tier =
-        prefs[Keys.PREFERRED_SCORE_TIER] ?: "Preview Tier A (1 pt = ₹1.00 Preview)"
-      FrontendPreferences(preferredCurrency = currency, preferredScoreTier = tier)
+        prefs[Keys.PREFERRED_SCORE_TIER] ?: "Tier A (1 pt = ₹1.00)"
+      FrontendPreferences(
+        preferredCurrency = currency,
+        preferredScoreTier = tier,
+        isAuthenticated = prefs[Keys.IS_AUTHENTICATED] ?: false,
+        activeUserId = prefs[Keys.ACTIVE_USER_ID],
+        registeredName = prefs[Keys.REGISTERED_NAME],
+        registeredMobile = prefs[Keys.REGISTERED_MOBILE],
+        registeredPasswordHash = prefs[Keys.REGISTERED_PASSWORD_HASH],
+        claimedLifetimeRewards = prefs[Keys.CLAIMED_LIFETIME_REWARDS] ?: emptySet(),
+        claimedDailyReward = prefs[Keys.CLAIMED_DAILY_REWARD] ?: false,
+      )
     }
 
   suspend fun savePreferredCurrency(currency: CurrencyType) {
@@ -42,4 +73,420 @@ class PnpPreferencesRepository(private val context: Context) {
   suspend fun savePreferredScoreTier(tier: String) {
     context.pnpDataStore.edit { prefs -> prefs[Keys.PREFERRED_SCORE_TIER] = tier }
   }
+
+  suspend fun saveActiveSession(userId: String?, isAuthenticated: Boolean) {
+    context.pnpDataStore.edit { prefs ->
+      prefs[Keys.IS_AUTHENTICATED] = isAuthenticated
+      if (userId.isNullOrBlank()) {
+        prefs.remove(Keys.ACTIVE_USER_ID)
+      } else {
+        prefs[Keys.ACTIVE_USER_ID] = userId
+      }
+    }
+  }
+
+  suspend fun saveAuthenticatedSession(isAuthenticated: Boolean) {
+    context.pnpDataStore.edit { prefs -> prefs[Keys.IS_AUTHENTICATED] = isAuthenticated }
+  }
+
+  suspend fun saveRegisteredAccount(name: String, mobile: String, passwordHash: String) {
+    context.pnpDataStore.edit { prefs ->
+      prefs[Keys.REGISTERED_NAME] = name
+      prefs[Keys.REGISTERED_MOBILE] = mobile
+      prefs[Keys.REGISTERED_PASSWORD_HASH] = passwordHash
+      prefs[Keys.IS_AUTHENTICATED] = true
+    }
+  }
+
+  suspend fun updateRegisteredPassword(mobile: String, newPasswordHash: String) {
+    context.pnpDataStore.edit { prefs ->
+      prefs[Keys.REGISTERED_MOBILE] = mobile
+      prefs[Keys.REGISTERED_PASSWORD_HASH] = newPasswordHash
+    }
+  }
+
+  suspend fun saveClaimedTaskRewards(claimedLifetime: Set<String>, claimedDaily: Boolean) {
+    context.pnpDataStore.edit { prefs ->
+      prefs[Keys.CLAIMED_LIFETIME_REWARDS] = claimedLifetime
+      prefs[Keys.CLAIMED_DAILY_REWARD] = claimedDaily
+    }
+  }
+
+  suspend fun readAccountsDatabaseJson(): String? {
+    return context.pnpDataStore.data.first()[Keys.ACCOUNTS_DATABASE_JSON]
+  }
+
+  suspend fun writeAccountsDatabaseJson(json: String) {
+    context.pnpDataStore.edit { prefs ->
+      prefs[Keys.ACCOUNTS_DATABASE_JSON] = json
+    }
+  }
+}
+
+class PersistedAuthDatabaseBackend(
+  private val prefsRepository: PnpPreferencesRepository,
+) : AuthDatabaseBackend {
+
+  private val mutex = Mutex()
+  private var loaded = false
+  private val mobileToUserId = mutableMapOf<String, String>()
+  private val accounts = mutableMapOf<String, StoredAccountRecord>()
+
+  private suspend fun ensureLoaded() {
+    if (loaded) return
+    val raw = prefsRepository.readAccountsDatabaseJson()
+    val payload = AccountSnapshotSerializer.decodeDatabase(raw)
+    if (payload != null) {
+      mobileToUserId.clear()
+      mobileToUserId.putAll(payload.mobileToUserId)
+      accounts.clear()
+      var migratedAny = false
+      val now = System.currentTimeMillis()
+      payload.accounts.forEach { (uid, rec) ->
+        if (rec.snapshot.statsBaselineVersion < CURRENT_STATS_BASELINE_VERSION) {
+          val migratedSnapshot = migrateSnapshotStatsBaselineIfNeeded(rec.snapshot, now)
+          accounts[uid] = rec.copy(snapshot = migratedSnapshot)
+          migratedAny = true
+        } else {
+          accounts[uid] = rec
+        }
+      }
+      if (migratedAny) {
+        flushLocked()
+      }
+    }
+    loaded = true
+  }
+
+  private suspend fun flushLocked() {
+    val encoded =
+      AccountSnapshotSerializer.encodeDatabase(
+        AccountSnapshotSerializer.AccountDatabasePayload(
+          mobileToUserId = mobileToUserId.toMap(),
+          accounts = accounts.toMap(),
+        )
+      )
+    prefsRepository.writeAccountsDatabaseJson(encoded)
+  }
+
+  override suspend fun isMobileRegistered(normalizedMobile: String): Boolean =
+    mutex.withLock {
+      ensureLoaded()
+      normalizedMobile in mobileToUserId
+    }
+
+  override suspend fun getAccountByMobile(normalizedMobile: String): StoredAccountRecord? =
+    mutex.withLock {
+      ensureLoaded()
+      val uid = mobileToUserId[normalizedMobile] ?: return@withLock null
+      accounts[uid]
+    }
+
+  override suspend fun getAccountByUserId(userId: String): StoredAccountRecord? =
+    mutex.withLock {
+      ensureLoaded()
+      accounts[userId]
+    }
+
+  override suspend fun createAccountAtomically(
+    normalizedMobile: String,
+    passwordHash: String,
+    initialSnapshotFactory: (userId: String) -> AccountSnapshot,
+  ): RegisterResult =
+    mutex.withLock {
+      ensureLoaded()
+      if (normalizedMobile in mobileToUserId) {
+        return@withLock RegisterResult.AlreadyRegistered(
+          existingMobile = normalizedMobile,
+          message = "This mobile number is already registered. Please log in to your existing account.",
+        )
+      }
+      var newUserId = AuthCrypto.generatePermanentUserId()
+      while (newUserId in accounts) {
+        newUserId = AuthCrypto.generatePermanentUserId()
+      }
+      val snapshot = initialSnapshotFactory(newUserId)
+      val record =
+        StoredAccountRecord(
+          userId = newUserId,
+          normalizedMobile = normalizedMobile,
+          passwordHash = passwordHash,
+          snapshot = snapshot,
+        )
+      mobileToUserId[normalizedMobile] = newUserId
+      accounts[newUserId] = record
+      flushLocked()
+      RegisterResult.Success(
+        account = snapshot,
+        message = "Account created with permanent ID $newUserId.",
+      )
+    }
+
+  override suspend fun updatePasswordHash(
+    userId: String,
+    newPasswordHash: String,
+    updatedAtEpochMs: Long,
+  ): Boolean =
+    mutex.withLock {
+      ensureLoaded()
+      val existing = accounts[userId] ?: return@withLock false
+      accounts[userId] =
+        existing.copy(
+          passwordHash = newPasswordHash,
+          snapshot = existing.snapshot.copy(updatedAtEpochMs = updatedAtEpochMs),
+        )
+      flushLocked()
+      true
+    }
+
+  override suspend fun updateSnapshot(snapshot: AccountSnapshot): Boolean =
+    mutex.withLock {
+      ensureLoaded()
+      val existing = accounts[snapshot.userId] ?: return@withLock false
+      accounts[snapshot.userId] = existing.copy(snapshot = snapshot)
+      flushLocked()
+      true
+    }
+
+  override suspend fun updateUserAvatarAtomically(
+    userId: String,
+    avatarPath: String?,
+    updatedAtEpochMs: Long,
+  ): AccountSnapshot? =
+    mutex.withLock {
+      ensureLoaded()
+      val existing = accounts[userId] ?: return@withLock null
+      val updatedSnapshot =
+        existing.snapshot.copy(
+          profile = existing.snapshot.profile.copy(avatarPath = avatarPath),
+          updatedAtEpochMs = updatedAtEpochMs,
+        )
+      accounts[userId] = existing.copy(snapshot = updatedSnapshot)
+      flushLocked()
+      updatedSnapshot
+    }
+
+  override suspend fun awardVerifiedDepositPointsAtomically(
+    userId: String,
+    depositTxId: String,
+    verifiedAmountInr: Double,
+    referenceCode: String,
+    noteTitle: String,
+    nowEpochMs: Long,
+    dateLabel: String,
+    monthTag: String,
+  ): DepositPointsResult =
+    mutex.withLock {
+      ensureLoaded()
+      val existing =
+        accounts[userId]
+          ?: return@withLock DepositPointsResult.Rejected("Account not found for deposit points.")
+      val res =
+        applyVerifiedDepositPointsToSnapshot(
+          snapshot = existing.snapshot,
+          depositTxId = depositTxId,
+          verifiedAmountInr = verifiedAmountInr,
+          referenceCode = referenceCode,
+          noteTitle = noteTitle,
+          nowEpochMs = nowEpochMs,
+          dateLabel = dateLabel,
+          monthTag = monthTag,
+        )
+      if (res is DepositPointsResult.Awarded) {
+        accounts[userId] = existing.copy(snapshot = res.snapshot)
+        flushLocked()
+      }
+      res
+    }
+
+  override suspend fun redeemPointsAtomically(
+    userId: String,
+    pointsToRedeem: Int,
+    requestId: String,
+    nowEpochMs: Long,
+    dateLabel: String,
+    monthTag: String,
+  ): PointsRedeemResult =
+    mutex.withLock {
+      ensureLoaded()
+      val existing =
+        accounts[userId]
+          ?: return@withLock PointsRedeemResult.Rejected("Account not found for points redemption.")
+      val res =
+        applyPointsRedemptionToSnapshot(
+          snapshot = existing.snapshot,
+          pointsToRedeem = pointsToRedeem,
+          requestId = requestId,
+          nowEpochMs = nowEpochMs,
+          dateLabel = dateLabel,
+          monthTag = monthTag,
+        )
+      if (res is PointsRedeemResult.Success) {
+        accounts[userId] = existing.copy(snapshot = res.snapshot)
+        flushLocked()
+      }
+      res
+    }
+
+  override suspend fun awardVerifiedPurchaseCoinsAtomically(
+    userId: String,
+    orderCode: String,
+    verifiedPurchaseInr: Double,
+    nowEpochMs: Long,
+    dateLabel: String,
+    monthTag: String,
+  ): PurchaseCoinsResult =
+    mutex.withLock {
+      ensureLoaded()
+      val existing =
+        accounts[userId]
+          ?: return@withLock PurchaseCoinsResult.Rejected("Account not found for purchase coins.")
+      val res =
+        applyVerifiedPurchaseCoinsToSnapshot(
+          snapshot = existing.snapshot,
+          orderCode = orderCode,
+          verifiedPurchaseInr = verifiedPurchaseInr,
+          nowEpochMs = nowEpochMs,
+          dateLabel = dateLabel,
+          monthTag = monthTag,
+        )
+      if (res is PurchaseCoinsResult.Awarded) {
+        accounts[userId] = existing.copy(snapshot = res.snapshot)
+        flushLocked()
+      }
+      res
+    }
+
+  override suspend fun reversePurchaseCoinsAndRefundAtomically(
+    userId: String,
+    orderCode: String,
+    refundInr: Double,
+    reason: String,
+    nowEpochMs: Long,
+    dateLabel: String,
+    monthTag: String,
+  ): CoinReversalResult =
+    mutex.withLock {
+      ensureLoaded()
+      val existing =
+        accounts[userId]
+          ?: return@withLock CoinReversalResult.Rejected("Account not found for refund.")
+      val res =
+        applyPurchaseRefundToSnapshot(
+          snapshot = existing.snapshot,
+          orderCode = orderCode,
+          refundInr = refundInr,
+          reason = reason,
+          nowEpochMs = nowEpochMs,
+          dateLabel = dateLabel,
+          monthTag = monthTag,
+        )
+      if (res is CoinReversalResult.Reversed) {
+        accounts[userId] = existing.copy(snapshot = res.snapshot)
+        flushLocked()
+      }
+      res
+    }
+
+  override suspend fun redeemCoinsAtomically(
+    userId: String,
+    coinsToRedeem: Int,
+    requestId: String,
+    nowEpochMs: Long,
+    dateLabel: String,
+    monthTag: String,
+  ): CoinRedeemResult =
+    mutex.withLock {
+      ensureLoaded()
+      val existing =
+        accounts[userId]
+          ?: return@withLock CoinRedeemResult.Rejected("Account not found for coin redemption.")
+      val res =
+        applyCoinRedemptionToSnapshot(
+          snapshot = existing.snapshot,
+          coinsToRedeem = coinsToRedeem,
+          requestId = requestId,
+          nowEpochMs = nowEpochMs,
+          dateLabel = dateLabel,
+          monthTag = monthTag,
+        )
+      if (res is CoinRedeemResult.Success) {
+        accounts[userId] = existing.copy(snapshot = res.snapshot)
+        flushLocked()
+      }
+      res
+    }
+
+  override suspend fun resetTeamDataAtomically(
+    userId: String,
+    nowEpochMs: Long,
+  ): TeamResetResult =
+    mutex.withLock {
+      ensureLoaded()
+      val existing =
+        accounts[userId]
+          ?: return@withLock TeamResetResult.Rejected("Account not found.")
+      val res = applyTeamResetToSnapshot(existing.snapshot, nowEpochMs)
+      if (res is TeamResetResult.Success) {
+        accounts[userId] = existing.copy(snapshot = res.snapshot)
+        flushLocked()
+      }
+      res
+    }
+
+  override suspend fun reserveWithdrawalAtomically(
+    userId: String,
+    amountInr: Double,
+    requestId: String,
+    nowEpochMs: Long,
+    allowInclusive500: Boolean,
+  ): WithdrawalReserveResult =
+    mutex.withLock {
+      ensureLoaded()
+      val existing =
+        accounts[userId]
+          ?: return@withLock WithdrawalReserveResult.Rejected("Account not found.")
+      val res =
+        applyWithdrawalReserveToSnapshot(
+          snapshot = existing.snapshot,
+          amountInr = amountInr,
+          requestId = requestId,
+          nowEpochMs = nowEpochMs,
+          allowInclusive500 = allowInclusive500,
+        )
+      if (res is WithdrawalReserveResult.Reserved) {
+        accounts[userId] = existing.copy(snapshot = res.snapshot)
+        flushLocked()
+      }
+      res
+    }
+
+  override suspend fun refundFailedWithdrawalAtomically(
+    userId: String,
+    amountInr: Double,
+    requestId: String,
+    reason: String,
+    nowEpochMs: Long,
+    dateLabel: String,
+  ): WithdrawalRefundResult =
+    mutex.withLock {
+      ensureLoaded()
+      val existing =
+        accounts[userId]
+          ?: return@withLock WithdrawalRefundResult.Rejected("Account not found.")
+      val res =
+        applyWithdrawalRefundToSnapshot(
+          snapshot = existing.snapshot,
+          amountInr = amountInr,
+          requestId = requestId,
+          reason = reason,
+          nowEpochMs = nowEpochMs,
+          dateLabel = dateLabel,
+        )
+      if (res is WithdrawalRefundResult.Refunded) {
+        accounts[userId] = existing.copy(snapshot = res.snapshot)
+        flushLocked()
+      }
+      res
+    }
 }

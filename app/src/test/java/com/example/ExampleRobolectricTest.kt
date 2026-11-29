@@ -6,6 +6,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.model.OrderStatus
 import com.example.viewmodel.PnpPayViewModel
@@ -56,7 +58,7 @@ class ExampleRobolectricTest {
   @OptIn(ExperimentalCoroutinesApi::class)
   @Test
   fun viewModel_previewBalanceRemains200_andOrderScoreMessageStatesWork() = runTest {
-    val vm = PnpPayViewModel()
+    val vm = PnpPayViewModel(enableCountdownTicker = false)
     assertEquals(200.00, vm.uiState.value.previewBalanceInr, 0.01)
     assertEquals(0.00, vm.uiState.value.actualPayableRewardInr, 0.01)
 
@@ -86,11 +88,18 @@ class ExampleRobolectricTest {
     assertTrue(continueMsg.contains("Pending Backend Review"))
     assertEquals(OrderStatus.PENDING_REVIEW, vm.uiState.value.activeOrder!!.status)
 
-    // Score rollout logs request while preserving ₹200.00 preview balance
-    val beforeScore = vm.uiState.value.currentScore
+    // Initial statistics baseline starts at ₹0 reward and 0 points
+    val initialVmState = PnpPayViewModel(enableCountdownTicker = false).uiState.value
+    assertEquals(0.00, initialVmState.previewRewardInr, 0.01)
+    assertEquals(0.00, initialVmState.currentScore, 0.01)
+
+    // After continueOrderPreview, previewRewardInr reflects ₹10.40 est. while payable reward stays ₹0.00
+    assertEquals(10.40, vm.uiState.value.previewRewardInr, 0.01)
+    assertEquals(0.00, vm.uiState.value.actualPayableRewardInr, 0.01)
+    assertEquals(0.00, vm.uiState.value.currentScore, 0.01)
     vm.rollOutScorePreview(100.0) {}
     advanceUntilIdle()
-    assertEquals(beforeScore - 100.0, vm.uiState.value.currentScore, 0.01)
+    assertEquals(0.00, vm.uiState.value.currentScore, 0.01)
     assertEquals(200.00, vm.uiState.value.previewBalanceInr, 0.01)
 
     // Mark all messages read
@@ -99,72 +108,25 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun navigation_acrossAllMainAndSecondaryScreens_rendersExpectedHeadings() {
+  fun loginScreenAndRegistrationNavigation_renderExpectedElements() {
     composeTestRule.waitForIdle()
 
-    // Home screen visible with ₹200.00 preview balance and Deposit/Withdrawal buttons
-    composeTestRule.onNodeWithText("₹200.00").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("home_deposit_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("home_withdrawal_button").assertIsDisplayed()
+    // Login screen shown at launch with Welcome Back & Login to your account
+    composeTestRule.onNodeWithTag("login_heading").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Welcome Back").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Login to your account").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("login_mobile_input").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("login_password_input").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("login_puzzle_question").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("login_refresh_puzzle").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("login_submit_button").performScrollTo().assertIsDisplayed()
 
-    // Navigate to Team via Home shortcut
-    composeTestRule.onNodeWithTag("shortcut_team").performClick()
+    // Navigate to Registration Screen
+    composeTestRule.onNodeWithTag("login_create_account_link").performScrollTo().performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Team").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("back_button").performClick()
-    composeTestRule.waitForIdle()
-
-    // Navigate to Cashback via Task shortcut
-    composeTestRule.onNodeWithTag("shortcut_task").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Cashback").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("back_button").performClick()
-    composeTestRule.waitForIdle()
-
-    // Navigate to Messages via Notification bell
-    composeTestRule.onNodeWithTag("home_notifications_button").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Message").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("back_button").performClick()
-    composeTestRule.waitForIdle()
-
-    // Bottom Navigation: Payment
-    composeTestRule.onNodeWithTag("nav_payment").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Payment History").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("payment_filter_success").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("payment_filter_failed").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("payment_filter_pending").assertIsDisplayed()
-
-    // Bottom Navigation: Center Order shortcut
-    composeTestRule.onNodeWithTag("nav_center_order").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Order").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("order_continue_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("order_cancel_button").assertIsDisplayed()
-
-    // Bottom Navigation: Statistics
-    composeTestRule.onNodeWithTag("nav_statistics").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Statistics").assertIsDisplayed()
-
-    // Bottom Navigation: My Account -> Score & Tutorials
-    composeTestRule.onNodeWithTag("nav_account").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("My Account").assertIsDisplayed()
-    composeTestRule.onNodeWithText("₹200.00 preview").assertIsDisplayed()
-
-    composeTestRule.onNodeWithTag("account_menu_score").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Score").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("back_button").performClick()
-    composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithTag("account_menu_tutorials").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Tutorials").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Sell Tutorial").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Buy Payout Order").assertIsDisplayed()
-    composeTestRule.onNodeWithText("UPI Link Tutorial").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("register_heading").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("register_name_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("register_send_otp_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("register_submit_button").performScrollTo().assertIsDisplayed()
   }
 }

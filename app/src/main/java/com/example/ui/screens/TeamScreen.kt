@@ -62,16 +62,19 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.AccountRole
 import com.example.model.PnpUiState
 import com.example.model.TeamMember
 import com.example.ui.components.DemoBadge
 import com.example.ui.components.PnpCard
+import com.example.ui.components.PnpConfirmDialog
 import com.example.ui.components.PnpTopBar
 import com.example.ui.components.formatInr
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpBackgroundSecondary
 import com.example.ui.theme.PnpCardWhite
+import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpGreen
 import com.example.ui.theme.PnpGreenBorder
 import com.example.ui.theme.PnpGreenDark
@@ -86,6 +89,9 @@ import com.example.ui.theme.PnpTextSecondary
 @Composable
 fun TeamScreen(
   state: PnpUiState,
+  onResetTeamData: ((Boolean, String) -> Unit) -> Unit = { cb ->
+    cb(false, "Unauthorized: Only the platform Owner can reset Team data.")
+  },
   onBack: () -> Unit,
   onShowMessage: (String) -> Unit,
 ) {
@@ -94,6 +100,7 @@ fun TeamScreen(
   var selectedLevelSheet by remember { mutableStateOf<String?>(null) }
   var memberSearch by remember { mutableStateOf("") }
   var showCommissionDetailsDialog by remember { mutableStateOf(false) }
+  var showResetTeamDialog by remember { mutableStateOf(false) }
 
   fun shareInviteVia(channel: String) {
     val shareText =
@@ -145,7 +152,6 @@ fun TeamScreen(
                   style = MaterialTheme.typography.titleSmall,
                   color = Color.White,
                 )
-                DemoBadge(text = "PREVIEW STATS", darkBackdrop = true)
               }
               Text(
                 text = formatInr(state.teamStats.myTotalCommissions),
@@ -307,12 +313,12 @@ fun TeamScreen(
           }
           HorizontalDivider(color = PnpGreenBorder, modifier = Modifier.padding(vertical = 8.dp))
           DetailMetricRow(
-            label = "Total Team Deposit (Sample)",
+            label = "Total Team Deposit",
             value = formatInr(state.teamStats.totalTeamDeposit),
           )
           Spacer(modifier = Modifier.height(6.dp))
           DetailMetricRow(
-            label = "My Total Commissions (Preview)",
+            label = "My Total Commissions",
             value = formatInr(state.teamStats.myTotalCommissions),
           )
           Spacer(modifier = Modifier.height(6.dp))
@@ -355,6 +361,39 @@ fun TeamScreen(
         )
       }
 
+      // Owner-Only Team Reset Control
+      if (state.accountRole == AccountRole.OWNER) {
+        item {
+          PnpCard {
+            Text(
+              text = "Owner Team Controls",
+              style = MaterialTheme.typography.titleMedium,
+              color = PnpTextPrimary,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = "Reset Team commissions and member roster. Restricted to Owner role only.",
+              style = MaterialTheme.typography.bodySmall,
+              color = PnpTextSecondary,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+              onClick = { showResetTeamDialog = true },
+              shape = RoundedCornerShape(12.dp),
+              border = BorderStroke(1.dp, PnpError),
+              colors =
+                ButtonDefaults.outlinedButtonColors(
+                  containerColor = PnpCardWhite,
+                  contentColor = PnpError,
+                ),
+              modifier = Modifier.fillMaxWidth().testTag("team_reset_button"),
+            ) {
+              Text("Reset Team Data")
+            }
+          }
+        }
+      }
+
       item { Spacer(modifier = Modifier.height(16.dp)) }
     }
   }
@@ -381,11 +420,10 @@ fun TeamScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-            text = "$levelName Members (Sample)",
+            text = "$levelName Members",
             style = MaterialTheme.typography.titleLarge,
             color = PnpTextPrimary,
           )
-          DemoBadge(text = "PREVIEW")
         }
         OutlinedTextField(
           value = memberSearch,
@@ -427,9 +465,9 @@ fun TeamScreen(
         val levelBLabel = formatRatePercent(state.teamStats.levelBRatePercent)
         val levelCLabel = formatRatePercent(state.teamStats.levelCRatePercent)
         Text(
-          "• Level B (Direct Referrals): $levelBLabel preview rate (Eligible Amount × 2 / 100).\n" +
-            "• Level C (Secondary Referrals): $levelCLabel preview rate.\n\n" +
-            "Displayed commission numbers are simulated preview figures; actual payouts require backend settlement.",
+          "• Level B (Direct Referrals): $levelBLabel rate (Eligible Amount × 2 / 100).\n" +
+            "• Level C (Secondary Referrals): $levelCLabel rate.\n\n" +
+            "Actual commission payouts require backend verification and settlement.",
           style = MaterialTheme.typography.bodyMedium,
         )
       },
@@ -441,6 +479,20 @@ fun TeamScreen(
           Text("Got It")
         }
       },
+    )
+  }
+
+  if (showResetTeamDialog) {
+    PnpConfirmDialog(
+      title = "Reset Team Data?",
+      message = "Clear team commissions and member counts to ₹0.00 / 0 Members? Only Owner accounts can execute this action.",
+      confirmLabel = "Reset Team",
+      isDestructive = true,
+      onConfirm = {
+        showResetTeamDialog = false
+        onResetTeamData { _, msg -> onShowMessage(msg) }
+      },
+      onDismiss = { showResetTeamDialog = false },
     )
   }
 }
@@ -587,7 +639,7 @@ private fun TeamLevelCard(
             color = PnpTextPrimary,
           )
           Text(
-            text = "$membersCount Sample Members",
+            text = "$membersCount Members",
             style = MaterialTheme.typography.bodySmall,
             color = PnpTextSecondary,
           )

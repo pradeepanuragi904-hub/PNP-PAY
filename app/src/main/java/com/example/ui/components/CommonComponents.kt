@@ -86,11 +86,33 @@ import com.example.ui.theme.PnpSuccess
 import com.example.ui.theme.PnpSuccessBg
 import com.example.ui.theme.PnpTextPrimary
 import com.example.ui.theme.PnpTextSecondary
+import com.example.ui.theme.TurqBorder
+import com.example.ui.theme.TurqCardShadow
+import com.example.ui.theme.TurqCardWhite
+import com.example.ui.theme.TurqHeaderEnd
+import com.example.ui.theme.TurqHeaderStart
+import com.example.ui.theme.TurqIcon
+import com.example.ui.theme.TurqLight
+import com.example.ui.theme.TurqPending
+import com.example.ui.theme.TurqPendingBg
+import com.example.ui.theme.TurqPrimary
+import com.example.ui.theme.TurqSoft
+import com.example.ui.theme.TurqSuccess
+import com.example.ui.theme.TurqSuccessBg
+import com.example.ui.theme.TurqTextPrimary
+import com.example.ui.theme.TurqTextSecondary
+import com.example.ui.theme.TurqWalletEnd
+import com.example.ui.theme.TurqWalletStart
 
 object PnpRoutes {
+  const val LOGIN = "login"
+  const val REGISTER = "register"
+  const val FORGOT_PASSWORD = "forgot_password"
   const val HOME = "home"
   const val PAYMENT = "payment"
   const val ORDER = "order"
+  const val ORDER_DETAIL = "order_detail"
+  const val BUY_ORDERS = "buy_orders"
   const val STATISTICS = "statistics"
   const val ACCOUNT = "account"
   const val TEAM = "team"
@@ -98,6 +120,10 @@ object PnpRoutes {
   const val SCORE = "score"
   const val MESSAGES = "messages"
   const val TUTORIALS = "tutorials"
+  const val USDT_DEPOSIT = "usdt_deposit"
+  const val TASK_REWARD = "task_reward"
+  const val WALLET = "wallet"
+  const val WITHDRAWAL = "withdrawal"
 }
 
 fun formatInr(amount: Double): String = "₹${String.format("%,.2f", amount)}"
@@ -113,13 +139,29 @@ fun formatCountdown(seconds: Int): String {
 
 @Composable
 fun DemoBadge(
-  text: String = "PREVIEW",
+  text: String = "VERIFIED",
   modifier: Modifier = Modifier,
   darkBackdrop: Boolean = false,
+  useTurquoiseTheme: Boolean = false,
 ) {
-  val bg = if (darkBackdrop) Color.White.copy(alpha = 0.2f) else PnpGreenSoft
-  val fg = if (darkBackdrop) Color.White else PnpGreenDark
-  val border = if (darkBackdrop) Color.White.copy(alpha = 0.45f) else PnpGreenBorder
+  val bg =
+    when {
+      darkBackdrop -> Color.White.copy(alpha = 0.22f)
+      useTurquoiseTheme -> TurqSoft
+      else -> PnpGreenSoft
+    }
+  val fg =
+    when {
+      darkBackdrop -> Color.White
+      useTurquoiseTheme -> TurqIcon
+      else -> PnpGreenDark
+    }
+  val border =
+    when {
+      darkBackdrop -> Color.White.copy(alpha = 0.55f)
+      useTurquoiseTheme -> TurqBorder
+      else -> PnpGreenBorder
+    }
   Surface(
     modifier = modifier,
     shape = RoundedCornerShape(50),
@@ -139,14 +181,21 @@ fun DemoBadge(
 fun PnpTopBar(
   title: String,
   onBack: (() -> Unit)? = null,
-  showDemoBadge: Boolean = true,
+  showDemoBadge: Boolean = false,
+  useTurquoiseTheme: Boolean = false,
   actions: @Composable RowScope.() -> Unit = {},
 ) {
   Surface(
-    color = PnpCardWhite,
+    color = Color.Transparent,
+    shadowElevation = 2.dp,
     modifier = Modifier.fillMaxWidth(),
   ) {
-    Column {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .background(Brush.horizontalGradient(listOf(TurqHeaderStart, TurqHeaderEnd)))
+    ) {
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -161,7 +210,7 @@ fun PnpTopBar(
             Icon(
               imageVector = Icons.AutoMirrored.Filled.ArrowBack,
               contentDescription = "Back",
-              tint = PnpTextPrimary,
+              tint = Color.White,
             )
           }
         } else {
@@ -171,13 +220,17 @@ fun PnpTopBar(
           Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
-            color = PnpTextPrimary,
+            color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
           if (showDemoBadge) {
             Spacer(modifier = Modifier.height(2.dp))
-            DemoBadge(text = "DEMO • PREVIEW MODE")
+            DemoBadge(
+              text = "VERIFICATION REQUIRED",
+              darkBackdrop = true,
+              useTurquoiseTheme = useTurquoiseTheme,
+            )
           }
         }
         Row(
@@ -186,7 +239,6 @@ fun PnpTopBar(
           content = actions,
         )
       }
-      HorizontalDivider(color = PnpGreenBorder)
     }
   }
 }
@@ -197,31 +249,60 @@ fun PnpCard(
   onClick: (() -> Unit)? = null,
   containerColor: Color = PnpCardWhite,
   borderColor: Color? = PnpGreenBorder,
+  useTurquoiseTheme: Boolean = false,
   content: @Composable ColumnScope.() -> Unit,
 ) {
+  val resolvedContainer =
+    if (useTurquoiseTheme && containerColor == PnpCardWhite) TurqCardWhite else containerColor
+  val resolvedBorder =
+    if (useTurquoiseTheme && borderColor == PnpGreenBorder) TurqBorder else borderColor
+  val cardModifier =
+    modifier
+      .fillMaxWidth()
+      .then(
+        if (useTurquoiseTheme) {
+          Modifier.shadow(
+            elevation = 8.dp,
+            shape = RoundedCornerShape(18.dp),
+            ambientColor = TurqCardShadow.copy(alpha = 0.28f),
+            spotColor = TurqCardShadow.copy(alpha = 0.28f),
+          )
+        } else {
+          Modifier
+        }
+      )
+      .then(
+        if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+      )
   Card(
-    modifier =
-      modifier
-        .fillMaxWidth()
-        .then(
-          if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-        ),
+    modifier = cardModifier,
     shape = RoundedCornerShape(18.dp),
-    colors = CardDefaults.cardColors(containerColor = containerColor),
-    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-    border = borderColor?.let { BorderStroke(1.dp, it) },
+    colors = CardDefaults.cardColors(containerColor = resolvedContainer),
+    elevation = CardDefaults.cardElevation(defaultElevation = if (useTurquoiseTheme) 0.dp else 2.dp),
+    border = resolvedBorder?.let { BorderStroke(1.dp, it) },
   ) {
     Column(modifier = Modifier.padding(16.dp), content = content)
   }
 }
 
 @Composable
-fun StatusPill(status: TxStatus) {
+fun StatusPill(
+  status: TxStatus,
+  useTurquoiseTheme: Boolean = false,
+) {
   val (bg, fg, border) =
-    when (status) {
-      TxStatus.SUCCESS -> Triple(PnpSuccessBg, PnpSuccess, PnpGreenBorder)
-      TxStatus.FAILED -> Triple(PnpErrorBg, PnpError, PnpError.copy(alpha = 0.35f))
-      TxStatus.PENDING -> Triple(PnpPendingBg, PnpPending, PnpGreenBorder)
+    if (useTurquoiseTheme) {
+      when (status) {
+        TxStatus.SUCCESS -> Triple(TurqSuccessBg, TurqSuccess, TurqSuccess.copy(alpha = 0.35f))
+        TxStatus.FAILED -> Triple(PnpErrorBg, PnpError, PnpError.copy(alpha = 0.35f))
+        TxStatus.PENDING -> Triple(TurqPendingBg, TurqPending, TurqPending.copy(alpha = 0.35f))
+      }
+    } else {
+      when (status) {
+        TxStatus.SUCCESS -> Triple(PnpSuccessBg, PnpSuccess, PnpSuccess.copy(alpha = 0.35f))
+        TxStatus.FAILED -> Triple(PnpErrorBg, PnpError, PnpError.copy(alpha = 0.35f))
+        TxStatus.PENDING -> Triple(PnpPendingBg, PnpPending, PnpPending.copy(alpha = 0.35f))
+      }
     }
   Surface(
     shape = RoundedCornerShape(50),
@@ -241,9 +322,9 @@ fun StatusPill(status: TxStatus) {
 fun OrderStatusPill(status: OrderStatus) {
   val (bg, fg, border) =
     when (status) {
-      OrderStatus.AWAITING_PAYMENT -> Triple(PnpGreenSoft, PnpGreenDark, PnpGreenBorder)
-      OrderStatus.PENDING_REVIEW -> Triple(PnpGreenLight, PnpGreenDark, PnpGreenBorder)
-      OrderStatus.COMPLETED -> Triple(PnpSuccessBg, PnpSuccess, PnpGreenBorder)
+      OrderStatus.AWAITING_PAYMENT -> Triple(PnpPendingBg, PnpPending, PnpPending.copy(alpha = 0.35f))
+      OrderStatus.PENDING_REVIEW -> Triple(PnpPendingBg, PnpPending, PnpPending.copy(alpha = 0.35f))
+      OrderStatus.COMPLETED -> Triple(PnpSuccessBg, PnpSuccess, PnpSuccess.copy(alpha = 0.35f))
       OrderStatus.CANCELLED -> Triple(PnpErrorBg, PnpError, PnpError.copy(alpha = 0.35f))
     }
   Surface(
@@ -377,12 +458,19 @@ fun PnpBottomBar(
   onNavigate: (String) -> Unit,
 ) {
   Surface(
-    color = PnpCardWhite,
-    shadowElevation = 10.dp,
-    modifier = Modifier.fillMaxWidth(),
+    color = TurqCardWhite,
+    shadowElevation = 0.dp,
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .shadow(
+          elevation = 12.dp,
+          ambientColor = TurqCardShadow.copy(alpha = 0.30f),
+          spotColor = TurqCardShadow.copy(alpha = 0.30f),
+        ),
   ) {
     Column {
-      HorizontalDivider(color = PnpGreenBorder)
+      HorizontalDivider(color = TurqBorder)
       Row(
         modifier =
           Modifier
@@ -394,7 +482,9 @@ fun PnpBottomBar(
         horizontalArrangement = Arrangement.SpaceAround,
       ) {
         mainTabs.forEachIndexed { index, tab ->
-          val isSelected = currentRoute == tab.route
+          val isSelected =
+            currentRoute == tab.route ||
+              (tab.route == PnpRoutes.ORDER && currentRoute == PnpRoutes.ORDER_DETAIL)
           if (index == 2) {
             // Larger & highlighted center Order icon
             Column(
@@ -411,14 +501,19 @@ fun PnpBottomBar(
                   Modifier
                     .offset(y = (-6).dp)
                     .size(54.dp)
-                    .shadow(8.dp, CircleShape)
+                    .shadow(
+                      elevation = 10.dp,
+                      shape = CircleShape,
+                      ambientColor = TurqCardShadow.copy(alpha = 0.50f),
+                      spotColor = TurqCardShadow.copy(alpha = 0.50f),
+                    )
                     .clip(CircleShape)
                     .background(
-                      Brush.linearGradient(listOf(PnpGreen, PnpGreenDark))
+                      Brush.linearGradient(listOf(TurqWalletStart, TurqWalletEnd))
                     )
                     .border(
                       width = if (isSelected) 2.5.dp else 1.5.dp,
-                      color = if (isSelected) PnpGreenLight else Color.White,
+                      color = if (isSelected) TurqLight else Color.White,
                       shape = CircleShape,
                     ),
                 contentAlignment = Alignment.Center,
@@ -437,7 +532,7 @@ fun PnpBottomBar(
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.sp,
                   ),
-                color = if (isSelected) PnpGreen else PnpTextSecondary,
+                color = if (isSelected) TurqPrimary else TurqTextPrimary,
                 maxLines = 1,
                 modifier = Modifier.offset(y = (-4).dp),
               )
@@ -458,14 +553,14 @@ fun PnpBottomBar(
                 modifier =
                   Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(if (isSelected) PnpGreenLight else Color.Transparent)
+                    .background(if (isSelected) TurqSoft else Color.Transparent)
                     .padding(horizontal = 12.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
               ) {
                 Icon(
                   imageVector = if (isSelected) tab.activeIcon else tab.inactiveIcon,
                   contentDescription = tab.label,
-                  tint = if (isSelected) PnpGreen else PnpTextSecondary,
+                  tint = if (isSelected) TurqPrimary else TurqTextPrimary,
                   modifier = Modifier.size(22.dp),
                 )
               }
@@ -477,7 +572,7 @@ fun PnpBottomBar(
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 10.sp,
                   ),
-                color = if (isSelected) PnpGreen else PnpTextSecondary,
+                color = if (isSelected) TurqPrimary else TurqTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -495,12 +590,14 @@ fun PnpNavigationRail(
   onNavigate: (String) -> Unit,
 ) {
   NavigationRail(
-    containerColor = PnpCardWhite,
-    modifier = Modifier.border(1.dp, PnpGreenBorder),
+    containerColor = TurqCardWhite,
+    modifier = Modifier.border(1.dp, TurqBorder),
   ) {
     Spacer(modifier = Modifier.height(16.dp))
     mainTabs.forEach { tab ->
-      val isSelected = currentRoute == tab.route
+      val isSelected =
+        currentRoute == tab.route ||
+          (tab.route == PnpRoutes.ORDER && currentRoute == PnpRoutes.ORDER_DETAIL)
       NavigationRailItem(
         selected = isSelected,
         onClick = { onNavigate(tab.route) },
@@ -513,11 +610,11 @@ fun PnpNavigationRail(
         label = { Text(tab.label, maxLines = 1) },
         colors =
           NavigationRailItemDefaults.colors(
-            selectedIconColor = PnpGreen,
-            selectedTextColor = PnpGreen,
-            unselectedIconColor = PnpTextSecondary,
-            unselectedTextColor = PnpTextSecondary,
-            indicatorColor = PnpGreenLight,
+            selectedIconColor = TurqPrimary,
+            selectedTextColor = TurqPrimary,
+            unselectedIconColor = TurqTextPrimary,
+            unselectedTextColor = TurqTextPrimary,
+            indicatorColor = TurqSoft,
           ),
         modifier = Modifier.testTag(tab.tag),
       )
@@ -531,14 +628,19 @@ fun PnpConfirmDialog(
   message: String,
   confirmLabel: String,
   isDestructive: Boolean = false,
+  useTurquoiseTheme: Boolean = false,
   onConfirm: () -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val cardBg = if (useTurquoiseTheme) TurqCardWhite else PnpCardWhite
+  val titleFg = if (useTurquoiseTheme) TurqTextPrimary else PnpTextPrimary
+  val bodyFg = if (useTurquoiseTheme) TurqTextSecondary else PnpTextSecondary
+  val accent = if (useTurquoiseTheme) TurqPrimary else PnpGreen
   AlertDialog(
     onDismissRequest = onDismiss,
-    containerColor = PnpCardWhite,
-    titleContentColor = PnpTextPrimary,
-    textContentColor = PnpTextSecondary,
+    containerColor = cardBg,
+    titleContentColor = titleFg,
+    textContentColor = bodyFg,
     title = { Text(title, style = MaterialTheme.typography.titleLarge) },
     text = { Text(message, style = MaterialTheme.typography.bodyMedium) },
     confirmButton = {
@@ -546,7 +648,7 @@ fun PnpConfirmDialog(
         onClick = onConfirm,
         colors =
           ButtonDefaults.buttonColors(
-            containerColor = if (isDestructive) PnpError else PnpGreen,
+            containerColor = if (isDestructive) PnpError else accent,
             contentColor = Color.White,
           ),
         modifier = Modifier.testTag("dialog_confirm_button"),
@@ -557,11 +659,11 @@ fun PnpConfirmDialog(
     dismissButton = {
       OutlinedButton(
         onClick = onDismiss,
-        border = BorderStroke(1.dp, PnpGreen),
+        border = BorderStroke(1.dp, accent),
         colors =
           ButtonDefaults.outlinedButtonColors(
-            containerColor = PnpCardWhite,
-            contentColor = PnpGreen,
+            containerColor = cardBg,
+            contentColor = if (useTurquoiseTheme) TurqIcon else accent,
           ),
         modifier = Modifier.testTag("dialog_cancel_button"),
       ) {

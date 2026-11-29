@@ -1,0 +1,535 @@
+package com.example.data
+
+import com.example.BuildConfig
+import com.example.model.TxStatus
+import com.example.model.UpiAccount
+import com.example.model.UpiProvider
+import com.example.model.WalletTransactionRecord
+import com.example.model.WalletTxType
+import com.example.model.isValidUpiId
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+sealed class WalletLoadResult {
+  data class Loaded(
+    val balanceInr: Double?,
+    val upiAccounts: List<UpiAccount>?,
+    val transactions: List<WalletTransactionRecord>?,
+    val message: String,
+  ) : WalletLoadResult()
+
+  data class Error(val message: String) : WalletLoadResult()
+}
+
+sealed class WalletUpiMutationResult {
+  data class Saved(
+    val account: UpiAccount,
+    val message: String,
+  ) : WalletUpiMutationResult()
+
+  data class Deleted(
+    val id: String,
+    val message: String,
+  ) : WalletUpiMutationResult()
+
+  data class Rejected(val reason: String) : WalletUpiMutationResult()
+}
+
+sealed class WalletDepositResult {
+  data class GatewayRedirect(
+    val paymentUrl: String,
+    val transaction: WalletTransactionRecord,
+    val message: String,
+  ) : WalletDepositResult()
+
+  data class PendingVerification(
+    val transaction: WalletTransactionRecord,
+    val message: String,
+  ) : WalletDepositResult()
+
+  data class Rejected(val reason: String) : WalletDepositResult()
+}
+
+sealed class WalletDepositVerifyResult {
+  data class Verified(
+    val transaction: WalletTransactionRecord,
+    val verifiedAmountInr: Double,
+    val message: String,
+  ) : WalletDepositVerifyResult()
+
+  data class Pending(val message: String) : WalletDepositVerifyResult()
+
+  data class Rejected(val reason: String) : WalletDepositVerifyResult()
+}
+
+sealed class WalletPayoutResult {
+  data class Submitted(
+    val transaction: WalletTransactionRecord,
+    val message: String,
+  ) : WalletPayoutResult()
+
+  data class Rejected(val reason: String) : WalletPayoutResult()
+}
+
+interface WalletService {
+  val isBackendConfigured: Boolean
+
+  suspend fun fetchWallet(userId: String): WalletLoadResult
+
+  suspend fun saveUpiAccount(
+    userId: String,
+    provider: UpiProvider,
+    upiId: String,
+    existingAccounts: List<UpiAccount>,
+  ): WalletUpiMutationResult
+
+  suspend fun deleteUpiAccount(
+    userId: String,
+    upiAccountId: String,
+  ): WalletUpiMutationResult
+
+  suspend fun initiateDeposit(
+    userId: String,
+    amountInr: Double,
+  ): WalletDepositResult
+
+  suspend fun verifyDepositStatus(
+    userId: String,
+    transactionId: String,
+  ): WalletDepositVerifyResult
+
+  suspend fun submitPayout(
+    userId: String,
+    amountInr: Double,
+    upiAccount: UpiAccount,
+    availableBalanceInr: Double,
+    requestId: String = "wdr-default-${upiAccount.id}-${amountInr.toInt()}",
+    allowInclusive500: Boolean = false,
+  ): WalletPayoutResult
+}
+
+class DefaultWalletService(
+  private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+  private val backendBaseUrl: String = BuildConfig.AUTH_API_BASE_URL,
+  private val nowMillis: () -> Long = { System.currentTimeMillis() },
+) : WalletService {
+
+  private val baseApiUrl: String
+    get() = backendBaseUrl.trim().trimEnd('/')
+
+  override val isBackendConfigured: Boolean
+    get() = baseApiUrl.isNotEmpty()
+
+  override suspend fun fetchWallet(userId: String): WalletLoadResult =
+    withContext(ioDispatcher) {
+      if (!isBackendConfigured) {
+        return@withContext WalletLoadResult.Loaded(
+          balanceInr = null,
+          upiAccounts = null,
+          transactions = null,
+          message = "Wallet synced with saved account data.",
+        )
+      }
+      runCatching {
+        val resp = requestJson("GET", "$baseApiUrl/api/wallet?userId=${encodeQuery(userId)}", null)
+        if (resp.statusCode !in 200..299) {
+          return@withContext WalletLoadResult.Error(
+            parseErrorMessage(resp.body) ?: "Wallet load failed (HTTP ${resp.statusCode})."
+          )
+        }
+        val parsed = PnpJson.parseObject(resp.body)
+          ?: return@withContext WalletLoadResult.Error("Invalid wallet server response.")
+        val balance = (parsed["balance"] as? Number)?.toDouble()
+        val upis =
+          ((parsed["upiAccounts"] as? List<*>) ?: emptyList<Any?>()).mapNotNull { entry ->
+            val m = entry as? Map<*, *> ?: return@mapNotNull null
+            val id = m["id"] as? String ?: return@mapNotNull null
+            val providerRaw = m["provider"] as? String ?: return@mapNotNull null
+            val provider =
+              UpiProvider.entries.firstOrNull {
+                it.id.equals(providerRaw, ignoreCase = true) ||
+                  it.name.equals(providerRaw, ignoreCase = true)
+              } ?: UpiProvider.PHONEPE
+            val upiId = m["upiId"] as? String ?: return@mapNotNull null
+            UpiAccount(id = id, provider = provider, upiId = upiId)
+          }
+        val txs =
+          ((parsed["transactions"] as? List<*>) ?: emptyList<Any?>()).mapNotNull { entry ->
+            val m = entry as? Map<*, *> ?: return@mapNotNull null
+            val id = m["id"] as? String ?: return@mapNotNull null
+            val typeRaw = (m["type"] as? String).orEmpty()
+            val type =
+              if (typeRaw.equals("payout", ignoreCase = true)) WalletTxType.PAYOUT
+              else WalletTxType.DEPOSIT
+            val amount = (m["amount"] as? Number)?.toDouble() ?: 0.0
+            val statusRaw = (m["status"] as? String).orEmpty().uppercase()
+            val status =
+              when (statusRaw) {
+                "SUCCESS" -> TxStatus.SUCCESS
+                "FAILED" -> TxStatus.FAILED
+                else -> TxStatus.PENDING
+              }
+            val createdAt = m["createdAt"] as? String ?: ""
+            val createdAtEpochMs = (m["createdAtEpochMs"] as? Number)?.toLong() ?: nowMillis()
+            WalletTransactionRecord(
+              id = id,
+              type = type,
+              amount = amount,
+              status = status,
+              createdAt = createdAt,
+              createdAtEpochMs = createdAtEpochMs,
+            )
+          }
+        WalletLoadResult.Loaded(
+          balanceInr = balance,
+          upiAccounts = upis,
+          transactions = txs,
+          message = "Wallet refreshed from backend.",
+        )
+      }.getOrElse { err ->
+        WalletLoadResult.Error(err.message ?: "Unable to connect to wallet backend.")
+      }
+    }
+
+  override suspend fun saveUpiAccount(
+    userId: String,
+    provider: UpiProvider,
+    upiId: String,
+    existingAccounts: List<UpiAccount>,
+  ): WalletUpiMutationResult =
+    withContext(ioDispatcher) {
+      val cleanUpi = upiId.trim()
+      if (!isValidUpiId(cleanUpi)) {
+        return@withContext WalletUpiMutationResult.Rejected(
+          "Enter a valid UPI ID (example: name@upi)."
+        )
+      }
+      val duplicate =
+        existingAccounts.any {
+          it.provider == provider && it.upiId.equals(cleanUpi, ignoreCase = true)
+        }
+      if (duplicate) {
+        return@withContext WalletUpiMutationResult.Rejected(
+          "$cleanUpi is already saved under ${provider.displayName}."
+        )
+      }
+
+      if (!isBackendConfigured) {
+        val created =
+          UpiAccount(
+            id = "upi-${nowMillis()}-${(100..999).random()}",
+            provider = provider,
+            upiId = cleanUpi,
+          )
+        return@withContext WalletUpiMutationResult.Saved(
+          account = created,
+          message = "UPI ID saved successfully.",
+        )
+      }
+
+      runCatching {
+        val payload =
+          PnpJson.encode(
+            linkedMapOf(
+              "userId" to userId,
+              "provider" to provider.id,
+              "upiId" to cleanUpi,
+            )
+          )
+        val resp = requestJson("POST", "$baseApiUrl/api/wallet/upi", payload)
+        if (resp.statusCode !in 200..299) {
+          return@withContext WalletUpiMutationResult.Rejected(
+            parseErrorMessage(resp.body) ?: "Failed to save UPI ID (HTTP ${resp.statusCode})."
+          )
+        }
+        val parsed = PnpJson.parseObject(resp.body)
+        val returnedId = (parsed?.get("id") as? String) ?: "upi-${nowMillis()}"
+        WalletUpiMutationResult.Saved(
+          account = UpiAccount(id = returnedId, provider = provider, upiId = cleanUpi),
+          message = "UPI ID saved successfully.",
+        )
+      }.getOrElse { err ->
+        WalletUpiMutationResult.Rejected(err.message ?: "Failed to save UPI ID.")
+      }
+    }
+
+  override suspend fun deleteUpiAccount(
+    userId: String,
+    upiAccountId: String,
+  ): WalletUpiMutationResult =
+    withContext(ioDispatcher) {
+      if (upiAccountId.isBlank()) {
+        return@withContext WalletUpiMutationResult.Rejected("Invalid UPI account ID.")
+      }
+      if (!isBackendConfigured) {
+        return@withContext WalletUpiMutationResult.Deleted(
+          id = upiAccountId,
+          message = "UPI ID removed.",
+        )
+      }
+      runCatching {
+        val resp =
+          requestJson(
+            "DELETE",
+            "$baseApiUrl/api/wallet/upi/${encodeQuery(upiAccountId)}?userId=${encodeQuery(userId)}",
+            null,
+          )
+        if (resp.statusCode !in 200..299) {
+          return@withContext WalletUpiMutationResult.Rejected(
+            parseErrorMessage(resp.body) ?: "Unable to delete UPI ID (HTTP ${resp.statusCode})."
+          )
+        }
+        WalletUpiMutationResult.Deleted(
+          id = upiAccountId,
+          message = "UPI ID removed.",
+        )
+      }.getOrElse { err ->
+        WalletUpiMutationResult.Rejected(err.message ?: "Unable to remove UPI ID.")
+      }
+    }
+
+  override suspend fun initiateDeposit(
+    userId: String,
+    amountInr: Double,
+  ): WalletDepositResult =
+    withContext(ioDispatcher) {
+      if (!amountInr.isFinite() || amountInr < 1.0) {
+        return@withContext WalletDepositResult.Rejected(
+          "Enter a valid amount of at least ₹1."
+        )
+      }
+
+      val now = nowMillis()
+      val txId = "wtx-in-$now"
+      val createdAt = formatEpoch(now)
+
+      if (!isBackendConfigured) {
+        val pendingTx =
+          WalletTransactionRecord(
+            id = txId,
+            type = WalletTxType.DEPOSIT,
+            amount = amountInr,
+            status = TxStatus.PENDING,
+            createdAt = createdAt,
+            note = "Pending payment gateway verification",
+            createdAtEpochMs = now,
+          )
+        return@withContext WalletDepositResult.PendingVerification(
+          transaction = pendingTx,
+          message =
+            "Pay In request for ₹${String.format("%,.2f", amountInr)} logged as Pending Verification. Live payment gateway checkout requires connecting AUTH_API_BASE_URL; balance and points remain unchanged until verified.",
+        )
+      }
+
+      runCatching {
+        val payload = PnpJson.encode(linkedMapOf("userId" to userId, "amount" to amountInr))
+        val resp = requestJson("POST", "$baseApiUrl/api/wallet/deposit", payload)
+        if (resp.statusCode !in 200..299) {
+          return@withContext WalletDepositResult.Rejected(
+            parseErrorMessage(resp.body) ?: "Pay In failed (HTTP ${resp.statusCode})."
+          )
+        }
+        val parsed = PnpJson.parseObject(resp.body)
+        val paymentUrl = (parsed?.get("paymentUrl") as? String)?.trim().orEmpty()
+        if (!paymentUrl.startsWith("https://") && !paymentUrl.startsWith("http://")) {
+          return@withContext WalletDepositResult.Rejected(
+            "Payment gateway URL is unavailable or invalid."
+          )
+        }
+        val pendingTx =
+          WalletTransactionRecord(
+            id = (parsed?.get("transactionId") as? String) ?: txId,
+            type = WalletTxType.DEPOSIT,
+            amount = amountInr,
+            status = TxStatus.PENDING,
+            createdAt = createdAt,
+            note = "Redirected to payment gateway",
+            createdAtEpochMs = now,
+          )
+        WalletDepositResult.GatewayRedirect(
+          paymentUrl = paymentUrl,
+          transaction = pendingTx,
+          message = "Opening secure payment gateway...",
+        )
+      }.getOrElse { err ->
+        WalletDepositResult.Rejected(err.message ?: "Pay In request failed.")
+      }
+    }
+
+  override suspend fun verifyDepositStatus(
+    userId: String,
+    transactionId: String,
+  ): WalletDepositVerifyResult =
+    withContext(ioDispatcher) {
+      val cleanTxId = transactionId.trim()
+      if (cleanTxId.isEmpty()) {
+        return@withContext WalletDepositVerifyResult.Rejected("Missing deposit transaction ID.")
+      }
+      if (!isBackendConfigured) {
+        return@withContext WalletDepositVerifyResult.Pending(
+          "Live gateway verification requires AUTH_API_BASE_URL. Points are awarded automatically once verified."
+        )
+      }
+      runCatching {
+        val resp =
+          requestJson(
+            "GET",
+            "$baseApiUrl/api/wallet/deposit/verify?userId=${encodeQuery(userId)}&transactionId=${encodeQuery(cleanTxId)}",
+            null,
+          )
+        if (resp.statusCode !in 200..299) {
+          return@withContext WalletDepositVerifyResult.Rejected(
+            parseErrorMessage(resp.body) ?: "Verification failed (HTTP ${resp.statusCode})."
+          )
+        }
+        val parsed = PnpJson.parseObject(resp.body)
+          ?: return@withContext WalletDepositVerifyResult.Rejected("Invalid verification response.")
+        val statusRaw = (parsed["status"] as? String).orEmpty().uppercase()
+        val amount = (parsed["amount"] as? Number)?.toDouble() ?: 0.0
+        val now = nowMillis()
+        when (statusRaw) {
+          "SUCCESS", "VERIFIED" -> {
+            val verifiedTx =
+              WalletTransactionRecord(
+                id = cleanTxId,
+                type = WalletTxType.DEPOSIT,
+                amount = amount,
+                status = TxStatus.SUCCESS,
+                createdAt = (parsed["createdAt"] as? String) ?: formatEpoch(now),
+                note = "Verified deposit",
+                createdAtEpochMs = now,
+              )
+            WalletDepositVerifyResult.Verified(
+              transaction = verifiedTx,
+              verifiedAmountInr = amount,
+              message = "Deposit verified by backend.",
+            )
+          }
+          "FAILED", "REJECTED" -> {
+            WalletDepositVerifyResult.Rejected(
+              (parsed["message"] as? String) ?: "Deposit failed verification."
+            )
+          }
+          else -> {
+            WalletDepositVerifyResult.Pending(
+              (parsed["message"] as? String) ?: "Deposit is still pending verification."
+            )
+          }
+        }
+      }.getOrElse { err ->
+        WalletDepositVerifyResult.Rejected(err.message ?: "Unable to verify deposit status.")
+      }
+    }
+
+  override suspend fun submitPayout(
+    userId: String,
+    amountInr: Double,
+    upiAccount: UpiAccount,
+    availableBalanceInr: Double,
+    requestId: String,
+    allowInclusive500: Boolean,
+  ): WalletPayoutResult =
+    withContext(ioDispatcher) {
+      val validAmount =
+        if (allowInclusive500) {
+          amountInr.isFinite() && amountInr >= com.example.model.WITHDRAWAL_INR_MANUAL_MIN - 1e-6
+        } else {
+          com.example.model.isValidWithdrawalAmount(amountInr)
+        }
+      if (!validAmount) {
+        return@withContext WalletPayoutResult.Rejected(
+          if (allowInclusive500) "Minimum withdrawal is ₹500." else com.example.model.MINIMUM_WITHDRAWAL_ERROR
+        )
+      }
+      if (amountInr > availableBalanceInr + 1e-6) {
+        return@withContext WalletPayoutResult.Rejected(
+          "Insufficient wallet balance for this payout."
+        )
+      }
+
+      val now = nowMillis()
+      val txId = "wtx-out-$now"
+      val createdAt = formatEpoch(now)
+
+      if (!isBackendConfigured) {
+        return@withContext WalletPayoutResult.Rejected(
+          "Live bank payout requires an authorized backend configured via AUTH_API_BASE_URL. No funds were deducted."
+        )
+      }
+
+      runCatching {
+        val payload =
+          PnpJson.encode(
+            linkedMapOf(
+              "userId" to userId,
+              "amount" to amountInr,
+              "upiAccountId" to upiAccount.id,
+              "requestId" to requestId,
+            )
+          )
+        val resp = requestJson("POST", "$baseApiUrl/api/wallet/payout", payload)
+        if (resp.statusCode !in 200..299) {
+          return@withContext WalletPayoutResult.Rejected(
+            parseErrorMessage(resp.body) ?: "Payout failed (HTTP ${resp.statusCode})."
+          )
+        }
+        val parsed = PnpJson.parseObject(resp.body)
+        val msg =
+          (parsed?.get("message") as? String)?.takeIf { it.isNotBlank() }
+            ?: "Payout request submitted."
+        val pendingTx =
+          WalletTransactionRecord(
+            id = (parsed?.get("transactionId") as? String) ?: txId,
+            type = WalletTxType.PAYOUT,
+            amount = amountInr,
+            status = TxStatus.PENDING,
+            createdAt = createdAt,
+            note = "${upiAccount.provider.displayName} • ${upiAccount.upiId}",
+            createdAtEpochMs = now,
+          )
+        WalletPayoutResult.Submitted(transaction = pendingTx, message = msg)
+      }.getOrElse { err ->
+        WalletPayoutResult.Rejected(err.message ?: "Payout failed.")
+      }
+    }
+
+  private fun formatEpoch(epochMs: Long): String {
+    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+    return fmt.format(java.util.Date(epochMs))
+  }
+
+  private data class HttpResp(val statusCode: Int, val body: String)
+
+  private fun requestJson(method: String, urlString: String, jsonBody: String?): HttpResp {
+    val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+      requestMethod = method
+      connectTimeout = 8000
+      readTimeout = 8000
+      setRequestProperty("Accept", "application/json")
+      if (jsonBody != null) {
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json")
+      }
+    }
+    try {
+      if (jsonBody != null) {
+        conn.outputStream.use { os -> os.write(jsonBody.toByteArray(Charsets.UTF_8)) }
+      }
+      val code = conn.responseCode
+      val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+      val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+      return HttpResp(statusCode = code, body = text)
+    } finally {
+      conn.disconnect()
+    }
+  }
+
+  private fun parseErrorMessage(body: String): String? =
+    PnpJson.parseObject(body)?.get("message") as? String
+
+  private fun encodeQuery(value: String): String =
+    java.net.URLEncoder.encode(value, Charsets.UTF_8.name())
+}

@@ -1,0 +1,401 @@
+package com.example.firebase
+
+import androidx.annotation.Keep
+import com.example.model.BuyOrderRecord
+import com.example.model.CurrencyType
+import com.example.model.DemoOrder
+import com.example.model.DemoTransaction
+import com.example.model.OrderStatus
+import com.example.model.TransactionTab
+import com.example.model.TxStatus
+import com.example.model.UpiAccount
+import com.example.model.UpiProvider
+import com.example.model.UsdtDepositRecord
+import com.example.model.UsdtNetwork
+import com.example.model.WithdrawalMethodOption
+import com.example.model.WithdrawalRecord
+import com.example.model.WithdrawalStatusStage
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.IgnoreExtraProperties
+
+internal inline fun <reified T : Enum<T>> safeEnumValue(raw: String?, default: T): T {
+  if (raw.isNullOrBlank()) return default
+  return enumValues<T>().firstOrNull { it.name == raw } ?: default
+}
+
+internal fun sanitizeFirestoreDocId(raw: String): String {
+  val cleaned = raw.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+  return cleaned.take(128).ifEmpty { "doc_${System.currentTimeMillis()}" }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreUserAccount(
+  val uid: String = "",
+  val displayName: String = "",
+  val email: String? = null,
+  val mobileNumber: String? = null,
+  val pnpAccountId: String = "",
+  val tierLabel: String = "Standard Member",
+  val invitationCode: String = "",
+  val invitationLink: String = "",
+  val payoutWallet: String = "PNP Non-Custodial Wallet",
+  val payoutAccount: String = "",
+  val payoutUpi: String = "",
+  val avatarPath: String? = null,
+  val preferredCurrency: String = CurrencyType.INR.name,
+  val selectedUsdtNetwork: String = UsdtNetwork.BSC_BEP20.name,
+  val scoreTier: String = "Tier A (1 pt = ₹1.00)",
+  val scoreConversionRate: Double = 1.0,
+  val balanceInr: Double = 200.0,
+  val balanceUsdt: Double = 1.75,
+  val previewRewardInr: Double = 0.0,
+  val actualPayableRewardInr: Double = 0.0,
+  val previewPendingInr: Double = 200.0,
+  val currentScore: Double = 0.0,
+  val redeemedPoints: Double = 0.0,
+  val coins: Double = 0.0,
+  val redeemedCoins: Double = 0.0,
+  val totalDepositsInr: Double = 0.0,
+  val totalRedemptionsInr: Double = 0.0,
+  val totalPurchasesInr: Double = 0.0,
+  val lifetimeAddingInr: Double = 0.0,
+  val dailyAddingInr: Double = 0.0,
+  val claimedDailyReward: Boolean = false,
+  val claimedLifetimeRewards: List<String> = emptyList(),
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
+) {
+  fun toCreateMap(): Map<String, Any> =
+    linkedMapOf<String, Any?>(
+      "uid" to uid,
+      "displayName" to displayName.trim().take(80).ifEmpty { "PNP User" },
+      "email" to email?.trim()?.take(160)?.takeIf { it.isNotEmpty() },
+      "mobileNumber" to mobileNumber?.trim()?.take(32)?.takeIf { it.isNotEmpty() },
+      "pnpAccountId" to pnpAccountId.trim().take(64).ifEmpty { "PNP849201" },
+      "tierLabel" to tierLabel.trim().take(64),
+      "invitationCode" to invitationCode.trim().take(64),
+      "invitationLink" to invitationLink.trim().take(256),
+      "payoutWallet" to payoutWallet.trim().take(128),
+      "payoutAccount" to payoutAccount.trim().take(64),
+      "payoutUpi" to payoutUpi.trim().take(128),
+      "avatarPath" to avatarPath?.trim()?.take(512)?.takeIf { it.isNotEmpty() },
+      "preferredCurrency" to safeEnumValue(preferredCurrency, CurrencyType.INR).name,
+      "selectedUsdtNetwork" to safeEnumValue(selectedUsdtNetwork, UsdtNetwork.BSC_BEP20).name,
+      "scoreTier" to scoreTier.trim().take(64),
+      "scoreConversionRate" to scoreConversionRate.coerceAtLeast(0.01),
+      "balanceInr" to balanceInr.coerceAtLeast(0.0),
+      "balanceUsdt" to balanceUsdt.coerceAtLeast(0.0),
+      "previewRewardInr" to previewRewardInr.coerceAtLeast(0.0),
+      "actualPayableRewardInr" to actualPayableRewardInr.coerceAtLeast(0.0),
+      "previewPendingInr" to previewPendingInr.coerceAtLeast(0.0),
+      "currentScore" to currentScore.coerceAtLeast(0.0),
+      "redeemedPoints" to redeemedPoints.coerceAtLeast(0.0),
+      "coins" to coins.coerceAtLeast(0.0),
+      "redeemedCoins" to redeemedCoins.coerceAtLeast(0.0),
+      "totalDepositsInr" to totalDepositsInr.coerceAtLeast(0.0),
+      "totalRedemptionsInr" to totalRedemptionsInr.coerceAtLeast(0.0),
+      "totalPurchasesInr" to totalPurchasesInr.coerceAtLeast(0.0),
+      "lifetimeAddingInr" to lifetimeAddingInr.coerceAtLeast(0.0),
+      "dailyAddingInr" to dailyAddingInr.coerceAtLeast(0.0),
+      "claimedDailyReward" to claimedDailyReward,
+      "claimedLifetimeRewards" to claimedLifetimeRewards.take(20),
+      "createdAt" to FieldValue.serverTimestamp(),
+      "updatedAt" to FieldValue.serverTimestamp(),
+    ).filterValues { it != null }.mapValues { it.value!! }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreOrder(
+  @DocumentId val id: String = "",
+  val userId: String = "",
+  val orderCode: String = "",
+  val inrAmount: Double = 200.0,
+  val rewardAmount: Double = 0.0,
+  val expirySecondsRemaining: Long = 0L,
+  val instructions: String = "",
+  val payeeAccount: String = "",
+  val payeeName: String = "",
+  val ifscCode: String = "",
+  val paymentType: String = "",
+  val payoutWallet: String = "",
+  val payoutAccount: String = "",
+  val payoutUpi: String = "",
+  val status: String = OrderStatus.AWAITING_PAYMENT.name,
+  val voucherUri: String? = null,
+  val hasSampleVoucher: Boolean = false,
+  val cashbackOrder: Boolean = false,
+  val createdAtLabel: String = "",
+  val paymentExpiresAtEpochMs: Long? = null,
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
+) {
+  fun toDomain(): DemoOrder =
+    DemoOrder(
+      orderCode = orderCode,
+      inrAmount = inrAmount,
+      rewardAmount = rewardAmount,
+      expirySecondsRemaining = expirySecondsRemaining.toInt().coerceAtLeast(0),
+      instructions = instructions,
+      payeeAccount = payeeAccount,
+      payeeName = payeeName,
+      ifscCode = ifscCode,
+      paymentType = paymentType,
+      payoutWallet = payoutWallet,
+      payoutAccount = payoutAccount,
+      payoutUpi = payoutUpi,
+      status = safeEnumValue(status, OrderStatus.AWAITING_PAYMENT),
+      voucherUri = voucherUri,
+      hasSampleVoucher = hasSampleVoucher,
+      createdAt = createdAtLabel,
+      isCashbackOrder = cashbackOrder,
+      createdAtEpochMs = createdAt?.toDate()?.time ?: 0L,
+      paymentExpiresAtEpochMs = paymentExpiresAtEpochMs,
+    )
+
+  companion object {
+    fun toCreateMap(uid: String, order: DemoOrder): Map<String, Any> =
+      linkedMapOf<String, Any?>(
+        "userId" to uid,
+        "orderCode" to order.orderCode.trim().take(64),
+        "inrAmount" to order.inrAmount.coerceAtLeast(1.0),
+        "rewardAmount" to order.rewardAmount.coerceAtLeast(0.0),
+        "expirySecondsRemaining" to order.expirySecondsRemaining.coerceAtLeast(0),
+        "instructions" to order.instructions.take(500),
+        "payeeAccount" to order.payeeAccount.take(64),
+        "payeeName" to order.payeeName.take(80),
+        "ifscCode" to order.ifscCode.take(32),
+        "paymentType" to order.paymentType.take(64),
+        "payoutWallet" to order.payoutWallet.take(128),
+        "payoutAccount" to order.payoutAccount.take(64),
+        "payoutUpi" to order.payoutUpi.take(128),
+        "status" to order.status.name,
+        "voucherUri" to order.voucherUri?.take(512)?.takeIf { it.isNotBlank() },
+        "hasSampleVoucher" to order.hasSampleVoucher,
+        "cashbackOrder" to order.isCashbackOrder,
+        "createdAtLabel" to order.createdAt.take(32),
+        "paymentExpiresAtEpochMs" to order.paymentExpiresAtEpochMs?.coerceAtLeast(0L),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      ).filterValues { it != null }.mapValues { it.value!! }
+  }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreUsdtDeposit(
+  @DocumentId val id: String = "",
+  val userId: String = "",
+  val orderCode: String = "",
+  val network: String = UsdtNetwork.BSC_BEP20.name,
+  val recipientAddress: String = "",
+  val tokenContract: String = "",
+  val requestedAmountUsdt: Double = 10.0,
+  val verifiedAmountUsdt: Double? = null,
+  val txHash: String? = null,
+  val status: String = TxStatus.PENDING.name,
+  val verificationMessage: String = "",
+  val createdAtLabel: String = "",
+  val creditedToBalance: Boolean = false,
+  val screenshotUri: String? = null,
+  val awaitingPayment: Boolean = true,
+  val paymentExpiresAtEpochMs: Long? = null,
+  val reviewStartedAtEpochMs: Long? = null,
+  val reviewExpiresAtEpochMs: Long? = null,
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
+) {
+  fun toDomain(): UsdtDepositRecord =
+    UsdtDepositRecord(
+      id = id,
+      orderCode = orderCode,
+      network = safeEnumValue(network, UsdtNetwork.BSC_BEP20),
+      recipientAddress = recipientAddress,
+      tokenContract = tokenContract,
+      requestedAmountUsdt = requestedAmountUsdt,
+      verifiedAmountUsdt = verifiedAmountUsdt,
+      txHash = txHash,
+      status = safeEnumValue(status, TxStatus.PENDING),
+      verificationMessage = verificationMessage,
+      createdAt = createdAtLabel,
+      creditedToBalance = creditedToBalance,
+      screenshotUri = screenshotUri,
+      isAwaitingPayment = awaitingPayment,
+      paymentExpiresAtEpochMs = paymentExpiresAtEpochMs,
+      reviewStartedAtEpochMs = reviewStartedAtEpochMs,
+      reviewExpiresAtEpochMs = reviewExpiresAtEpochMs,
+      createdAtEpochMs = createdAt?.toDate()?.time ?: 0L,
+    )
+
+  companion object {
+    fun toCreateMap(uid: String, record: UsdtDepositRecord): Map<String, Any> =
+      linkedMapOf<String, Any?>(
+        "userId" to uid,
+        "orderCode" to record.orderCode.trim().take(64).ifEmpty { record.id.take(64) },
+        "network" to record.network.name,
+        "recipientAddress" to record.recipientAddress.take(128).ifEmpty { record.network.walletAddress },
+        "tokenContract" to record.tokenContract.take(128).ifEmpty { record.network.usdtContractAddress },
+        "requestedAmountUsdt" to record.requestedAmountUsdt.coerceIn(10.0, 1000.0),
+        "verifiedAmountUsdt" to record.verifiedAmountUsdt?.coerceAtLeast(0.0),
+        "txHash" to record.txHash?.take(128)?.takeIf { it.isNotBlank() },
+        "status" to record.status.name,
+        "verificationMessage" to record.verificationMessage.take(400),
+        "createdAtLabel" to record.createdAt.take(32),
+        "creditedToBalance" to record.creditedToBalance,
+        "screenshotUri" to record.screenshotUri?.take(512)?.takeIf { it.isNotBlank() },
+        "awaitingPayment" to record.isAwaitingPayment,
+        "paymentExpiresAtEpochMs" to record.paymentExpiresAtEpochMs?.coerceAtLeast(0L),
+        "reviewStartedAtEpochMs" to record.reviewStartedAtEpochMs?.coerceAtLeast(0L),
+        "reviewExpiresAtEpochMs" to record.reviewExpiresAtEpochMs?.coerceAtLeast(0L),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      ).filterValues { it != null }.mapValues { it.value!! }
+  }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreWithdrawal(
+  @DocumentId val id: String = "",
+  val userId: String = "",
+  val requestId: String = "",
+  val mode: String = WithdrawalMethodOption.INR_MANUAL.name,
+  val currency: String = CurrencyType.INR.name,
+  val amount: Double = 500.0,
+  val amountInrEquivalent: Double = 500.0,
+  val destination: String = "",
+  val usdtNetwork: String? = null,
+  val status: String = WithdrawalStatusStage.PENDING.name,
+  val statusMessage: String = "",
+  val qualifyingBonusInr: Double = 0.0,
+  val createdAtLabel: String = "",
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
+) {
+  fun toDomain(): WithdrawalRecord =
+    WithdrawalRecord(
+      id = id,
+      requestId = requestId,
+      mode = safeEnumValue(mode, WithdrawalMethodOption.INR_MANUAL),
+      currency = safeEnumValue(currency, CurrencyType.INR),
+      amount = amount,
+      amountInrEquivalent = amountInrEquivalent,
+      destination = destination,
+      usdtNetwork = usdtNetwork?.let { safeEnumValue(it, UsdtNetwork.BSC_BEP20) },
+      status = safeEnumValue(status, WithdrawalStatusStage.PENDING),
+      statusMessage = statusMessage,
+      qualifyingBonusInr = qualifyingBonusInr,
+      createdAt = createdAtLabel,
+      createdAtEpochMs = createdAt?.toDate()?.time ?: 0L,
+    )
+
+  companion object {
+    fun toCreateMap(uid: String, record: WithdrawalRecord): Map<String, Any> =
+      linkedMapOf<String, Any?>(
+        "userId" to uid,
+        "requestId" to record.requestId.trim().take(128).ifEmpty { record.id.take(128) },
+        "mode" to record.mode.name,
+        "currency" to record.currency.name,
+        "amount" to record.amount.coerceAtLeast(0.01),
+        "amountInrEquivalent" to record.amountInrEquivalent.coerceAtLeast(0.01),
+        "destination" to record.destination.trim().take(128),
+        "usdtNetwork" to record.usdtNetwork?.name,
+        "status" to record.status.name,
+        "statusMessage" to record.statusMessage.take(300),
+        "qualifyingBonusInr" to record.qualifyingBonusInr.coerceAtLeast(0.0),
+        "createdAtLabel" to record.createdAt.take(32),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      ).filterValues { it != null }.mapValues { it.value!! }
+  }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreTransaction(
+  @DocumentId val id: String = "",
+  val userId: String = "",
+  val orderCode: String = "",
+  val title: String = "",
+  val tab: String = TransactionTab.RECEIVE.name,
+  val currency: String = CurrencyType.INR.name,
+  val amount: Double = 0.0,
+  val rewardAmount: Double = 0.0,
+  val dateLabel: String = "",
+  val status: String = TxStatus.PENDING.name,
+  val cashbackOrder: Boolean = false,
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
+) {
+  fun toDomain(): DemoTransaction =
+    DemoTransaction(
+      id = id,
+      orderCode = orderCode,
+      title = title,
+      tab = safeEnumValue(tab, TransactionTab.RECEIVE),
+      currency = safeEnumValue(currency, CurrencyType.INR),
+      amount = amount,
+      rewardAmount = rewardAmount,
+      date = dateLabel,
+      status = safeEnumValue(status, TxStatus.PENDING),
+      createdAtEpochMs = createdAt?.toDate()?.time ?: 0L,
+      isCashbackOrder = cashbackOrder,
+    )
+
+  companion object {
+    fun toCreateMap(uid: String, tx: DemoTransaction): Map<String, Any> =
+      linkedMapOf<String, Any?>(
+        "userId" to uid,
+        "orderCode" to tx.orderCode.trim().take(64).ifEmpty { tx.id.take(64) },
+        "title" to tx.title.trim().take(120).ifEmpty { "PNP Transaction" },
+        "tab" to tx.tab.name,
+        "currency" to tx.currency.name,
+        "amount" to tx.amount.coerceAtLeast(0.0),
+        "rewardAmount" to tx.rewardAmount.coerceAtLeast(0.0),
+        "dateLabel" to tx.date.take(32),
+        "status" to tx.status.name,
+        "cashbackOrder" to tx.isCashbackOrder,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      ).filterValues { it != null }.mapValues { it.value!! }
+  }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreUpiAccount(
+  @DocumentId val id: String = "",
+  val userId: String = "",
+  val provider: String = UpiProvider.PHONEPE.displayName,
+  val upiId: String = "",
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
+) {
+  fun toDomain(): UpiAccount {
+    val matchedProvider =
+      UpiProvider.entries.firstOrNull {
+        it.displayName.equals(provider, ignoreCase = true) ||
+          it.id.equals(provider, ignoreCase = true) ||
+          it.name.equals(provider, ignoreCase = true)
+      } ?: UpiProvider.PHONEPE
+    return UpiAccount(
+      id = id,
+      provider = matchedProvider,
+      upiId = upiId,
+    )
+  }
+
+  companion object {
+    fun toCreateMap(uid: String, account: UpiAccount): Map<String, Any> =
+      linkedMapOf<String, Any>(
+        "userId" to uid,
+        "provider" to account.provider.displayName.take(40),
+        "upiId" to account.upiId.trim().take(100),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )
+  }
+}

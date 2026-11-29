@@ -148,7 +148,6 @@ fun ScoreScreen(
                     color = PnpWhite,
                   )
                 }
-                DemoBadge(text = "PREVIEW SCORE", darkBackdrop = true)
               }
 
               Text(
@@ -261,7 +260,7 @@ fun ScoreScreen(
               border = BorderStroke(1.dp, PnpGreenBorder),
             ) {
               Column(modifier = Modifier.padding(12.dp)) {
-                Text("Sample Earned", style = MaterialTheme.typography.labelSmall, color = PnpGreenDark)
+                Text("Earned", style = MaterialTheme.typography.labelSmall, color = PnpGreenDark)
                 Text(
                   text = "+${String.format("%,.2f", monthlyEarned)} pts",
                   style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMono),
@@ -318,9 +317,9 @@ fun ScoreScreen(
       title = { Text("Score Program Intro") },
       text = {
         Text(
-          "• Track sample score points and monthly activity records.\n" +
-            "• Use 'Change' to switch your preferred conversion tier (persisted locally).\n" +
-            "• Use 'Roll Out' to log a preview roll out request. Actual payouts require an authorized backend.",
+          "• Track score points and monthly activity records.\n" +
+            "• Use 'Change' to switch your preferred conversion tier.\n" +
+            "• Use 'Roll Out' to log a roll out request. Actual payouts require an authorized backend.",
           style = MaterialTheme.typography.bodyMedium,
         )
       },
@@ -338,9 +337,9 @@ fun ScoreScreen(
   if (showChangeDialog) {
     val options =
       listOf(
-        "Preview Tier A (1 pt = ₹1.00 Preview)" to 1.0,
-        "Preview Tier B (1 pt = ₹1.10 Preview)" to 1.1,
-        "Preview VIP (1 pt = ₹1.25 Preview)" to 1.25,
+        "Tier A (1 pt = ₹1.00)" to 1.0,
+        "Tier B (1 pt = ₹1.10)" to 1.1,
+        "VIP Tier (1 pt = ₹1.25)" to 1.25,
       )
     var picked by remember { mutableStateOf(state.scoreTier to state.scoreConversionRate) }
 
@@ -403,7 +402,7 @@ fun ScoreScreen(
       containerColor = PnpCardWhite,
       titleContentColor = PnpTextPrimary,
       textContentColor = PnpTextSecondary,
-      title = { Text("Roll Out Preview Score") },
+      title = { Text("Roll Out Score") },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(

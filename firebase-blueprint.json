@@ -1,0 +1,247 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user's PNP Pay wallet state, rewards, preferences, and profile metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Authentication UID of the owner." },
+        "displayName": { "type": "string", "description": "Display name shown in profile and header." },
+        "email": { "type": "string", "description": "Optional Google account email." },
+        "mobileNumber": { "type": "string", "description": "Optional normalized mobile number." },
+        "pnpAccountId": { "type": "string", "description": "PNP Pay user identifier (e.g. PNP849201)." },
+        "tierLabel": { "type": "string", "description": "Account tier label." },
+        "invitationCode": { "type": "string", "description": "Referral invitation code." },
+        "invitationLink": { "type": "string", "description": "Referral share URL." },
+        "payoutWallet": { "type": "string", "description": "Default payout wallet label." },
+        "payoutAccount": { "type": "string", "description": "Default payout account label." },
+        "payoutUpi": { "type": "string", "description": "Default payout UPI handle." },
+        "avatarPath": { "type": "string", "description": "Optional local or photo URI." },
+        "preferredCurrency": { "type": "string", "enum": ["INR", "USDT"], "description": "Preferred wallet display currency." },
+        "selectedUsdtNetwork": { "type": "string", "enum": ["BSC_BEP20", "ETH_ERC20", "TON", "TRON_TRC20"], "description": "Preferred USDT deposit/withdrawal network." },
+        "scoreTier": { "type": "string", "description": "Selected score conversion tier." },
+        "scoreConversionRate": { "type": "number", "description": "Score to INR conversion multiplier." },
+        "balanceInr": { "type": "number", "description": "Wallet INR balance." },
+        "balanceUsdt": { "type": "number", "description": "Wallet USDT equivalent." },
+        "previewRewardInr": { "type": "number", "description": "Pending estimated reward in INR." },
+        "actualPayableRewardInr": { "type": "number", "description": "Verified payable reward in INR." },
+        "previewPendingInr": { "type": "number", "description": "Pending INR amount awaiting review." },
+        "currentScore": { "type": "number", "description": "Available reward points." },
+        "redeemedPoints": { "type": "number", "description": "Total redeemed points." },
+        "coins": { "type": "number", "description": "Available purchase coins." },
+        "redeemedCoins": { "type": "number", "description": "Total redeemed coins." },
+        "totalDepositsInr": { "type": "number", "description": "Total verified deposits in INR." },
+        "totalRedemptionsInr": { "type": "number", "description": "Total redemptions in INR." },
+        "totalPurchasesInr": { "type": "number", "description": "Total verified purchases in INR." },
+        "lifetimeAddingInr": { "type": "number", "description": "Cumulative adding progress for lifetime rewards." },
+        "dailyAddingInr": { "type": "number", "description": "Daily adding progress for daily rewards." },
+        "claimedDailyReward": { "type": "boolean", "description": "Whether daily reward has been claimed." },
+        "claimedLifetimeRewards": { "type": "array", "description": "Bounded list of claimed lifetime reward IDs." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when account doc was created via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last account sync via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "pnpAccountId",
+        "preferredCurrency",
+        "selectedUsdtNetwork",
+        "balanceInr",
+        "balanceUsdt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PnpOrder": {
+      "title": "PnpOrder",
+      "description": "User order record for INR payment slots, cashback claims, and verification workflow.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "orderCode": { "type": "string", "description": "Unique human-readable order reference code." },
+        "inrAmount": { "type": "number", "description": "Order value in INR." },
+        "rewardAmount": { "type": "number", "description": "Calculated 5.2% cashback reward in INR." },
+        "expirySecondsRemaining": { "type": "integer", "description": "Remaining payment window seconds." },
+        "instructions": { "type": "string", "description": "Order instructions text." },
+        "payeeAccount": { "type": "string", "description": "Payee account code." },
+        "payeeName": { "type": "string", "description": "Payee merchant name." },
+        "ifscCode": { "type": "string", "description": "Payee IFSC reference." },
+        "paymentType": { "type": "string", "description": "Payment channel label." },
+        "payoutWallet": { "type": "string", "description": "User payout wallet." },
+        "payoutAccount": { "type": "string", "description": "User payout account." },
+        "payoutUpi": { "type": "string", "description": "User payout UPI handle." },
+        "status": { "type": "string", "enum": ["AWAITING_PAYMENT", "PENDING_REVIEW", "COMPLETED", "CANCELLED"], "description": "Current order lifecycle status." },
+        "voucherUri": { "type": "string", "description": "Optional receipt image URI." },
+        "hasSampleVoucher": { "type": "boolean", "description": "Whether receipt proof is attached." },
+        "cashbackOrder": { "type": "boolean", "description": "Whether created from Cashback module." },
+        "createdAtLabel": { "type": "string", "description": "Formatted timestamp string for UI display." },
+        "paymentExpiresAtEpochMs": { "type": "integer", "description": "Optional payment expiry epoch milliseconds." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "orderCode",
+        "inrAmount",
+        "rewardAmount",
+        "expirySecondsRemaining",
+        "status",
+        "hasSampleVoucher",
+        "cashbackOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UsdtDeposit": {
+      "title": "UsdtDeposit",
+      "description": "User USDT deposit order with network selection and verification state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "orderCode": { "type": "string", "description": "Unique USDT order code." },
+        "network": { "type": "string", "enum": ["BSC_BEP20", "ETH_ERC20", "TON", "TRON_TRC20"], "description": "Selected USDT network." },
+        "recipientAddress": { "type": "string", "description": "Network deposit wallet address." },
+        "tokenContract": { "type": "string", "description": "USDT token contract address." },
+        "requestedAmountUsdt": { "type": "number", "description": "Requested deposit in USDT ($10-$1,000)." },
+        "verifiedAmountUsdt": { "type": "number", "description": "Optional verified USDT amount." },
+        "txHash": { "type": "string", "description": "Optional blockchain transaction hash." },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"], "description": "Verification status." },
+        "verificationMessage": { "type": "string", "description": "Status message for UI display." },
+        "createdAtLabel": { "type": "string", "description": "Formatted creation timestamp." },
+        "creditedToBalance": { "type": "boolean", "description": "Whether deposit has been credited." },
+        "screenshotUri": { "type": "string", "description": "Optional payment proof URI." },
+        "awaitingPayment": { "type": "boolean", "description": "Whether awaiting payment screenshot." },
+        "paymentExpiresAtEpochMs": { "type": "integer", "description": "Optional 15-minute payment expiry epoch ms." },
+        "reviewStartedAtEpochMs": { "type": "integer", "description": "Optional review start epoch ms." },
+        "reviewExpiresAtEpochMs": { "type": "integer", "description": "Optional review deadline epoch ms." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "orderCode",
+        "network",
+        "recipientAddress",
+        "tokenContract",
+        "requestedAmountUsdt",
+        "status",
+        "verificationMessage",
+        "creditedToBalance",
+        "awaitingPayment",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WithdrawalItem": {
+      "title": "WithdrawalItem",
+      "description": "User INR or USDT withdrawal request with status progression.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "requestId": { "type": "string", "description": "Unique idempotency request ID." },
+        "mode": { "type": "string", "enum": ["INR_AUTO", "INR_MANUAL", "USDT_AUTO", "USDT_MANUAL"], "description": "Withdrawal channel mode." },
+        "currency": { "type": "string", "enum": ["INR", "USDT"], "description": "Withdrawal currency." },
+        "amount": { "type": "number", "description": "Requested payout amount in chosen currency." },
+        "amountInrEquivalent": { "type": "number", "description": "Equivalent amount in INR." },
+        "destination": { "type": "string", "description": "UPI handle or USDT wallet address." },
+        "usdtNetwork": { "type": "string", "enum": ["BSC_BEP20", "ETH_ERC20", "TON", "TRON_TRC20"], "description": "Optional USDT network." },
+        "status": { "type": "string", "enum": ["PENDING", "PROCESSING", "COMPLETED", "WITHDRAWAL_RECEIVED", "FAILED"], "description": "Withdrawal status stage." },
+        "statusMessage": { "type": "string", "description": "Descriptive status message." },
+        "qualifyingBonusInr": { "type": "number", "description": "Qualifying first-deposit bonus included in summary." },
+        "createdAtLabel": { "type": "string", "description": "Formatted timestamp string." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "requestId",
+        "mode",
+        "currency",
+        "amount",
+        "amountInrEquivalent",
+        "destination",
+        "status",
+        "qualifyingBonusInr",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TransactionItem": {
+      "title": "TransactionItem",
+      "description": "User ledger transaction entry across INR and USDT.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "orderCode": { "type": "string", "description": "Associated order or reference code." },
+        "title": { "type": "string", "description": "Transaction description." },
+        "tab": { "type": "string", "enum": ["RECEIVE", "PURCHASE"], "description": "Transaction tab classification." },
+        "currency": { "type": "string", "enum": ["INR", "USDT"], "description": "Transaction currency." },
+        "amount": { "type": "number", "description": "Transaction amount." },
+        "rewardAmount": { "type": "number", "description": "Cashback reward amount." },
+        "dateLabel": { "type": "string", "description": "Formatted date string." },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"], "description": "Transaction status." },
+        "cashbackOrder": { "type": "boolean", "description": "Whether derived from cashback order." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "orderCode",
+        "title",
+        "tab",
+        "currency",
+        "amount",
+        "rewardAmount",
+        "status",
+        "cashbackOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedUpiAccount": {
+      "title": "SavedUpiAccount",
+      "description": "Saved user UPI payout handle.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "provider": { "type": "string", "description": "UPI provider display name." },
+        "upiId": { "type": "string", "description": "UPI handle string." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "provider",
+        "upiId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "User account wallet state, rewards, preferences, and profile."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/PnpOrder" },
+      "description": "User INR and cashback orders subcollection."
+    },
+    "/users/{userId}/usdtDeposits/{depositId}": {
+      "schema": { "$ref": "#/entities/UsdtDeposit" },
+      "description": "User USDT deposit orders subcollection."
+    },
+    "/users/{userId}/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/WithdrawalItem" },
+      "description": "User INR and USDT withdrawal requests subcollection."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/TransactionItem" },
+      "description": "User transaction ledger subcollection."
+    },
+    "/users/{userId}/upiAccounts/{upiAccountId}": {
+      "schema": { "$ref": "#/entities/SavedUpiAccount" },
+      "description": "User saved UPI payout handles subcollection."
+    }
+  }
+}

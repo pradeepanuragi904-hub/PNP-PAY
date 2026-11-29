@@ -19,18 +19,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Stars
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -49,62 +56,89 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.model.MIN_REDEEMABLE_COINS
+import com.example.model.MIN_REDEEMABLE_POINTS
 import com.example.model.PnpUiState
-import com.example.model.TransactionTab
-import com.example.model.TxStatus
-import com.example.ui.components.DemoBadge
+import com.example.model.buildStatisticsTrendSeries
+import com.example.model.calculateCoinRedemptionInr
+import com.example.model.calculateRedemptionInr
+import com.example.model.computePurchaseVolumeInr
+import com.example.model.computeReceiveVolumeInr
+import com.example.model.maxRedeemableCoins
+import com.example.model.maxRedeemablePoints
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpRoutes
 import com.example.ui.components.PnpTopBar
 import com.example.ui.components.formatInr
 import com.example.ui.theme.JetBrainsMono
-import com.example.ui.theme.PnpBackground
-import com.example.ui.theme.PnpCardInset
-import com.example.ui.theme.PnpCardWhite
-import com.example.ui.theme.PnpGreen
-import com.example.ui.theme.PnpGreenBorder
-import com.example.ui.theme.PnpGreenDark
-import com.example.ui.theme.PnpGreenLight
-import com.example.ui.theme.PnpGreenSoft
-import com.example.ui.theme.PnpTextPrimary
-import com.example.ui.theme.PnpTextSecondary
+import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpWhite
+import com.example.ui.theme.TurqBackground
+import com.example.ui.theme.TurqBackgroundSecondary
+import com.example.ui.theme.TurqBorder
+import com.example.ui.theme.TurqCardInset
+import com.example.ui.theme.TurqCardShadow
+import com.example.ui.theme.TurqCardWhite
+import com.example.ui.theme.TurqHeaderEnd
+import com.example.ui.theme.TurqHeaderStart
+import com.example.ui.theme.TurqIcon
+import com.example.ui.theme.TurqLight
+import com.example.ui.theme.TurqPrimary
+import com.example.ui.theme.TurqSoft
+import com.example.ui.theme.TurqTextPrimary
+import com.example.ui.theme.TurqTextSecondary
 
 @Composable
 fun StatisticsScreen(
   state: PnpUiState,
   onNavigate: (String) -> Unit,
+  onRedeemPoints: (Int, String, (Boolean, String) -> Unit) -> Unit = { _, _, cb ->
+    cb(false, "Redemption unavailable")
+  },
+  onRedeemCoins: (Int, String, (Boolean, String) -> Unit) -> Unit = { _, _, cb ->
+    cb(false, "Coin redemption unavailable")
+  },
+  onShowMessage: (String) -> Unit = {},
 ) {
-  var showMonthly by remember { mutableStateOf(false) }
-  var selectedBarIndex by remember(showMonthly) { mutableIntStateOf(if (showMonthly) 5 else 6) }
+  var selectedBarIndex by remember { mutableIntStateOf(6) }
+  var showRedeemDialog by remember { mutableStateOf(false) }
+  var confirmPoints by remember { mutableStateOf<Int?>(null) }
+  var pendingRequestId by remember { mutableStateOf("") }
+  var isSubmittingRedeem by remember { mutableStateOf(false) }
 
-  val chartValues =
-    remember(showMonthly) {
-      if (showMonthly) listOf(1400f, 1850f, 1650f, 2240f, 2610f, 2480f)
-      else listOf(200f, 480f, 290f, 540f, 610f, 420f, 500f)
+  var showRedeemCoinsDialog by remember { mutableStateOf(false) }
+  var confirmCoins by remember { mutableStateOf<Int?>(null) }
+  var pendingCoinRequestId by remember { mutableStateOf("") }
+  var isSubmittingCoinRedeem by remember { mutableStateOf(false) }
+
+  val trendSeries =
+    remember(state.transactions, state.statsBaselineEpochMs) {
+      buildStatisticsTrendSeries(
+        transactions = state.transactions,
+        statsBaselineEpochMs = state.statsBaselineEpochMs,
+        monthly = false,
+      )
     }
-  val chartLabels =
-    remember(showMonthly) {
-      if (showMonthly) listOf("Jun", "Jul", "Aug", "Sep", "Oct", "Nov")
-      else listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-    }
+  val chartValues = trendSeries.values
+  val chartLabels = trendSeries.labels
 
   val receiveTotal =
-    remember(state.transactions) {
-      state.transactions
-        .filter { it.tab == TransactionTab.RECEIVE && it.status == TxStatus.SUCCESS }
-        .sumOf { it.amount }
+    remember(state.transactions, state.statsBaselineEpochMs) {
+      computeReceiveVolumeInr(state.transactions, state.statsBaselineEpochMs)
     }
   val purchaseTotal =
-    remember(state.transactions) {
-      state.transactions
-        .filter { it.tab == TransactionTab.PURCHASE && it.status == TxStatus.SUCCESS }
-        .sumOf { it.amount }
+    remember(state.transactions, state.statsBaselineEpochMs) {
+      computePurchaseVolumeInr(state.transactions, state.statsBaselineEpochMs)
     }
+  val maxRedeemPts = maxRedeemablePoints(state.currentScore)
+  val maxRedeemInr = calculateRedemptionInr(maxRedeemPts)
+  val maxRedeemCoins = maxRedeemableCoins(state.coins)
+  val maxRedeemCoinsInr = calculateCoinRedemptionInr(maxRedeemCoins)
 
-  Column(modifier = Modifier.fillMaxSize().background(PnpBackground)) {
-    PnpTopBar(title = "Statistics")
+  Column(modifier = Modifier.fillMaxSize().background(TurqBackground)) {
+    PnpTopBar(title = "Statistics", useTurquoiseTheme = true)
 
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
@@ -116,15 +150,23 @@ fun StatisticsScreen(
         Surface(
           shape = RoundedCornerShape(20.dp),
           color = Color.Transparent,
-          border = BorderStroke(1.dp, PnpGreenDark.copy(alpha = 0.25f)),
-          shadowElevation = 4.dp,
-          modifier = Modifier.fillMaxWidth(),
+          border = BorderStroke(1.dp, TurqHeaderStart.copy(alpha = 0.25f)),
+          shadowElevation = 0.dp,
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .shadow(
+                elevation = 10.dp,
+                shape = RoundedCornerShape(20.dp),
+                ambientColor = TurqCardShadow.copy(alpha = 0.34f),
+                spotColor = TurqCardShadow.copy(alpha = 0.34f),
+              ),
         ) {
           Box(
             modifier =
               Modifier
                 .fillMaxWidth()
-                .background(Brush.linearGradient(listOf(PnpGreen, PnpGreenDark)))
+                .background(Brush.linearGradient(listOf(TurqHeaderStart, TurqHeaderEnd)))
                 .padding(18.dp)
           ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -141,12 +183,11 @@ fun StatisticsScreen(
                   )
                   Spacer(modifier = Modifier.width(6.dp))
                   Text(
-                    text = "Preview Analytics Dashboard",
+                    text = "Analytics Dashboard",
                     style = MaterialTheme.typography.titleSmall,
                     color = Color.White,
                   )
                 }
-                DemoBadge(text = "PREVIEW STATS", darkBackdrop = true)
               }
               Text(
                 text = formatInr(state.previewRewardInr + state.teamStats.myTotalCommissions),
@@ -156,11 +197,12 @@ fun StatisticsScreen(
                     fontWeight = FontWeight.Bold,
                   ),
                 color = Color.White,
+                modifier = Modifier.testTag("stats_dashboard_balance"),
               )
               Text(
-                text = "Combined preview rewards & sample team commissions (non-withdrawable)",
+                text = "Combined rewards & team commissions (non-withdrawable until verified)",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.85f),
+                color = Color.White.copy(alpha = 0.90f),
               )
             }
           }
@@ -169,7 +211,7 @@ fun StatisticsScreen(
 
       // Interactive Tap-to-Inspect Canvas Bar Chart
       item {
-        PnpCard {
+        PnpCard(useTurquoiseTheme = true) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -177,58 +219,36 @@ fun StatisticsScreen(
           ) {
             Column {
               Text(
-                text = if (showMonthly) "6-Month Preview Trend" else "7-Day Preview Trend",
+                text = "7-Day Trend",
                 style = MaterialTheme.typography.titleMedium,
-                color = PnpTextPrimary,
+                color = TurqTextPrimary,
               )
               Text(
                 text = "Tap any bar to inspect details",
                 style = MaterialTheme.typography.labelSmall,
-                color = PnpTextSecondary,
+                color = TurqTextSecondary,
               )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              FilterChip(
-                selected = !showMonthly,
-                onClick = { showMonthly = false },
-                label = { Text("7D") },
-                border =
-                  FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = !showMonthly,
-                    borderColor = PnpGreenBorder,
-                    selectedBorderColor = PnpGreen,
-                  ),
-                colors =
-                  FilterChipDefaults.filterChipColors(
-                    containerColor = PnpCardWhite,
-                    labelColor = PnpTextSecondary,
-                    selectedContainerColor = PnpGreen,
-                    selectedLabelColor = PnpWhite,
-                  ),
-                modifier = Modifier.testTag("stats_filter_7d"),
-              )
-              FilterChip(
-                selected = showMonthly,
-                onClick = { showMonthly = true },
-                label = { Text("6M") },
-                border =
-                  FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = showMonthly,
-                    borderColor = PnpGreenBorder,
-                    selectedBorderColor = PnpGreen,
-                  ),
-                colors =
-                  FilterChipDefaults.filterChipColors(
-                    containerColor = PnpCardWhite,
-                    labelColor = PnpTextSecondary,
-                    selectedContainerColor = PnpGreen,
-                    selectedLabelColor = PnpWhite,
-                  ),
-                modifier = Modifier.testTag("stats_filter_6m"),
-              )
-            }
+            FilterChip(
+              selected = true,
+              onClick = {},
+              label = { Text("7D") },
+              border =
+                FilterChipDefaults.filterChipBorder(
+                  enabled = true,
+                  selected = true,
+                  borderColor = TurqBorder,
+                  selectedBorderColor = TurqPrimary,
+                ),
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  containerColor = TurqCardWhite,
+                  labelColor = TurqTextSecondary,
+                  selectedContainerColor = TurqPrimary,
+                  selectedLabelColor = PnpWhite,
+                ),
+              modifier = Modifier.testTag("stats_filter_7d"),
+            )
           }
 
           Spacer(modifier = Modifier.height(10.dp))
@@ -237,8 +257,8 @@ fun StatisticsScreen(
           val safeIdx = selectedBarIndex.coerceIn(chartValues.indices)
           Surface(
             shape = RoundedCornerShape(10.dp),
-            color = PnpCardInset,
-            border = BorderStroke(1.dp, PnpGreenBorder),
+            color = TurqCardInset,
+            border = BorderStroke(1.dp, TurqBorder),
             modifier = Modifier.fillMaxWidth(),
           ) {
             Row(
@@ -249,7 +269,7 @@ fun StatisticsScreen(
               Text(
                 text = "Selected Period: ${chartLabels[safeIdx]}",
                 style = MaterialTheme.typography.labelMedium,
-                color = PnpTextSecondary,
+                color = TurqTextSecondary,
               )
               Text(
                 text = formatInr(chartValues[safeIdx].toDouble()),
@@ -258,7 +278,7 @@ fun StatisticsScreen(
                     fontFamily = JetBrainsMono,
                     fontWeight = FontWeight.Bold,
                   ),
-                color = PnpGreenDark,
+                color = TurqIcon,
               )
             }
           }
@@ -286,7 +306,7 @@ fun StatisticsScreen(
             for (i in 1..3) {
               val y = size.height * (i / 4f)
               drawLine(
-                color = PnpGreenBorder,
+                color = TurqBorder,
                 start = Offset(0f, y),
                 end = Offset(size.width, y),
                 strokeWidth = 1.dp.toPx(),
@@ -294,13 +314,13 @@ fun StatisticsScreen(
             }
 
             chartValues.forEachIndexed { index, value ->
-              val ratio = (value / maxVal).coerceIn(0.08f, 1f)
+              val ratio = if (value <= 0f) 0.02f else (value / maxVal).coerceIn(0.08f, 1f)
               val barHeight = size.height * 0.88f * ratio
               val left = index * slotWidth + (slotWidth - barWidth) / 2f
               val top = size.height - barHeight
               val isBarSelected = index == safeIdx
               drawRoundRect(
-                color = if (isBarSelected) PnpGreen else PnpGreenLight,
+                color = if (isBarSelected) TurqPrimary else TurqLight,
                 topLeft = Offset(left, top),
                 size = Size(barWidth, barHeight),
                 cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
@@ -320,8 +340,90 @@ fun StatisticsScreen(
                   MaterialTheme.typography.labelSmall.copy(
                     fontWeight = if (idx == safeIdx) FontWeight.Bold else FontWeight.Normal
                   ),
-                color = if (idx == safeIdx) PnpGreen else PnpTextSecondary,
+                color = if (idx == safeIdx) TurqIcon else TurqTextSecondary,
               )
+            }
+          }
+
+          Spacer(modifier = Modifier.height(12.dp))
+          HorizontalDivider(color = TurqBorder)
+          Spacer(modifier = Modifier.height(10.dp))
+
+          // Redeem Points Strip near 7-Day Trend
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Available: ${String.format("%,.0f", state.currentScore)} pts",
+                style =
+                  MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = JetBrainsMono,
+                    fontWeight = FontWeight.Bold,
+                  ),
+                color = TurqTextPrimary,
+              )
+              Text(
+                text = "Redeemable: ${formatInr(maxRedeemInr)} (100 pts = ₹1)",
+                style = MaterialTheme.typography.labelSmall,
+                color = TurqTextSecondary,
+              )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+              onClick = { showRedeemDialog = true },
+              shape = RoundedCornerShape(10.dp),
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = TurqPrimary,
+                  contentColor = PnpWhite,
+                ),
+              modifier = Modifier.testTag("stats_redeem_points_button"),
+            ) {
+              Text("Redeem Points")
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+          HorizontalDivider(color = TurqBorder)
+          Spacer(modifier = Modifier.height(10.dp))
+
+          // Redeem Purchase Coins Strip (2% Rate, strictly separate from Points)
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Available Coins: ${String.format("%,.2f", state.coins)}",
+                style =
+                  MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = JetBrainsMono,
+                    fontWeight = FontWeight.Bold,
+                  ),
+                color = TurqTextPrimary,
+              )
+              Text(
+                text = "Redeemable: ${formatInr(maxRedeemCoinsInr)} (2% rate • Coins × 0.02)",
+                style = MaterialTheme.typography.labelSmall,
+                color = TurqTextSecondary,
+              )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+              onClick = { showRedeemCoinsDialog = true },
+              shape = RoundedCornerShape(10.dp),
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = TurqHeaderStart,
+                  contentColor = PnpWhite,
+                ),
+              modifier = Modifier.testTag("stats_redeem_coins_button"),
+            ) {
+              Text("Redeem Coins (2%)")
             }
           }
         }
@@ -329,7 +431,7 @@ fun StatisticsScreen(
 
       // Score Quick Card
       item {
-        PnpCard(onClick = { onNavigate(PnpRoutes.SCORE) }) {
+        PnpCard(useTurquoiseTheme = true, onClick = { onNavigate(PnpRoutes.SCORE) }) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -340,18 +442,18 @@ fun StatisticsScreen(
                 modifier =
                   Modifier
                     .size(44.dp)
-                    .background(PnpGreenSoft, RoundedCornerShape(12.dp))
-                    .border(1.dp, PnpGreenBorder, RoundedCornerShape(12.dp)),
+                    .background(TurqSoft, RoundedCornerShape(12.dp))
+                    .border(1.dp, TurqBorder, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center,
               ) {
-                Icon(Icons.Default.Stars, contentDescription = null, tint = PnpGreen)
+                Icon(Icons.Default.Stars, contentDescription = null, tint = TurqIcon)
               }
               Spacer(modifier = Modifier.width(12.dp))
               Column {
                 Text(
                   text = "Current Score",
                   style = MaterialTheme.typography.labelMedium,
-                  color = PnpTextSecondary,
+                  color = TurqTextSecondary,
                 )
                 Text(
                   text = "${String.format("%,.2f", state.currentScore)} pts",
@@ -360,7 +462,7 @@ fun StatisticsScreen(
                       fontFamily = JetBrainsMono,
                       fontWeight = FontWeight.Bold,
                     ),
-                  color = PnpTextPrimary,
+                  color = TurqTextPrimary,
                 )
               }
             }
@@ -369,7 +471,7 @@ fun StatisticsScreen(
               shape = RoundedCornerShape(10.dp),
               colors =
                 ButtonDefaults.buttonColors(
-                  containerColor = PnpGreen,
+                  containerColor = TurqPrimary,
                   contentColor = PnpWhite,
                 ),
               modifier = Modifier.testTag("stats_open_score_button"),
@@ -386,11 +488,11 @@ fun StatisticsScreen(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          PnpCard(modifier = Modifier.weight(1f)) {
+          PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
             Text(
-              text = "Sample Receive",
+              text = "Receive Volume",
               style = MaterialTheme.typography.labelMedium,
-              color = PnpTextSecondary,
+              color = TurqTextSecondary,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -400,14 +502,14 @@ fun StatisticsScreen(
                   fontFamily = JetBrainsMono,
                   fontWeight = FontWeight.Bold,
                 ),
-              color = PnpGreen,
+              color = TurqIcon,
             )
           }
-          PnpCard(modifier = Modifier.weight(1f)) {
+          PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
             Text(
-              text = "Sample Purchase",
+              text = "Purchase Volume",
               style = MaterialTheme.typography.labelMedium,
-              color = PnpTextSecondary,
+              color = TurqTextSecondary,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -417,43 +519,228 @@ fun StatisticsScreen(
                   fontFamily = JetBrainsMono,
                   fontWeight = FontWeight.Bold,
                 ),
-              color = PnpTextPrimary,
+              color = TurqTextPrimary,
+            )
+          }
+        }
+      }
+
+      // Real-Time Database Metrics: Points, Coins, Redemptions & Deposits
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Available Points",
+              style = MaterialTheme.typography.labelMedium,
+              color = TurqTextSecondary,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = "${String.format("%,.0f", state.currentScore)} pts",
+              style =
+                MaterialTheme.typography.titleMedium.copy(
+                  fontFamily = JetBrainsMono,
+                  fontWeight = FontWeight.Bold,
+                ),
+              color = TurqIcon,
+              modifier = Modifier.testTag("stats_available_points_value"),
+            )
+          }
+          PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Redeemed Points",
+              style = MaterialTheme.typography.labelMedium,
+              color = TurqTextSecondary,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = "${String.format("%,.0f", state.redeemedPoints)} pts",
+              style =
+                MaterialTheme.typography.titleMedium.copy(
+                  fontFamily = JetBrainsMono,
+                  fontWeight = FontWeight.Bold,
+                ),
+              color = TurqTextPrimary,
+              modifier = Modifier.testTag("stats_redeemed_points_value"),
             )
           }
         }
       }
 
       item {
-        PnpCard(onClick = { onNavigate(PnpRoutes.TEAM) }) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Available Coins",
+              style = MaterialTheme.typography.labelMedium,
+              color = TurqTextSecondary,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = "${String.format("%,.2f", state.coins)} Coins",
+              style =
+                MaterialTheme.typography.titleMedium.copy(
+                  fontFamily = JetBrainsMono,
+                  fontWeight = FontWeight.Bold,
+                ),
+              color = TurqIcon,
+              modifier = Modifier.testTag("stats_available_coins_value"),
+            )
+          }
+          PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Redeemed Coins",
+              style = MaterialTheme.typography.labelMedium,
+              color = TurqTextSecondary,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = "${String.format("%,.2f", state.redeemedCoins)} Coins",
+              style =
+                MaterialTheme.typography.titleMedium.copy(
+                  fontFamily = JetBrainsMono,
+                  fontWeight = FontWeight.Bold,
+                ),
+              color = TurqTextPrimary,
+              modifier = Modifier.testTag("stats_redeemed_coins_value"),
+            )
+          }
+        }
+      }
+
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Total Deposits",
+              style = MaterialTheme.typography.labelMedium,
+              color = TurqTextSecondary,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = formatInr(state.totalDepositsInr),
+              style =
+                MaterialTheme.typography.titleMedium.copy(
+                  fontFamily = JetBrainsMono,
+                  fontWeight = FontWeight.Bold,
+                ),
+              color = TurqIcon,
+              modifier = Modifier.testTag("stats_total_deposits_value"),
+            )
+          }
+          PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Total Redemptions",
+              style = MaterialTheme.typography.labelMedium,
+              color = TurqTextSecondary,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = formatInr(state.totalRedemptionsInr),
+              style =
+                MaterialTheme.typography.titleMedium.copy(
+                  fontFamily = JetBrainsMono,
+                  fontWeight = FontWeight.Bold,
+                ),
+              color = TurqTextPrimary,
+              modifier = Modifier.testTag("stats_total_redemptions_value"),
+            )
+          }
+        }
+      }
+
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          PnpCard(
+            useTurquoiseTheme = true,
+            modifier = Modifier.weight(1f),
+            onClick = { onNavigate(PnpRoutes.WALLET) },
+          ) {
+            Text(
+              text = "Wallet Balance",
+              style = MaterialTheme.typography.labelMedium,
+              color = TurqTextSecondary,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = formatInr(state.previewBalanceInr),
+              style =
+                MaterialTheme.typography.titleMedium.copy(
+                  fontFamily = JetBrainsMono,
+                  fontWeight = FontWeight.Bold,
+                ),
+              color = TurqIcon,
+              modifier = Modifier.testTag("stats_wallet_balance_value"),
+            )
+          }
+          PnpCard(
+            useTurquoiseTheme = true,
+            modifier = Modifier.weight(1f),
+            onClick = { onNavigate(PnpRoutes.TEAM) },
+          ) {
+            Text(
+              text = "Total Members",
+              style = MaterialTheme.typography.labelMedium,
+              color = TurqTextSecondary,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = "${state.teamStats.totalTeamMembers}",
+              style =
+                MaterialTheme.typography.titleMedium.copy(
+                  fontFamily = JetBrainsMono,
+                  fontWeight = FontWeight.Bold,
+                ),
+              color = TurqTextPrimary,
+              modifier = Modifier.testTag("stats_total_members_value"),
+            )
+          }
+        }
+      }
+
+      item {
+        PnpCard(useTurquoiseTheme = true, onClick = { onNavigate(PnpRoutes.TEAM) }) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Icon(Icons.Default.Groups, contentDescription = null, tint = PnpGreen)
+            Icon(Icons.Default.Groups, contentDescription = null, tint = TurqIcon)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 "Team Commission Details",
                 style = MaterialTheme.typography.titleSmall,
-                color = PnpTextPrimary,
+                color = TurqTextPrimary,
               )
               Text(
                 "${state.teamStats.totalTeamMembers} members • ${formatInr(state.teamStats.myTotalCommissions)}",
                 style = MaterialTheme.typography.bodySmall,
-                color = PnpTextSecondary,
+                color = TurqTextSecondary,
               )
             }
             Icon(
               Icons.AutoMirrored.Filled.ArrowForward,
               contentDescription = null,
-              tint = PnpGreen,
+              tint = TurqIcon,
             )
           }
         }
       }
 
       item {
-        PnpCard(onClick = { onNavigate(PnpRoutes.PAYMENT) }) {
+        PnpCard(useTurquoiseTheme = true, onClick = { onNavigate(PnpRoutes.PAYMENT) }) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -461,25 +748,25 @@ fun StatisticsScreen(
             Icon(
               Icons.Default.AccountBalanceWallet,
               contentDescription = null,
-              tint = PnpGreen,
+              tint = TurqIcon,
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 "Full Payment History",
                 style = MaterialTheme.typography.titleSmall,
-                color = PnpTextPrimary,
+                color = TurqTextPrimary,
               )
               Text(
-                "${state.transactions.size} preview ledger records",
+                "${state.transactions.size} ledger records",
                 style = MaterialTheme.typography.bodySmall,
-                color = PnpTextSecondary,
+                color = TurqTextSecondary,
               )
             }
             Icon(
               Icons.AutoMirrored.Filled.ArrowForward,
               contentDescription = null,
-              tint = PnpGreen,
+              tint = TurqIcon,
             )
           }
         }
@@ -488,4 +775,393 @@ fun StatisticsScreen(
       item { Spacer(modifier = Modifier.height(16.dp)) }
     }
   }
+
+  if (showRedeemDialog) {
+    RedeemPointsModalDialog(
+      availablePoints = state.currentScore,
+      onContinue = { pts ->
+        showRedeemDialog = false
+        pendingRequestId = "rdm-${System.currentTimeMillis()}-${pts}"
+        confirmPoints = pts
+      },
+      onDismiss = { showRedeemDialog = false },
+    )
+  }
+
+  val pendingPts = confirmPoints
+  if (pendingPts != null) {
+    val creditInr = calculateRedemptionInr(pendingPts)
+    val newPoints = (state.currentScore - pendingPts).coerceAtLeast(0.0)
+    AlertDialog(
+      onDismissRequest = { if (!isSubmittingRedeem) confirmPoints = null },
+      containerColor = TurqCardWhite,
+      titleContentColor = TurqTextPrimary,
+      textContentColor = TurqTextSecondary,
+      title = { Text("Confirm Points Redemption") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "Points to Redeem: ${String.format("%,d", pendingPts)} pts",
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
+            color = TurqTextPrimary,
+          )
+          Text(
+            text = "Wallet Credit: ${formatInr(creditInr)}",
+            style =
+              MaterialTheme.typography.titleSmall.copy(
+                fontFamily = JetBrainsMono,
+                fontWeight = FontWeight.Bold,
+              ),
+            color = TurqIcon,
+          )
+          Text(
+            text = "Remaining Points: ${String.format("%,.0f", newPoints)} pts",
+            style = MaterialTheme.typography.bodySmall,
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          enabled = !isSubmittingRedeem,
+          onClick = {
+            if (isSubmittingRedeem) return@Button
+            isSubmittingRedeem = true
+            val reqId = pendingRequestId
+            onRedeemPoints(pendingPts, reqId) { _, msg ->
+              isSubmittingRedeem = false
+              confirmPoints = null
+              onShowMessage(msg)
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = PnpWhite),
+          modifier = Modifier.testTag("stats_redeem_confirm_button"),
+        ) {
+          Text(if (isSubmittingRedeem) "Processing..." else "Confirm Redeem")
+        }
+      },
+      dismissButton = {
+        OutlinedButton(
+          enabled = !isSubmittingRedeem,
+          onClick = { confirmPoints = null },
+          border = BorderStroke(1.dp, TurqPrimary),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+        ) {
+          Text("Cancel")
+        }
+      },
+    )
+  }
+
+  if (showRedeemCoinsDialog) {
+    RedeemCoinsModalDialog(
+      availableCoins = state.coins,
+      onContinue = { coinsToRedeem ->
+        showRedeemCoinsDialog = false
+        pendingCoinRequestId = "crdm-${System.currentTimeMillis()}-${coinsToRedeem}"
+        confirmCoins = coinsToRedeem
+      },
+      onDismiss = { showRedeemCoinsDialog = false },
+    )
+  }
+
+  val pendingCoins = confirmCoins
+  if (pendingCoins != null) {
+    val creditInr = calculateCoinRedemptionInr(pendingCoins)
+    val remainingCoins = (state.coins - pendingCoins).coerceAtLeast(0.0)
+    AlertDialog(
+      onDismissRequest = { if (!isSubmittingCoinRedeem) confirmCoins = null },
+      containerColor = TurqCardWhite,
+      titleContentColor = TurqTextPrimary,
+      textContentColor = TurqTextSecondary,
+      title = { Text("Confirm Coins Redemption (2%)") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "Coins to Redeem: ${String.format("%,d", pendingCoins)} Coins",
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
+            color = TurqTextPrimary,
+          )
+          Text(
+            text = "Wallet Credit (2% Rate): ${formatInr(creditInr)}",
+            style =
+              MaterialTheme.typography.titleSmall.copy(
+                fontFamily = JetBrainsMono,
+                fontWeight = FontWeight.Bold,
+              ),
+            color = TurqIcon,
+          )
+          Text(
+            text = "Remaining Coins: ${String.format("%,.2f", remainingCoins)} Coins",
+            style = MaterialTheme.typography.bodySmall,
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          enabled = !isSubmittingCoinRedeem,
+          onClick = {
+            if (isSubmittingCoinRedeem) return@Button
+            isSubmittingCoinRedeem = true
+            val reqId = pendingCoinRequestId
+            onRedeemCoins(pendingCoins, reqId) { _, msg ->
+              isSubmittingCoinRedeem = false
+              confirmCoins = null
+              onShowMessage(msg)
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = TurqHeaderStart, contentColor = PnpWhite),
+          modifier = Modifier.testTag("stats_redeem_coins_confirm_button"),
+        ) {
+          Text(if (isSubmittingCoinRedeem) "Processing..." else "Confirm Redeem")
+        }
+      },
+      dismissButton = {
+        OutlinedButton(
+          enabled = !isSubmittingCoinRedeem,
+          onClick = { confirmCoins = null },
+          border = BorderStroke(1.dp, TurqPrimary),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+        ) {
+          Text("Cancel")
+        }
+      },
+    )
+  }
+}
+
+@Composable
+private fun RedeemPointsModalDialog(
+  availablePoints: Double,
+  onContinue: (Int) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val maxPts = maxRedeemablePoints(availablePoints)
+  var pointsInput by remember { mutableStateOf(if (maxPts >= MIN_REDEEMABLE_POINTS) "$MIN_REDEEMABLE_POINTS" else "") }
+  var errorText by remember { mutableStateOf<String?>(null) }
+  val parsedPts = pointsInput.trim().toIntOrNull()
+  val previewInr = parsedPts?.let { calculateRedemptionInr(it) } ?: 0.0
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = TurqCardWhite,
+    titleContentColor = TurqTextPrimary,
+    textContentColor = TurqTextSecondary,
+    title = { Text("Redeem Points to Wallet") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+          text =
+            "Available: ${String.format("%,.0f", availablePoints)} pts • 100 Points = ₹1 (multiples of 100 pts only).",
+          style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          listOf(100, 500, 1000).forEach { preset ->
+            OutlinedButton(
+              onClick = {
+                pointsInput = preset.toString()
+                errorText = null
+              },
+              border = BorderStroke(1.dp, TurqBorder),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+              Text("$preset", style = MaterialTheme.typography.labelSmall, color = TurqIcon)
+            }
+          }
+          if (maxPts >= MIN_REDEEMABLE_POINTS) {
+            OutlinedButton(
+              onClick = {
+                pointsInput = maxPts.toString()
+                errorText = null
+              },
+              border = BorderStroke(1.dp, TurqPrimary),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+              Text("Max", style = MaterialTheme.typography.labelSmall, color = TurqPrimary)
+            }
+          }
+        }
+        OutlinedTextField(
+          value = pointsInput,
+          onValueChange = {
+            pointsInput = it.filter { ch -> ch.isDigit() }
+            errorText = null
+          },
+          label = { Text("Points to Redeem (e.g. 100, 200)") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = TurqPrimary,
+              unfocusedBorderColor = TurqBorder,
+              focusedContainerColor = TurqBackgroundSecondary,
+              unfocusedContainerColor = TurqBackgroundSecondary,
+              focusedLabelColor = TurqIcon,
+              unfocusedLabelColor = TurqTextSecondary,
+              focusedTextColor = TurqTextPrimary,
+              unfocusedTextColor = TurqTextPrimary,
+            ),
+          isError = errorText != null,
+          modifier = Modifier.fillMaxWidth().testTag("stats_redeem_points_input"),
+        )
+        Text(
+          text = "Wallet Credit Preview: ${formatInr(previewInr)}",
+          style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMono),
+          color = TurqIcon,
+        )
+        if (errorText != null) {
+          Text(
+            text = errorText!!,
+            color = PnpError,
+            style = MaterialTheme.typography.bodySmall,
+          )
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          val pts = pointsInput.trim().toIntOrNull()
+          when {
+            pts == null || pts < MIN_REDEEMABLE_POINTS ->
+              errorText = "Minimum redemption is 100 points."
+            pts % MIN_REDEEMABLE_POINTS != 0 ->
+              errorText = "Points must be a multiple of 100 (e.g. 100, 200, 1000)."
+            pts.toDouble() > availablePoints + 1e-6 ->
+              errorText = "Insufficient available points."
+            else -> onContinue(pts)
+          }
+        },
+        colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = PnpWhite),
+        modifier = Modifier.testTag("stats_redeem_continue_button"),
+      ) {
+        Text("Continue")
+      }
+    },
+    dismissButton = {
+      OutlinedButton(
+        onClick = onDismiss,
+        border = BorderStroke(1.dp, TurqPrimary),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+      ) {
+        Text("Cancel")
+      }
+    },
+  )
+}
+
+@Composable
+private fun RedeemCoinsModalDialog(
+  availableCoins: Double,
+  onContinue: (Int) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val maxCoins = maxRedeemableCoins(availableCoins)
+  var coinsInput by remember { mutableStateOf(if (maxCoins >= 100) "100" else if (maxCoins >= MIN_REDEEMABLE_COINS) "$maxCoins" else "") }
+  var errorText by remember { mutableStateOf<String?>(null) }
+  val parsedCoins = coinsInput.trim().toIntOrNull()
+  val previewInr = parsedCoins?.let { calculateCoinRedemptionInr(it) } ?: 0.0
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = TurqCardWhite,
+    titleContentColor = TurqTextPrimary,
+    textContentColor = TurqTextSecondary,
+    title = { Text("Redeem Coins (2% Rate)") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+          text = "Available: ${String.format("%,.2f", availableCoins)} Coins • Rate: 2% (Coins × 0.02).",
+          style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          listOf(100, 500, 1000).forEach { preset ->
+            OutlinedButton(
+              onClick = {
+                coinsInput = preset.toString()
+                errorText = null
+              },
+              border = BorderStroke(1.dp, TurqBorder),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+              Text("$preset", style = MaterialTheme.typography.labelSmall, color = TurqIcon)
+            }
+          }
+          if (maxCoins >= MIN_REDEEMABLE_COINS) {
+            OutlinedButton(
+              onClick = {
+                coinsInput = maxCoins.toString()
+                errorText = null
+              },
+              border = BorderStroke(1.dp, TurqPrimary),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+              Text("Max", style = MaterialTheme.typography.labelSmall, color = TurqPrimary)
+            }
+          }
+        }
+        OutlinedTextField(
+          value = coinsInput,
+          onValueChange = {
+            coinsInput = it.filter { ch -> ch.isDigit() }
+            errorText = null
+          },
+          label = { Text("Coins to Redeem") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = TurqPrimary,
+              unfocusedBorderColor = TurqBorder,
+              focusedContainerColor = TurqBackgroundSecondary,
+              unfocusedContainerColor = TurqBackgroundSecondary,
+              focusedLabelColor = TurqIcon,
+              unfocusedLabelColor = TurqTextSecondary,
+              focusedTextColor = TurqTextPrimary,
+              unfocusedTextColor = TurqTextPrimary,
+            ),
+          isError = errorText != null,
+          modifier = Modifier.fillMaxWidth().testTag("stats_redeem_coins_input"),
+        )
+        Text(
+          text = "Wallet Credit (2%): ${formatInr(previewInr)}",
+          style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMono),
+          color = TurqIcon,
+        )
+        if (errorText != null) {
+          Text(
+            text = errorText!!,
+            color = PnpError,
+            style = MaterialTheme.typography.bodySmall,
+          )
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          val qty = coinsInput.trim().toIntOrNull()
+          when {
+            qty == null || qty < MIN_REDEEMABLE_COINS ->
+              errorText = "Enter at least 1 Coin to redeem."
+            qty.toDouble() > availableCoins + 1e-6 ->
+              errorText = "Insufficient available Coins."
+            else -> onContinue(qty)
+          }
+        },
+        colors = ButtonDefaults.buttonColors(containerColor = TurqHeaderStart, contentColor = PnpWhite),
+        modifier = Modifier.testTag("stats_redeem_coins_continue_button"),
+      ) {
+        Text("Continue")
+      }
+    },
+    dismissButton = {
+      OutlinedButton(
+        onClick = onDismiss,
+        border = BorderStroke(1.dp, TurqPrimary),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+      ) {
+        Text("Cancel")
+      }
+    },
+  )
 }

@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val PnpWhiteGreenColorScheme =
+private val PnpAquaMintColorScheme =
   lightColorScheme(
     primary = PnpGreen,
     onPrimary = Color.White,
@@ -18,13 +18,13 @@ private val PnpWhiteGreenColorScheme =
     onSecondary = Color.White,
     secondaryContainer = PnpGreenSoft,
     onSecondaryContainer = PnpTextPrimary,
-    tertiary = PnpGreenDeep,
-    onTertiary = Color.White,
+    tertiary = PnpGreenLight,
+    onTertiary = PnpTextPrimary,
     background = PnpBackground,
     onBackground = PnpTextPrimary,
     surface = PnpCardWhite,
     onSurface = PnpTextPrimary,
-    surfaceVariant = PnpBackgroundSecondary,
+    surfaceVariant = PnpGreenSoft,
     onSurfaceVariant = PnpTextSecondary,
     outline = PnpGreenBorder,
     outlineVariant = PnpGreenBorder,
@@ -36,10 +36,10 @@ private val PnpWhiteGreenColorScheme =
 
 val PnpShapes =
   Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(24.dp),
   )
 
 @Composable
@@ -47,7 +47,7 @@ fun PnpPayTheme(
   content: @Composable () -> Unit,
 ) {
   MaterialTheme(
-    colorScheme = PnpWhiteGreenColorScheme,
+    colorScheme = PnpAquaMintColorScheme,
     typography = PnpTypography,
     shapes = PnpShapes,
     content = content,

@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +59,9 @@ import com.example.model.DemoTransaction
 import com.example.model.PnpUiState
 import com.example.model.TransactionTab
 import com.example.model.TxStatus
+import com.example.model.USDT_CONFIGURED_RATE_LABEL
+import com.example.model.USDT_RATE_DISPLAY_LABEL
+import com.example.model.convertUsdtToInr
 import com.example.ui.components.DemoBadge
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpTopBar
@@ -80,6 +85,8 @@ fun PaymentHistoryScreen(
   initialCurrency: CurrencyType = state.preferredCurrency,
   onCurrencySelected: (CurrencyType) -> Unit,
   onOpenOrderByCode: (String) -> Unit,
+  onOpenUsdtDeposit: () -> Unit = {},
+  onOpenWallet: () -> Unit = {},
   onShowMessage: (String) -> Unit,
   onBack: (() -> Unit)? = null,
 ) {
@@ -163,7 +170,7 @@ fun PaymentHistoryScreen(
               ) {
                 Column {
                   Text(
-                    text = "Preview Balance (${selectedCurrency.label})",
+                    text = "Wallet Balance (${selectedCurrency.label})",
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White.copy(alpha = 0.9f),
                   )
@@ -178,8 +185,19 @@ fun PaymentHistoryScreen(
                       ),
                     color = Color.White,
                   )
+                  Spacer(modifier = Modifier.height(2.dp))
+                  Text(
+                    text =
+                      if (selectedCurrency == CurrencyType.INR)
+                        "≈ ${formatUsdt(state.previewBalanceUsdt)} • $USDT_CONFIGURED_RATE_LABEL"
+                      else
+                        "≈ ${formatInr(convertUsdtToInr(state.previewBalanceUsdt))} • $USDT_CONFIGURED_RATE_LABEL",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.testTag("wallet_usdt_rate_label"),
+                  )
                 }
-                DemoBadge(text = "₹200 PREVIEW", darkBackdrop = true)
+                DemoBadge(text = "NON-WITHDRAWABLE", darkBackdrop = true)
               }
 
               Row(
@@ -193,7 +211,7 @@ fun PaymentHistoryScreen(
                 ) {
                   Column(modifier = Modifier.padding(10.dp)) {
                     Text(
-                      text = "Preview Reward",
+                      text = "Rewards",
                       style = MaterialTheme.typography.labelSmall,
                       color = Color.White.copy(alpha = 0.88f),
                     )
@@ -220,7 +238,7 @@ fun PaymentHistoryScreen(
                 ) {
                   Column(modifier = Modifier.padding(10.dp)) {
                     Text(
-                      text = "Pending (Preview)",
+                      text = "Pending",
                       style = MaterialTheme.typography.labelSmall,
                       color = Color.White.copy(alpha = 0.88f),
                     )
@@ -234,7 +252,7 @@ fun PaymentHistoryScreen(
                       color = Color.White,
                     )
                     Text(
-                      text = "Backend Required",
+                      text = "Verification Required",
                       style = MaterialTheme.typography.labelSmall,
                       color = Color.White.copy(alpha = 0.8f),
                     )
@@ -394,6 +412,82 @@ fun PaymentHistoryScreen(
         }
       }
 
+      item {
+        PnpCard(containerColor = PnpGreenSoft) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "My Wallet & UPI Accounts",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = PnpTextPrimary,
+              )
+              Spacer(modifier = Modifier.height(2.dp))
+              Text(
+                text = "Add PhonePe, Navi, Google Pay, MobiKwik or IndusPay UPI IDs",
+                style = MaterialTheme.typography.bodySmall,
+                color = PnpTextSecondary,
+              )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Button(
+              onClick = onOpenWallet,
+              shape = RoundedCornerShape(10.dp),
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = PnpGreen,
+                  contentColor = Color.White,
+                ),
+              modifier = Modifier.height(42.dp).testTag("payment_open_wallet_button"),
+            ) {
+              Text("Open Wallet", style = MaterialTheme.typography.labelMedium)
+            }
+          }
+        }
+      }
+
+      if (selectedCurrency == CurrencyType.USDT) {
+        item {
+          PnpCard(containerColor = PnpGreenSoft) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "USDT Deposit (Min 10 USDT)",
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  color = PnpTextPrimary,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                  text = "BSC (BEP20) & TRON (TRC20) • $USDT_RATE_DISPLAY_LABEL (App Rate)",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = PnpTextSecondary,
+                )
+              }
+              Spacer(modifier = Modifier.width(10.dp))
+              Button(
+                onClick = onOpenUsdtDeposit,
+                shape = RoundedCornerShape(10.dp),
+                colors =
+                  ButtonDefaults.buttonColors(
+                    containerColor = PnpGreen,
+                    contentColor = Color.White,
+                  ),
+                modifier = Modifier.height(42.dp).testTag("payment_usdt_deposit_button"),
+              ) {
+                Text("Deposit USDT", style = MaterialTheme.typography.labelMedium)
+              }
+            }
+          }
+        }
+      }
+
       if (filteredTransactions.isEmpty()) {
         item {
           PnpCard {
@@ -414,7 +508,7 @@ fun PaymentHistoryScreen(
                 color = PnpTextPrimary,
               )
               Text(
-                text = "Adjust Receive/Purchase, INR/USDT, or status filters to view sample entries.",
+                text = "Adjust Receive/Purchase, INR/USDT, or status filters to view transactions.",
                 style = MaterialTheme.typography.bodySmall,
                 color = PnpTextSecondary,
               )
@@ -515,7 +609,7 @@ private fun PaymentTransactionCard(
       }
       Column(horizontalAlignment = Alignment.End) {
         Text(
-          text = "Preview Reward",
+          text = "Reward",
           style = MaterialTheme.typography.labelSmall,
           color = PnpTextSecondary,
         )

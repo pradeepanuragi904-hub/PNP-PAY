@@ -1,0 +1,410 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default-deny everything unless explicitly allowed
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNonNegativeNumber(data, key) {
+      return !(key in data) || (data[key] is number && data[key] >= 0);
+    }
+
+    function isOptionalNonNegativeInt(data, key) {
+      return !(key in data) || (data[key] is int && data[key] >= 0);
+    }
+
+    function isValidCurrency(val) {
+      return val is string && val in ['INR', 'USDT'];
+    }
+
+    function isValidUsdtNetwork(val) {
+      return val is string && val in ['BSC_BEP20', 'ETH_ERC20', 'TON', 'TRON_TRC20'];
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.uid is string && data.uid == userId && data.uid == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.pnpAccountId is string && data.pnpAccountId.size() >= 1 && data.pnpAccountId.size() <= 64 &&
+             isValidCurrency(data.preferredCurrency) &&
+             isValidUsdtNetwork(data.selectedUsdtNetwork) &&
+             data.balanceInr is number && data.balanceInr >= 0 &&
+             data.balanceUsdt is number && data.balanceUsdt >= 0 &&
+             isOptionalString(data, 'email', 160) &&
+             isOptionalString(data, 'mobileNumber', 32) &&
+             isOptionalString(data, 'tierLabel', 64) &&
+             isOptionalString(data, 'invitationCode', 64) &&
+             isOptionalString(data, 'invitationLink', 256) &&
+             isOptionalString(data, 'payoutWallet', 128) &&
+             isOptionalString(data, 'payoutAccount', 64) &&
+             isOptionalString(data, 'payoutUpi', 128) &&
+             isOptionalString(data, 'avatarPath', 512) &&
+             isOptionalString(data, 'scoreTier', 64) &&
+             (!('scoreConversionRate' in data) || (data.scoreConversionRate is number && data.scoreConversionRate > 0)) &&
+             isOptionalNonNegativeNumber(data, 'previewRewardInr') &&
+             isOptionalNonNegativeNumber(data, 'actualPayableRewardInr') &&
+             isOptionalNonNegativeNumber(data, 'previewPendingInr') &&
+             isOptionalNonNegativeNumber(data, 'currentScore') &&
+             isOptionalNonNegativeNumber(data, 'redeemedPoints') &&
+             isOptionalNonNegativeNumber(data, 'coins') &&
+             isOptionalNonNegativeNumber(data, 'redeemedCoins') &&
+             isOptionalNonNegativeNumber(data, 'totalDepositsInr') &&
+             isOptionalNonNegativeNumber(data, 'totalRedemptionsInr') &&
+             isOptionalNonNegativeNumber(data, 'totalPurchasesInr') &&
+             isOptionalNonNegativeNumber(data, 'lifetimeAddingInr') &&
+             isOptionalNonNegativeNumber(data, 'dailyAddingInr') &&
+             (!('claimedDailyReward' in data) || data.claimedDailyReward is bool) &&
+             (!('claimedLifetimeRewards' in data) || (
+               data.claimedLifetimeRewards is list &&
+               data.claimedLifetimeRewards.size() <= 20 &&
+               (data.claimedLifetimeRewards.size() == 0 || data.claimedLifetimeRewards[0] is string)
+             ));
+    }
+
+    function isValidPnpOrder(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.orderCode is string && data.orderCode.size() >= 1 && data.orderCode.size() <= 64 &&
+             data.inrAmount is number && data.inrAmount > 0 &&
+             data.rewardAmount is number && data.rewardAmount >= 0 &&
+             data.expirySecondsRemaining is int && data.expirySecondsRemaining >= 0 &&
+             data.status is string && data.status in ['AWAITING_PAYMENT', 'PENDING_REVIEW', 'COMPLETED', 'CANCELLED'] &&
+             data.hasSampleVoucher is bool &&
+             data.cashbackOrder is bool &&
+             isOptionalString(data, 'instructions', 500) &&
+             isOptionalString(data, 'payeeAccount', 64) &&
+             isOptionalString(data, 'payeeName', 80) &&
+             isOptionalString(data, 'ifscCode', 32) &&
+             isOptionalString(data, 'paymentType', 64) &&
+             isOptionalString(data, 'payoutWallet', 128) &&
+             isOptionalString(data, 'payoutAccount', 64) &&
+             isOptionalString(data, 'payoutUpi', 128) &&
+             isOptionalString(data, 'voucherUri', 512) &&
+             isOptionalString(data, 'createdAtLabel', 32) &&
+             isOptionalNonNegativeInt(data, 'paymentExpiresAtEpochMs');
+    }
+
+    function isValidUsdtDeposit(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.orderCode is string && data.orderCode.size() >= 1 && data.orderCode.size() <= 64 &&
+             isValidUsdtNetwork(data.network) &&
+             data.recipientAddress is string && data.recipientAddress.size() >= 1 && data.recipientAddress.size() <= 128 &&
+             data.tokenContract is string && data.tokenContract.size() >= 1 && data.tokenContract.size() <= 128 &&
+             data.requestedAmountUsdt is number && data.requestedAmountUsdt >= 10 && data.requestedAmountUsdt <= 1000 &&
+             data.status is string && data.status in ['PENDING', 'SUCCESS', 'FAILED'] &&
+             data.verificationMessage is string && data.verificationMessage.size() <= 400 &&
+             data.creditedToBalance is bool &&
+             data.awaitingPayment is bool &&
+             isOptionalNonNegativeNumber(data, 'verifiedAmountUsdt') &&
+             isOptionalString(data, 'txHash', 128) &&
+             isOptionalString(data, 'createdAtLabel', 32) &&
+             isOptionalString(data, 'screenshotUri', 512) &&
+             isOptionalNonNegativeInt(data, 'paymentExpiresAtEpochMs') &&
+             isOptionalNonNegativeInt(data, 'reviewStartedAtEpochMs') &&
+             isOptionalNonNegativeInt(data, 'reviewExpiresAtEpochMs');
+    }
+
+    function isValidWithdrawalItem(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.requestId is string && data.requestId.size() >= 1 && data.requestId.size() <= 128 &&
+             data.mode is string && data.mode in ['INR_AUTO', 'INR_MANUAL', 'USDT_AUTO', 'USDT_MANUAL'] &&
+             isValidCurrency(data.currency) &&
+             data.amount is number && data.amount > 0 &&
+             data.amountInrEquivalent is number && data.amountInrEquivalent > 0 &&
+             data.destination is string && data.destination.size() >= 1 && data.destination.size() <= 128 &&
+             data.status is string && data.status in ['PENDING', 'PROCESSING', 'COMPLETED', 'WITHDRAWAL_RECEIVED', 'FAILED'] &&
+             data.qualifyingBonusInr is number && data.qualifyingBonusInr >= 0 &&
+             (!('usdtNetwork' in data) || isValidUsdtNetwork(data.usdtNetwork)) &&
+             isOptionalString(data, 'statusMessage', 300) &&
+             isOptionalString(data, 'createdAtLabel', 32);
+    }
+
+    function isValidTransactionItem(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.orderCode is string && data.orderCode.size() >= 1 && data.orderCode.size() <= 64 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.tab is string && data.tab in ['RECEIVE', 'PURCHASE'] &&
+             isValidCurrency(data.currency) &&
+             data.amount is number && data.amount >= 0 &&
+             data.rewardAmount is number && data.rewardAmount >= 0 &&
+             data.status is string && data.status in ['PENDING', 'SUCCESS', 'FAILED'] &&
+             data.cashbackOrder is bool &&
+             isOptionalString(data, 'dateLabel', 32);
+    }
+
+    function isValidSavedUpiAccount(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 40 &&
+             data.upiId is string && data.upiId.size() >= 3 && data.upiId.size() <= 100;
+    }
+
+    // 1. User Account Document (/users/{userId})
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false; // Never allow scraping or listing all user documents
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'uid', 'displayName', 'pnpAccountId', 'preferredCurrency',
+                         'selectedUsdtNetwork', 'balanceInr', 'balanceUsdt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'uid', 'displayName', 'email', 'mobileNumber', 'pnpAccountId',
+                         'tierLabel', 'invitationCode', 'invitationLink', 'payoutWallet',
+                         'payoutAccount', 'payoutUpi', 'avatarPath', 'preferredCurrency',
+                         'selectedUsdtNetwork', 'scoreTier', 'scoreConversionRate',
+                         'balanceInr', 'balanceUsdt', 'previewRewardInr', 'actualPayableRewardInr',
+                         'previewPendingInr', 'currentScore', 'redeemedPoints', 'coins',
+                         'redeemedCoins', 'totalDepositsInr', 'totalRedemptionsInr',
+                         'totalPurchasesInr', 'lifetimeAddingInr', 'dailyAddingInr',
+                         'claimedDailyReward', 'claimedLifetimeRewards', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserAccount(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserAccount(incoming(), userId) &&
+                       incoming().uid == existing().uid &&
+                       incoming().pnpAccountId == existing().pnpAccountId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         // Action: Update Preferences & Profile Metadata
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName', 'mobileNumber', 'payoutWallet', 'payoutAccount',
+                           'payoutUpi', 'avatarPath', 'preferredCurrency', 'selectedUsdtNetwork',
+                           'scoreTier', 'scoreConversionRate', 'updatedAt'
+                         ]) ||
+                         // Action: Sync Wallet/Reward Ledger Counters
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'balanceInr', 'balanceUsdt', 'previewRewardInr', 'actualPayableRewardInr',
+                           'previewPendingInr', 'currentScore', 'redeemedPoints', 'coins',
+                           'redeemedCoins', 'totalDepositsInr', 'totalRedemptionsInr',
+                           'totalPurchasesInr', 'lifetimeAddingInr', 'dailyAddingInr',
+                           'claimedDailyReward', 'claimedLifetimeRewards', 'preferredCurrency',
+                           'selectedUsdtNetwork', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // 2. Orders Subcollection (/users/{userId}/orders/{orderId})
+      match /orders/{orderId} {
+        allow get: if isOwner(userId) && isValidId(orderId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(orderId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'orderCode', 'inrAmount', 'rewardAmount',
+                           'expirySecondsRemaining', 'status', 'hasSampleVoucher',
+                           'cashbackOrder', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'orderCode', 'inrAmount', 'rewardAmount',
+                           'expirySecondsRemaining', 'instructions', 'payeeAccount', 'payeeName',
+                           'ifscCode', 'paymentType', 'payoutWallet', 'payoutAccount', 'payoutUpi',
+                           'status', 'voucherUri', 'hasSampleVoucher', 'cashbackOrder',
+                           'createdAtLabel', 'paymentExpiresAtEpochMs', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidPnpOrder(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(orderId) &&
+                         isValidPnpOrder(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().orderCode == existing().orderCode &&
+                         incoming().inrAmount == existing().inrAmount &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         !(existing().status in ['COMPLETED', 'CANCELLED']) &&
+                         (
+                           // Action: Attach Receipt / Submit for Review
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['voucherUri', 'hasSampleVoucher', 'status', 'expirySecondsRemaining', 'updatedAt'])) ||
+                           // Action: Update Order Payment Details
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['payeeAccount', 'payeeName', 'ifscCode', 'payoutWallet', 'payoutAccount', 'payoutUpi', 'updatedAt'])) ||
+                           // Action: Cancel or Expire Order
+                           (incoming().status == 'CANCELLED' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'expirySecondsRemaining', 'updatedAt']))
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(orderId);
+      }
+
+      // 3. USDT Deposits Subcollection (/users/{userId}/usdtDeposits/{depositId})
+      match /usdtDeposits/{depositId} {
+        allow get: if isOwner(userId) && isValidId(depositId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(depositId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'orderCode', 'network', 'recipientAddress',
+                           'tokenContract', 'requestedAmountUsdt', 'status',
+                           'verificationMessage', 'creditedToBalance', 'awaitingPayment',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'orderCode', 'network', 'recipientAddress',
+                           'tokenContract', 'requestedAmountUsdt', 'verifiedAmountUsdt', 'txHash',
+                           'status', 'verificationMessage', 'createdAtLabel', 'creditedToBalance',
+                           'screenshotUri', 'awaitingPayment', 'paymentExpiresAtEpochMs',
+                           'reviewStartedAtEpochMs', 'reviewExpiresAtEpochMs', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidUsdtDeposit(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(depositId) &&
+                         isValidUsdtDeposit(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().orderCode == existing().orderCode &&
+                         incoming().requestedAmountUsdt == existing().requestedAmountUsdt &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         !(existing().status in ['SUCCESS', 'FAILED']) &&
+                         (
+                           // Action: Attach Proof / Start Review
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'txHash', 'screenshotUri', 'awaitingPayment', 'status',
+                             'verificationMessage', 'reviewStartedAtEpochMs', 'reviewExpiresAtEpochMs', 'updatedAt'
+                           ]) ||
+                           // Action: Complete or Expire Verification
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'verifiedAmountUsdt', 'creditedToBalance',
+                             'awaitingPayment', 'verificationMessage', 'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(depositId);
+      }
+
+      // 4. Withdrawals Subcollection (/users/{userId}/withdrawals/{withdrawalId})
+      match /withdrawals/{withdrawalId} {
+        allow get: if isOwner(userId) && isValidId(withdrawalId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(withdrawalId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'requestId', 'mode', 'currency', 'amount',
+                           'amountInrEquivalent', 'destination', 'status',
+                           'qualifyingBonusInr', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'requestId', 'mode', 'currency', 'amount',
+                           'amountInrEquivalent', 'destination', 'usdtNetwork', 'status',
+                           'statusMessage', 'qualifyingBonusInr', 'createdAtLabel',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidWithdrawalItem(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(withdrawalId) &&
+                         isValidWithdrawalItem(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().requestId == existing().requestId &&
+                         incoming().amount == existing().amount &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         !(existing().status in ['WITHDRAWAL_RECEIVED', 'FAILED']) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusMessage', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(withdrawalId);
+      }
+
+      // 5. Transactions Subcollection (/users/{userId}/transactions/{txId})
+      match /transactions/{txId} {
+        allow get: if isOwner(userId) && isValidId(txId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(txId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'orderCode', 'title', 'tab', 'currency',
+                           'amount', 'rewardAmount', 'status', 'cashbackOrder',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'orderCode', 'title', 'tab', 'currency',
+                           'amount', 'rewardAmount', 'dateLabel', 'status',
+                           'cashbackOrder', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidTransactionItem(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(txId) &&
+                         isValidTransactionItem(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().orderCode == existing().orderCode &&
+                         incoming().amount == existing().amount &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         !(existing().status in ['SUCCESS', 'FAILED']) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'title', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(txId);
+      }
+
+      // 6. Saved UPI Accounts Subcollection (/users/{userId}/upiAccounts/{upiAccountId})
+      match /upiAccounts/{upiAccountId} {
+        allow get: if isOwner(userId) && isValidId(upiAccountId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(upiAccountId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'provider', 'upiId', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'provider', 'upiId', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidSavedUpiAccount(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(upiAccountId) &&
+                         isValidSavedUpiAccount(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['provider', 'upiId', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(upiAccountId);
+      }
+    }
+  }
+}

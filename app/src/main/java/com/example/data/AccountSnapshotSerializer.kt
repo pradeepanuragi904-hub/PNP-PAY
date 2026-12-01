@@ -10,6 +10,12 @@ import com.example.model.DemoMessage
 import com.example.model.DemoOrder
 import com.example.model.DemoTransaction
 import com.example.model.OrderStatus
+import com.example.model.REFERRAL_BONUS_INR
+import com.example.model.REFERRAL_DEPOSIT_TARGET_INR
+import com.example.model.ReferralAttributionSource
+import com.example.model.ReferralBonusTransaction
+import com.example.model.ReferralRecord
+import com.example.model.ReferralStatus
 import com.example.model.ScoreRecord
 import com.example.model.TeamMember
 import com.example.model.TeamStats
@@ -36,6 +42,8 @@ object AccountSnapshotSerializer {
   data class AccountDatabasePayload(
     val mobileToUserId: Map<String, String>,
     val accounts: Map<String, StoredAccountRecord>,
+    val referralRecords: Map<String, ReferralRecord> = emptyMap(),
+    val referralBonusTransactions: List<ReferralBonusTransaction> = emptyList(),
   )
 
   fun encodeDatabase(payload: AccountDatabasePayload): String {
@@ -46,6 +54,12 @@ object AccountSnapshotSerializer {
           payload.accounts.entries.associate { (uid, record) ->
             uid to encodeStoredRecord(record)
           },
+        "referralRecords" to
+          payload.referralRecords.entries.associate { (rid, record) ->
+            rid to encodeReferralRecord(record)
+          },
+        "referralBonusTransactions" to
+          payload.referralBonusTransactions.map { encodeReferralBonusTx(it) },
       )
     return PnpJson.encode(root)
   }
@@ -69,7 +83,26 @@ object AccountSnapshotSerializer {
         uid to rec
       }.toMap()
 
-    return AccountDatabasePayload(mobileToUserId = mobileToUserId, accounts = accounts)
+    val rawReferralsMap = (root["referralRecords"] as? Map<String, Any?>).orEmpty()
+    val referralRecords =
+      rawReferralsMap.entries.mapNotNull { (rid, value) ->
+        val map = value as? Map<String, Any?> ?: return@mapNotNull null
+        val rec = decodeReferralRecord(map) ?: return@mapNotNull null
+        rid to rec
+      }.toMap()
+
+    val referralBonusTransactions =
+      ((root["referralBonusTransactions"] as? List<Any?>).orEmpty()).mapNotNull { item ->
+        val m = item as? Map<String, Any?> ?: return@mapNotNull null
+        decodeReferralBonusTx(m)
+      }
+
+    return AccountDatabasePayload(
+      mobileToUserId = mobileToUserId,
+      accounts = accounts,
+      referralRecords = referralRecords,
+      referralBonusTransactions = referralBonusTransactions,
+    )
   }
 
   fun encodeStoredRecord(record: StoredAccountRecord): Map<String, Any?> =
@@ -334,7 +367,110 @@ object AccountSnapshotSerializer {
           )
         },
       "selectedPaymentOrderIds" to s.selectedPaymentOrderIds.toList(),
+      "referredByUserId" to s.referredByUserId,
+      "referredByCode" to s.referredByCode,
+      "processedReferralBonusIds" to s.processedReferralBonusIds.toList(),
+      "referralBonusTransactions" to s.referralBonusTransactions.map { encodeReferralBonusTx(it) },
     )
+
+  fun encodeReferralRecord(r: ReferralRecord): Map<String, Any?> =
+    linkedMapOf(
+      "referralId" to r.referralId,
+      "referrerUserId" to r.referrerUserId,
+      "referrerCode" to r.referrerCode,
+      "referredUserId" to r.referredUserId,
+      "referredDisplayName" to r.referredDisplayName,
+      "referredNormalizedMobile" to r.referredNormalizedMobile,
+      "referralDate" to r.referralDate,
+      "createdAtEpochMs" to r.createdAtEpochMs,
+      "updatedAtEpochMs" to r.updatedAtEpochMs,
+      "status" to r.status.name,
+      "verifiedCumulativeDepositInr" to r.verifiedCumulativeDepositInr,
+      "targetDepositInr" to r.targetDepositInr,
+      "creditedDepositTxIds" to r.creditedDepositTxIds.toList(),
+      "bonusAmountInr" to r.bonusAmountInr,
+      "bonusCredited" to r.bonusCredited,
+      "bonusTransactionId" to r.bonusTransactionId,
+      "bonusCreditedAtEpochMs" to r.bonusCreditedAtEpochMs,
+      "attributionSource" to r.attributionSource.name,
+      "apkDownloaded" to r.apkDownloaded,
+      "suspiciousFlag" to r.suspiciousFlag,
+      "suspiciousReason" to r.suspiciousReason,
+      "complianceVerified" to r.complianceVerified,
+      "reviewedByAdminId" to r.reviewedByAdminId,
+      "rejectionReason" to r.rejectionReason,
+    )
+
+  @Suppress("UNCHECKED_CAST")
+  fun decodeReferralRecord(m: Map<String, Any?>): ReferralRecord? {
+    val referralId = m["referralId"] as? String ?: return null
+    val referrerUserId = m["referrerUserId"] as? String ?: return null
+    val referredUserId = m["referredUserId"] as? String ?: return null
+    return ReferralRecord(
+      referralId = referralId,
+      referrerUserId = referrerUserId,
+      referrerCode = (m["referrerCode"] as? String).orEmpty(),
+      referredUserId = referredUserId,
+      referredDisplayName = (m["referredDisplayName"] as? String).orEmpty(),
+      referredNormalizedMobile = (m["referredNormalizedMobile"] as? String).orEmpty(),
+      referralDate = (m["referralDate"] as? String).orEmpty(),
+      createdAtEpochMs = (m["createdAtEpochMs"] as? Number)?.toLong() ?: 0L,
+      updatedAtEpochMs = (m["updatedAtEpochMs"] as? Number)?.toLong() ?: 0L,
+      status = enumOrDefault(m["status"] as? String, ReferralStatus.PENDING_QUALIFICATION),
+      verifiedCumulativeDepositInr =
+        (m["verifiedCumulativeDepositInr"] as? Number)?.toDouble() ?: 0.0,
+      targetDepositInr = (m["targetDepositInr"] as? Number)?.toDouble() ?: REFERRAL_DEPOSIT_TARGET_INR,
+      creditedDepositTxIds =
+        ((m["creditedDepositTxIds"] as? List<Any?>).orEmpty()).mapNotNull { it as? String }.toSet(),
+      bonusAmountInr = (m["bonusAmountInr"] as? Number)?.toDouble() ?: REFERRAL_BONUS_INR,
+      bonusCredited = m["bonusCredited"] as? Boolean ?: false,
+      bonusTransactionId = m["bonusTransactionId"] as? String,
+      bonusCreditedAtEpochMs = (m["bonusCreditedAtEpochMs"] as? Number)?.toLong(),
+      attributionSource =
+        enumOrDefault(m["attributionSource"] as? String, ReferralAttributionSource.MANUAL_CODE),
+      apkDownloaded = m["apkDownloaded"] as? Boolean ?: false,
+      suspiciousFlag = m["suspiciousFlag"] as? Boolean ?: false,
+      suspiciousReason = (m["suspiciousReason"] as? String).orEmpty(),
+      complianceVerified = m["complianceVerified"] as? Boolean ?: true,
+      reviewedByAdminId = m["reviewedByAdminId"] as? String,
+      rejectionReason = (m["rejectionReason"] as? String).orEmpty(),
+    )
+  }
+
+  fun encodeReferralBonusTx(b: ReferralBonusTransaction): Map<String, Any?> =
+    linkedMapOf(
+      "bonusTxId" to b.bonusTxId,
+      "referralId" to b.referralId,
+      "referrerUserId" to b.referrerUserId,
+      "referredUserId" to b.referredUserId,
+      "amountInr" to b.amountInr,
+      "amountUsdt" to b.amountUsdt,
+      "walletTransactionId" to b.walletTransactionId,
+      "createdAt" to b.createdAt,
+      "createdAtEpochMs" to b.createdAtEpochMs,
+      "status" to b.status.name,
+      "note" to b.note,
+    )
+
+  fun decodeReferralBonusTx(m: Map<String, Any?>): ReferralBonusTransaction? {
+    val bonusTxId = m["bonusTxId"] as? String ?: return null
+    val referralId = m["referralId"] as? String ?: return null
+    val referrerUserId = m["referrerUserId"] as? String ?: return null
+    val referredUserId = m["referredUserId"] as? String ?: return null
+    return ReferralBonusTransaction(
+      bonusTxId = bonusTxId,
+      referralId = referralId,
+      referrerUserId = referrerUserId,
+      referredUserId = referredUserId,
+      amountInr = (m["amountInr"] as? Number)?.toDouble() ?: REFERRAL_BONUS_INR,
+      amountUsdt = (m["amountUsdt"] as? Number)?.toDouble() ?: 0.0,
+      walletTransactionId = (m["walletTransactionId"] as? String).orEmpty(),
+      createdAt = (m["createdAt"] as? String).orEmpty(),
+      createdAtEpochMs = (m["createdAtEpochMs"] as? Number)?.toLong() ?: 0L,
+      status = enumOrDefault(m["status"] as? String, TxStatus.SUCCESS),
+      note = (m["note"] as? String).orEmpty(),
+    )
+  }
 
   @Suppress("UNCHECKED_CAST")
   fun decodeSnapshot(map: Map<String, Any?>): AccountSnapshot? {
@@ -648,6 +784,15 @@ object AccountSnapshotSerializer {
       withdrawalRequests = withdrawalRequests,
       selectedPaymentOrderIds =
         ((map["selectedPaymentOrderIds"] as? List<Any?>).orEmpty()).mapNotNull { it as? String }.toSet(),
+      referredByUserId = (map["referredByUserId"] as? String).orEmpty(),
+      referredByCode = (map["referredByCode"] as? String).orEmpty(),
+      processedReferralBonusIds =
+        ((map["processedReferralBonusIds"] as? List<Any?>).orEmpty()).mapNotNull { it as? String }.toSet(),
+      referralBonusTransactions =
+        ((map["referralBonusTransactions"] as? List<Any?>).orEmpty()).mapNotNull { item ->
+          val m = item as? Map<String, Any?> ?: return@mapNotNull null
+          decodeReferralBonusTx(m)
+        },
     )
   }
 

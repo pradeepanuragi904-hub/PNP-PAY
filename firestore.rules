@@ -26,6 +26,14 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'elonemqx01@gmail.com' &&
+         request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
     function isOptionalString(data, key, maxLen) {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
     }
@@ -47,7 +55,7 @@ service cloud.firestore {
     }
 
     function isValidUserAccount(data, userId) {
-      return data.uid is string && data.uid == userId && data.uid == request.auth.uid &&
+      return data.uid is string && data.uid == userId &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
              data.pnpAccountId is string && data.pnpAccountId.size() >= 1 && data.pnpAccountId.size() <= 64 &&
              isValidCurrency(data.preferredCurrency) &&
@@ -163,7 +171,7 @@ service cloud.firestore {
 
     // 1. User Account Document (/users/{userId})
     match /users/{userId} {
-      allow get: if isOwner(userId) && isValidId(userId);
+      allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
       allow list: if false; // Never allow scraping or listing all user documents
 
       allow create: if isOwner(userId) &&
@@ -187,29 +195,35 @@ service cloud.firestore {
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        isValidUserAccount(incoming(), userId);
 
-      allow update: if isOwner(userId) &&
-                       isValidId(userId) &&
+      allow update: if isValidId(userId) &&
                        isValidUserAccount(incoming(), userId) &&
                        incoming().uid == existing().uid &&
                        incoming().pnpAccountId == existing().pnpAccountId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        (
-                         // Action: Update Preferences & Profile Metadata
-                         incoming().diff(existing()).affectedKeys().hasOnly([
-                           'displayName', 'mobileNumber', 'payoutWallet', 'payoutAccount',
-                           'payoutUpi', 'avatarPath', 'preferredCurrency', 'selectedUsdtNetwork',
-                           'scoreTier', 'scoreConversionRate', 'updatedAt'
-                         ]) ||
-                         // Action: Sync Wallet/Reward Ledger Counters
-                         incoming().diff(existing()).affectedKeys().hasOnly([
-                           'balanceInr', 'balanceUsdt', 'previewRewardInr', 'actualPayableRewardInr',
-                           'previewPendingInr', 'currentScore', 'redeemedPoints', 'coins',
-                           'redeemedCoins', 'totalDepositsInr', 'totalRedemptionsInr',
-                           'totalPurchasesInr', 'lifetimeAddingInr', 'dailyAddingInr',
-                           'claimedDailyReward', 'claimedLifetimeRewards', 'preferredCurrency',
-                           'selectedUsdtNetwork', 'updatedAt'
-                         ])
+                         (isOwner(userId) && (
+                           // Action: Update Preferences & Profile Metadata
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'mobileNumber', 'payoutWallet', 'payoutAccount',
+                             'payoutUpi', 'avatarPath', 'preferredCurrency', 'selectedUsdtNetwork',
+                             'scoreTier', 'scoreConversionRate', 'updatedAt'
+                           ]) ||
+                           // Action: Sync Wallet/Reward Ledger Counters
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'balanceInr', 'balanceUsdt', 'previewRewardInr', 'actualPayableRewardInr',
+                             'previewPendingInr', 'currentScore', 'redeemedPoints', 'coins',
+                             'redeemedCoins', 'totalDepositsInr', 'totalRedemptionsInr',
+                             'totalPurchasesInr', 'lifetimeAddingInr', 'dailyAddingInr',
+                             'claimedDailyReward', 'claimedLifetimeRewards', 'preferredCurrency',
+                             'selectedUsdtNetwork', 'updatedAt'
+                           ])
+                         )) ||
+                         // Action: Admin settling exact ₹400 referral bonus onto referrer's existing wallet
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['balanceInr', 'balanceUsdt', 'updatedAt']) &&
+                          incoming().balanceInr >= existing().balanceInr + 399.99 &&
+                          incoming().balanceInr <= existing().balanceInr + 400.01)
                        );
 
       allow delete: if isOwner(userId) && isValidId(userId);
@@ -405,6 +419,178 @@ service cloud.firestore {
 
         allow delete: if isOwner(userId) && isValidId(upiAccountId);
       }
+    }
+
+    // 7. Admin Registry (/admins/{adminUid})
+    match /admins/{adminUid} {
+      allow get: if isOwner(adminUid) || isAdmin();
+      allow list, write: if false;
+    }
+
+    // 8. Unique Referral Codes Index (/referralCodes/{codeId})
+    match /referralCodes/{codeId} {
+      allow get: if isSignedIn() && isValidId(codeId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(codeId) &&
+                       incoming().keys().hasAll([
+                         'code', 'referrerUid', 'referrerPnpId', 'referrerDisplayName',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'code', 'referrerUid', 'referrerPnpId', 'referrerDisplayName',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().code == codeId &&
+                       incoming().referrerUid == request.auth.uid &&
+                       incoming().referrerPnpId is string && incoming().referrerPnpId.size() <= 64 &&
+                       incoming().referrerDisplayName is string && incoming().referrerDisplayName.size() <= 80 &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update, delete: if false;
+    }
+
+    // 9. Referral Attribution & Qualification Records (/referrals/{referralId})
+    match /referrals/{referralId} {
+      allow get: if isAdmin() || (
+        isSignedIn() && (
+          existing().referrerUid == request.auth.uid ||
+          existing().referredUid == request.auth.uid
+        )
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && (
+          existing().referrerUid == request.auth.uid ||
+          existing().referredUid == request.auth.uid
+        )
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(referralId) &&
+                       referralId == ('ref_' + request.auth.uid) &&
+                       !exists(/databases/$(database)/documents/referrals/$(referralId)) &&
+                       incoming().keys().hasAll([
+                         'referrerUid', 'referrerPnpId', 'referrerCode',
+                         'referredUid', 'referredPnpId', 'referredDisplayName',
+                         'referralDate', 'status', 'verifiedCumulativeDepositInr',
+                         'targetDepositInr', 'creditedDepositTxIds', 'bonusAmountInr',
+                         'bonusCredited', 'attributionSource', 'apkDownloaded',
+                         'suspiciousFlag', 'suspiciousReason', 'complianceVerified',
+                         'rejectionReason', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'referrerUid', 'referrerPnpId', 'referrerCode',
+                         'referredUid', 'referredPnpId', 'referredDisplayName',
+                         'referralDate', 'status', 'verifiedCumulativeDepositInr',
+                         'targetDepositInr', 'creditedDepositTxIds', 'bonusAmountInr',
+                         'bonusCredited', 'attributionSource', 'apkDownloaded',
+                         'suspiciousFlag', 'suspiciousReason', 'complianceVerified',
+                         'rejectionReason', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().referredUid == request.auth.uid &&
+                       incoming().referrerUid is string && incoming().referrerUid.size() >= 1 &&
+                       incoming().referrerUid != request.auth.uid &&
+                       incoming().status in ['PENDING_QUALIFICATION', 'REGISTERED'] &&
+                       incoming().verifiedCumulativeDepositInr == 0 &&
+                       incoming().targetDepositInr == 10000 &&
+                       incoming().bonusAmountInr == 400 &&
+                       incoming().bonusCredited == false &&
+                       incoming().creditedDepositTxIds is list && incoming().creditedDepositTxIds.size() == 0 &&
+                       incoming().suspiciousFlag == false &&
+                       incoming().complianceVerified == true &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isValidId(referralId) &&
+                       incoming().referrerUid == existing().referrerUid &&
+                       incoming().referredUid == existing().referredUid &&
+                       incoming().targetDepositInr == existing().targetDepositInr &&
+                       incoming().bonusAmountInr == existing().bonusAmountInr &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         // Action 1: Referred user records verified deposit cumulative increment
+                         (isSignedIn() &&
+                          existing().referredUid == request.auth.uid &&
+                          existing().bonusCredited == false &&
+                          existing().status != 'REJECTED' &&
+                          incoming().bonusCredited == false &&
+                          incoming().suspiciousFlag == existing().suspiciousFlag &&
+                          incoming().complianceVerified == existing().complianceVerified &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'verifiedCumulativeDepositInr', 'creditedDepositTxIds', 'status', 'updatedAt'
+                          ]) &&
+                          incoming().verifiedCumulativeDepositInr > existing().verifiedCumulativeDepositInr &&
+                          incoming().creditedDepositTxIds is list &&
+                          incoming().creditedDepositTxIds.size() == existing().creditedDepositTxIds.size() + 1 &&
+                          (
+                            (incoming().verifiedCumulativeDepositInr < 10000 && incoming().status == 'PENDING_QUALIFICATION') ||
+                            (incoming().verifiedCumulativeDepositInr >= 10000 && incoming().status == 'QUALIFIED')
+                          )) ||
+                         // Action 2: Referrer or Admin atomically settles ₹400 bonus once qualified
+                         ((isAdmin() || (isSignedIn() && existing().referrerUid == request.auth.uid)) &&
+                          existing().bonusCredited == false &&
+                          existing().status != 'REJECTED' &&
+                          existing().verifiedCumulativeDepositInr >= 10000 &&
+                          existing().complianceVerified == true &&
+                          existing().suspiciousFlag == false &&
+                          incoming().verifiedCumulativeDepositInr == existing().verifiedCumulativeDepositInr &&
+                          incoming().creditedDepositTxIds == existing().creditedDepositTxIds &&
+                          incoming().bonusCredited == true &&
+                          incoming().status == 'BONUS_CREDITED' &&
+                          incoming().bonusTransactionId == ('refbonus_' + referralId) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'status', 'bonusCredited', 'bonusTransactionId', 'bonusCreditedAtEpochMs', 'updatedAt'
+                          ]) &&
+                          existsAfter(/databases/$(database)/documents/referralBonusLedger/$(incoming().bonusTransactionId))) ||
+                         // Action 3: Admin compliance review (approve or reject)
+                         (isAdmin() &&
+                          existing().bonusCredited == false &&
+                          incoming().verifiedCumulativeDepositInr == existing().verifiedCumulativeDepositInr &&
+                          incoming().bonusCredited == false &&
+                          incoming().status in ['PENDING_QUALIFICATION', 'QUALIFIED', 'REJECTED'] &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'status', 'suspiciousFlag', 'suspiciousReason', 'complianceVerified',
+                            'reviewedByAdminId', 'rejectionReason', 'updatedAt'
+                          ]))
+                       );
+
+      allow delete: if false;
+    }
+
+    // 10. Immutable Referral Bonus Ledger (/referralBonusLedger/{bonusId})
+    match /referralBonusLedger/{bonusId} {
+      allow get, list: if isAdmin() || (isSignedIn() && existing().referrerUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(bonusId) &&
+                       incoming().keys().hasAll([
+                         'referralId', 'referrerUid', 'referredUid', 'amountInr',
+                         'amountUsdt', 'status', 'note', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'referralId', 'referrerUid', 'referredUid', 'amountInr',
+                         'amountUsdt', 'status', 'note', 'createdAtLabel', 'createdAt', 'updatedAt'
+                       ]) &&
+                       bonusId == ('refbonus_' + incoming().referralId) &&
+                       !exists(/databases/$(database)/documents/referralBonusLedger/$(bonusId)) &&
+                       (isAdmin() || incoming().referrerUid == request.auth.uid) &&
+                       incoming().amountInr == 400 &&
+                       incoming().status == 'SUCCESS' &&
+                       get(/databases/$(database)/documents/referrals/$(incoming().referralId)).data.referrerUid == incoming().referrerUid &&
+                       get(/databases/$(database)/documents/referrals/$(incoming().referralId)).data.referredUid == incoming().referredUid &&
+                       get(/databases/$(database)/documents/referrals/$(incoming().referralId)).data.verifiedCumulativeDepositInr >= 10000 &&
+                       get(/databases/$(database)/documents/referrals/$(incoming().referralId)).data.bonusCredited == false &&
+                       get(/databases/$(database)/documents/referrals/$(incoming().referralId)).data.complianceVerified == true &&
+                       get(/databases/$(database)/documents/referrals/$(incoming().referralId)).data.suspiciousFlag == false &&
+                       getAfter(/databases/$(database)/documents/referrals/$(incoming().referralId)).data.bonusCredited == true &&
+                       getAfter(/databases/$(database)/documents/referrals/$(incoming().referralId)).data.status == 'BONUS_CREDITED' &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update, delete: if false;
     }
   }
 }

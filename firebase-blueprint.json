@@ -216,6 +216,70 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Mapping of a unique referral code or account ID to its owner UID.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "referrerUid": { "type": "string" },
+        "referrerPnpId": { "type": "string" },
+        "referrerDisplayName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "referrerUid", "referrerPnpId", "referrerDisplayName", "createdAt", "updatedAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Tracks referral attribution, ₹10,000 cumulative verified deposit qualification, and ₹400 bonus settlement.",
+      "type": "object",
+      "properties": {
+        "referrerUid": { "type": "string" },
+        "referrerPnpId": { "type": "string" },
+        "referrerCode": { "type": "string" },
+        "referredUid": { "type": "string" },
+        "referredPnpId": { "type": "string" },
+        "referredDisplayName": { "type": "string" },
+        "referralDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["LINK_OPENED", "APK_DOWNLOADED", "REGISTERED", "PENDING_QUALIFICATION", "QUALIFIED", "BONUS_CREDITED", "REJECTED"] },
+        "verifiedCumulativeDepositInr": { "type": "number" },
+        "targetDepositInr": { "type": "number" },
+        "creditedDepositTxIds": { "type": "array" },
+        "bonusAmountInr": { "type": "number" },
+        "bonusCredited": { "type": "boolean" },
+        "bonusTransactionId": { "type": "string" },
+        "bonusCreditedAtEpochMs": { "type": "integer" },
+        "attributionSource": { "type": "string", "enum": ["APP_LINK", "CUSTOM_SCHEME", "INSTALL_REFERRER", "MANUAL_CODE"] },
+        "apkDownloaded": { "type": "boolean" },
+        "suspiciousFlag": { "type": "boolean" },
+        "suspiciousReason": { "type": "string" },
+        "complianceVerified": { "type": "boolean" },
+        "reviewedByAdminId": { "type": "string" },
+        "rejectionReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referrerUid", "referrerCode", "referredUid", "status", "verifiedCumulativeDepositInr", "targetDepositInr", "bonusAmountInr", "bonusCredited", "createdAt", "updatedAt"]
+    },
+    "ReferralBonusLedger": {
+      "title": "ReferralBonusLedger",
+      "description": "Immutable ledger of credited ₹400 referral bonus payouts.",
+      "type": "object",
+      "properties": {
+        "referralId": { "type": "string" },
+        "referrerUid": { "type": "string" },
+        "referredUid": { "type": "string" },
+        "amountInr": { "type": "number" },
+        "amountUsdt": { "type": "number" },
+        "status": { "type": "string", "enum": ["SUCCESS"] },
+        "note": { "type": "string" },
+        "createdAtLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referralId", "referrerUid", "referredUid", "amountInr", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -242,6 +306,18 @@
     "/users/{userId}/upiAccounts/{upiAccountId}": {
       "schema": { "$ref": "#/entities/SavedUpiAccount" },
       "description": "User saved UPI payout handles subcollection."
+    },
+    "/referralCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/ReferralCode" },
+      "description": "Unique referral invitation code index."
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Referral attribution, cumulative deposit qualification, and bonus status records."
+    },
+    "/referralBonusLedger/{bonusId}": {
+      "schema": { "$ref": "#/entities/ReferralBonusLedger" },
+      "description": "Immutable ₹400 referral bonus payout ledger."
     }
   }
 }

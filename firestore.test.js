@@ -360,3 +360,275 @@ test("Withdrawals, Transactions, and UPI Accounts subcollections enforce schema 
   // Owner delete succeeds on UPI account
   await assertSucceeds(upiRef.doc("upi_1").delete());
 });
+
+const ADMIN_UID = "admin_uid_001";
+const CHARLIE_UID = "charlie_uid_789";
+
+function validReferralCodePayload(uid = ALICE_UID, code = "PNP-ALIC-INV") {
+  const ts = pastTimestamp(10000);
+  return {
+    code,
+    referrerUid: uid,
+    referrerPnpId: "PNP-ALIC",
+    referrerDisplayName: "Alice Referrer",
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
+function validReferralPayload(referrerUid = ALICE_UID, referredUid = BOB_UID, overrides = {}) {
+  const ts = pastTimestamp(10000);
+  return {
+    referrerUid,
+    referrerPnpId: "PNP-ALIC",
+    referrerCode: "PNP-ALIC-INV",
+    referredUid,
+    referredPnpId: "PNP-BOBB",
+    referredDisplayName: "Bob Referred",
+    referralDate: "2026-11-30 10:00",
+    status: "PENDING_QUALIFICATION",
+    verifiedCumulativeDepositInr: 0.0,
+    targetDepositInr: 10000.0,
+    creditedDepositTxIds: [],
+    bonusAmountInr: 400.0,
+    bonusCredited: false,
+    attributionSource: "APP_LINK",
+    apkDownloaded: true,
+    suspiciousFlag: false,
+    suspiciousReason: "",
+    complianceVerified: true,
+    rejectionReason: "",
+    createdAt: ts,
+    updatedAt: ts,
+    ...overrides,
+  };
+}
+
+test("ReferralCodes: owner create & signed-in exact get succeed; list and spoofing fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  // Publish unique referral code
+  await assertSucceeds(
+    aliceDb.collection("referralCodes").doc("PNP-ALIC-INV").set(validReferralCodePayload(ALICE_UID, "PNP-ALIC-INV"))
+  );
+
+  // Spoofing another referrerUid fails
+  await assertFails(
+    bobDb.collection("referralCodes").doc("PNP-SPOOF-INV").set(validReferralCodePayload(ALICE_UID, "PNP-SPOOF-INV"))
+  );
+
+  // Signed-in exact get succeeds; collection list denied; unauthenticated get denied
+  await assertSucceeds(bobDb.collection("referralCodes").doc("PNP-ALIC-INV").get());
+  await assertFails(bobDb.collection("referralCodes").get());
+  await assertFails(unauthDb.collection("referralCodes").doc("PNP-ALIC-INV").get());
+  await assertFails(aliceDb.collection("referralCodes").doc("PNP-ALIC-INV").delete());
+});
+
+test("Referrals & Bonus Ledger: cumulative ₹10,000 qualification, atomic ₹400 settlement, idempotency & anti-fraud", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: "elonemqx01@gmail.com", email_verified: true })
+    .firestore();
+
+  // Seed referrer account for Alice
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(validUserAccountPayload(ALICE_UID, { balanceInr: 200.0, balanceUsdt: 2.35 }))
+  );
+
+  // Self-referral denied
+  await assertFails(
+    aliceDb.collection("referrals").doc(`ref_${ALICE_UID}`).set(validReferralPayload(ALICE_UID, ALICE_UID))
+  );
+
+  // Spoofed initial deposit / bonus denied
+  await assertFails(
+    bobDb.collection("referrals").doc(`ref_${BOB_UID}`).set(
+      validReferralPayload(ALICE_UID, BOB_UID, { verifiedCumulativeDepositInr: 10000.0 })
+    )
+  );
+  await assertFails(
+    bobDb.collection("referrals").doc(`ref_${BOB_UID}`).set(
+      validReferralPayload(ALICE_UID, BOB_UID, { bonusCredited: true })
+    )
+  );
+
+  // Valid referral creation by Bob (doc ID == ref_<uid>)
+  const bobRefDoc = bobDb.collection("referrals").doc(`ref_${BOB_UID}`);
+  await assertSucceeds(bobRefDoc.set(validReferralPayload(ALICE_UID, BOB_UID)));
+
+  // Second duplicate referral creation denied
+  await assertFails(bobRefDoc.set(validReferralPayload(ALICE_UID, BOB_UID)));
+
+  // Unrelated user Charlie cannot read, list, or mutate Bob's referral
+  await assertFails(charlieDb.collection("referrals").doc(`ref_${BOB_UID}`).get());
+  await assertFails(charlieDb.collection("referrals").where("referrerUid", "==", ALICE_UID).get());
+  await assertFails(charlieDb.collection("referrals").get());
+
+  // Scoped list for Referrer (Alice) succeeds; unfiltered list for non-admin fails
+  await assertSucceeds(aliceDb.collection("referrals").where("referrerUid", "==", ALICE_UID).get());
+  await assertFails(aliceDb.collection("referrals").get());
+
+  // Premature ₹400 bonus settlement before ₹10,000 cumulative deposits denied
+  const bonusDocId = `refbonus_ref_${BOB_UID}`;
+  await assertFails(
+    aliceDb.runTransaction(async (tx) => {
+      tx.set(aliceDb.collection("referralBonusLedger").doc(bonusDocId), {
+        referralId: `ref_${BOB_UID}`,
+        referrerUid: ALICE_UID,
+        referredUid: BOB_UID,
+        amountInr: 400.0,
+        amountUsdt: 4.71,
+        status: "SUCCESS",
+        note: "Premature",
+        createdAtLabel: "2026-11-30 10:05",
+        createdAt: pastTimestamp(500),
+        updatedAt: pastTimestamp(500),
+      });
+      tx.update(aliceDb.collection("referrals").doc(`ref_${BOB_UID}`), {
+        status: "BONUS_CREDITED",
+        bonusCredited: true,
+        bonusTransactionId: bonusDocId,
+        bonusCreditedAtEpochMs: Date.now(),
+        updatedAt: pastTimestamp(500),
+      });
+    })
+  );
+
+  // Cumulative verified deposits: ₹2,000 -> ₹5,000 -> ₹10,000 (QUALIFIED)
+  await assertSucceeds(
+    bobRefDoc.update({
+      verifiedCumulativeDepositInr: 2000.0,
+      creditedDepositTxIds: ["dep_1"],
+      status: "PENDING_QUALIFICATION",
+      updatedAt: pastTimestamp(800),
+    })
+  );
+  await assertSucceeds(
+    bobRefDoc.update({
+      verifiedCumulativeDepositInr: 5000.0,
+      creditedDepositTxIds: ["dep_1", "dep_2"],
+      status: "PENDING_QUALIFICATION",
+      updatedAt: pastTimestamp(600),
+    })
+  );
+  // Decreasing cumulative deposit rejected
+  await assertFails(
+    bobRefDoc.update({
+      verifiedCumulativeDepositInr: 3000.0,
+      creditedDepositTxIds: ["dep_1", "dep_2", "dep_bad"],
+      status: "PENDING_QUALIFICATION",
+      updatedAt: pastTimestamp(500),
+    })
+  );
+  // Final ₹5,000 -> ₹10,000 marks referral QUALIFIED
+  await assertSucceeds(
+    bobRefDoc.update({
+      verifiedCumulativeDepositInr: 10000.0,
+      creditedDepositTxIds: ["dep_1", "dep_2", "dep_3"],
+      status: "QUALIFIED",
+      updatedAt: pastTimestamp(400),
+    })
+  );
+
+  // Atomic ₹400 bonus settlement by Referrer (or Admin) succeeds once
+  const batch = aliceDb.batch();
+  batch.set(aliceDb.collection("referralBonusLedger").doc(bonusDocId), {
+    referralId: `ref_${BOB_UID}`,
+    referrerUid: ALICE_UID,
+    referredUid: BOB_UID,
+    amountInr: 400.0,
+    amountUsdt: 4.71,
+    status: "SUCCESS",
+    note: "₹400 Referral Bonus after ₹10,000 verified deposits",
+    createdAtLabel: "2026-11-30 10:10",
+    createdAt: pastTimestamp(200),
+    updatedAt: pastTimestamp(200),
+  });
+  batch.update(aliceDb.collection("referrals").doc(`ref_${BOB_UID}`), {
+    status: "BONUS_CREDITED",
+    bonusCredited: true,
+    bonusTransactionId: bonusDocId,
+    bonusCreditedAtEpochMs: Date.now(),
+    updatedAt: pastTimestamp(200),
+  });
+  batch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    balanceInr: 600.0,
+    balanceUsdt: 7.06,
+    updatedAt: pastTimestamp(200),
+  });
+  await assertSucceeds(batch.commit());
+
+  // Duplicate second ₹400 bonus attempt fails
+  await assertFails(
+    aliceDb.collection("referralBonusLedger").doc(bonusDocId).set({
+      referralId: `ref_${BOB_UID}`,
+      referrerUid: ALICE_UID,
+      referredUid: BOB_UID,
+      amountInr: 400.0,
+      amountUsdt: 4.71,
+      status: "SUCCESS",
+      note: "Duplicate attempt",
+      createdAtLabel: "2026-11-30 10:11",
+      createdAt: pastTimestamp(100),
+      updatedAt: pastTimestamp(100),
+    })
+  );
+
+  // Scoped bonus ledger query for referrer & admin succeeds; unfiltered non-admin fails
+  await assertSucceeds(
+    aliceDb.collection("referralBonusLedger").where("referrerUid", "==", ALICE_UID).get()
+  );
+  await assertFails(aliceDb.collection("referralBonusLedger").get());
+  await assertSucceeds(adminDb.collection("referrals").get());
+  await assertSucceeds(adminDb.collection("referralBonusLedger").get());
+});
+
+test("Admin Authorization: verified admin email can inspect/reject referrals; unverified email & regular user denied", async () => {
+  const unverifiedAdminDb = testEnv
+    .authenticatedContext("fake_admin", { email: "elonemqx01@gmail.com", email_verified: false })
+    .firestore();
+  const regularDb = testEnv
+    .authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true })
+    .firestore();
+  const verifiedAdminDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: "elonemqx01@gmail.com", email_verified: true })
+    .firestore();
+
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  await assertSucceeds(
+    charlieDb.collection("referrals").doc(`ref_${CHARLIE_UID}`).set(validReferralPayload(ALICE_UID, CHARLIE_UID))
+  );
+
+  // Unverified email & regular users cannot list all referrals or reject
+  await assertFails(unverifiedAdminDb.collection("referrals").get());
+  await assertFails(regularDb.collection("referrals").get());
+  await assertFails(
+    regularDb.collection("referrals").doc(`ref_${CHARLIE_UID}`).update({
+      status: "REJECTED",
+      suspiciousFlag: true,
+      suspiciousReason: "Spoof",
+      complianceVerified: false,
+      reviewedByAdminId: BOB_UID,
+      rejectionReason: "Spoof",
+      updatedAt: pastTimestamp(100),
+    })
+  );
+
+  // Verified Admin email elonemqx01@gmail.com can flag/reject suspicious referral
+  await assertSucceeds(
+    verifiedAdminDb.collection("referrals").doc(`ref_${CHARLIE_UID}`).update({
+      status: "REJECTED",
+      suspiciousFlag: true,
+      suspiciousReason: "Duplicate device detected",
+      complianceVerified: false,
+      reviewedByAdminId: ADMIN_UID,
+      rejectionReason: "Rejected for duplicate device pattern",
+      updatedAt: pastTimestamp(100),
+    })
+  );
+});
+

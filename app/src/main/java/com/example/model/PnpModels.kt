@@ -883,6 +883,15 @@ data class PnpUiState(
   val selectedPaymentOrderIds: Set<String> = emptySet(),
   val isLoading: Boolean = false,
   val loadingMessage: String = "",
+  val referredByUserId: String = "",
+  val referredByCode: String = "",
+  val adminEmail: String? = null,
+  val pendingReferralAttribution: PendingReferralAttribution? = null,
+  val showReferralLandingOnOpen: Boolean = false,
+  val referralRecords: List<ReferralRecord> = emptyList(),
+  val allReferralRecordsForAdmin: List<ReferralRecord> = emptyList(),
+  val referralBonusTransactions: List<ReferralBonusTransaction> = emptyList(),
+  val processedReferralBonusIds: Set<String> = emptySet(),
 ) {
   val activeOrder: DemoOrder?
     get() = orders.getOrNull(activeOrderIndex) ?: orders.firstOrNull()
@@ -898,6 +907,123 @@ data class PnpUiState(
         claimedLifetime = claimedLifetimeRewards,
         claimedDaily = claimedDailyReward,
       )
+
+  val isReferralAdminAuthorized: Boolean
+    get() = com.example.model.isReferralAdminAuthorized(accountRole, adminEmail)
+}
+
+const val REFERRAL_BONUS_INR = 400.0
+const val REFERRAL_DEPOSIT_TARGET_INR = 10000.0
+const val REFERRAL_INVITE_BASE_URL = "https://pnppay.example/invite"
+const val REFERRAL_CUSTOM_SCHEME_BASE = "pnppay://invite"
+const val REFERRAL_APK_DOWNLOAD_URL =
+  "https://github.com/pnppay/pnppay-android/releases/latest/download/app-debug.apk"
+const val PRIMARY_ADMIN_EMAIL = "elonemqx01@gmail.com"
+
+enum class ReferralStatus(val label: String) {
+  LINK_OPENED("Link Opened"),
+  APK_DOWNLOADED("APK Downloaded"),
+  REGISTERED("Registered"),
+  PENDING_QUALIFICATION("Pending Qualification"),
+  QUALIFIED("Qualified"),
+  BONUS_CREDITED("Bonus Credited"),
+  REJECTED("Rejected"),
+}
+
+enum class ReferralAttributionSource(val label: String) {
+  APP_LINK("Android App Link"),
+  CUSTOM_SCHEME("Deep Link"),
+  INSTALL_REFERRER("Install Referrer"),
+  MANUAL_CODE("Manual Code"),
+}
+
+enum class AdminReferralFilter(val label: String) {
+  ALL("All"),
+  PENDING("Pending"),
+  QUALIFIED("Qualified"),
+  BONUS_CREDITED("Bonus Credited"),
+  REJECTED("Rejected"),
+  SUSPICIOUS("Suspicious"),
+}
+
+data class PendingReferralAttribution(
+  val referralCode: String,
+  val source: ReferralAttributionSource = ReferralAttributionSource.APP_LINK,
+  val capturedAtEpochMs: Long = 0L,
+  val apkDownloaded: Boolean = false,
+  val rawUri: String = "",
+)
+
+data class ReferralRecord(
+  val referralId: String,
+  val referrerUserId: String,
+  val referrerCode: String,
+  val referredUserId: String,
+  val referredDisplayName: String,
+  val referredNormalizedMobile: String = "",
+  val referralDate: String,
+  val createdAtEpochMs: Long,
+  val updatedAtEpochMs: Long,
+  val status: ReferralStatus = ReferralStatus.PENDING_QUALIFICATION,
+  val verifiedCumulativeDepositInr: Double = 0.0,
+  val targetDepositInr: Double = REFERRAL_DEPOSIT_TARGET_INR,
+  val creditedDepositTxIds: Set<String> = emptySet(),
+  val bonusAmountInr: Double = REFERRAL_BONUS_INR,
+  val bonusCredited: Boolean = false,
+  val bonusTransactionId: String? = null,
+  val bonusCreditedAtEpochMs: Long? = null,
+  val attributionSource: ReferralAttributionSource = ReferralAttributionSource.MANUAL_CODE,
+  val apkDownloaded: Boolean = false,
+  val suspiciousFlag: Boolean = false,
+  val suspiciousReason: String = "",
+  val complianceVerified: Boolean = true,
+  val reviewedByAdminId: String? = null,
+  val rejectionReason: String = "",
+) {
+  val remainingDepositInr: Double
+    get() = computeReferralRemainingDepositInr(verifiedCumulativeDepositInr, targetDepositInr)
+
+  val progressFraction: Float
+    get() =
+      if (targetDepositInr <= 0.0) 1f
+      else (verifiedCumulativeDepositInr / targetDepositInr).toFloat().coerceIn(0f, 1f)
+}
+
+data class ReferralBonusTransaction(
+  val bonusTxId: String,
+  val referralId: String,
+  val referrerUserId: String,
+  val referredUserId: String,
+  val amountInr: Double = REFERRAL_BONUS_INR,
+  val amountUsdt: Double = convertInrToUsdt(REFERRAL_BONUS_INR),
+  val walletTransactionId: String = "",
+  val createdAt: String,
+  val createdAtEpochMs: Long,
+  val status: TxStatus = TxStatus.SUCCESS,
+  val note: String = "",
+)
+
+fun normalizeReferralCode(raw: String): String =
+  raw.trim().uppercase(Locale.US).replace(Regex("\\s+"), "")
+
+fun buildReferralLink(codeOrUserId: String): String {
+  val clean = codeOrUserId.trim()
+  return "$REFERRAL_INVITE_BASE_URL/$clean"
+}
+
+fun computeReferralRemainingDepositInr(
+  cumulativeVerifiedInr: Double,
+  targetInr: Double = REFERRAL_DEPOSIT_TARGET_INR,
+): Double {
+  val safeCum = if (cumulativeVerifiedInr.isFinite()) cumulativeVerifiedInr.coerceAtLeast(0.0) else 0.0
+  val remaining = (targetInr - safeCum).coerceAtLeast(0.0)
+  return round(remaining * 100.0) / 100.0
+}
+
+fun isReferralAdminAuthorized(role: AccountRole, email: String?): Boolean {
+  if (role == AccountRole.ADMIN || role == AccountRole.OWNER) return true
+  val cleanEmail = email?.trim()?.lowercase(Locale.US).orEmpty()
+  return cleanEmail.isNotEmpty() && cleanEmail == PRIMARY_ADMIN_EMAIL
 }
 
 data class StatisticsTrendSeries(

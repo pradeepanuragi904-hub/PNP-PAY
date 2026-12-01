@@ -5,11 +5,18 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AdminReferralFilter
 import com.example.model.CURRENT_STATS_BASELINE_VERSION
 import com.example.model.CurrencyType
+import com.example.model.PendingReferralAttribution
+import com.example.model.ReferralAttributionSource
+import com.example.model.ReferralBonusTransaction
+import com.example.model.ReferralRecord
+import com.example.model.normalizeReferralCode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -29,6 +36,7 @@ data class FrontendPreferences(
   val registeredPasswordHash: String? = null,
   val claimedLifetimeRewards: Set<String> = emptySet(),
   val claimedDailyReward: Boolean = false,
+  val pendingReferralAttribution: PendingReferralAttribution? = null,
 )
 
 class PnpPreferencesRepository(private val context: Context) {
@@ -44,6 +52,11 @@ class PnpPreferencesRepository(private val context: Context) {
     val REGISTERED_PASSWORD_HASH = stringPreferencesKey("registered_password_hash")
     val CLAIMED_LIFETIME_REWARDS = stringSetPreferencesKey("claimed_lifetime_rewards")
     val CLAIMED_DAILY_REWARD = booleanPreferencesKey("claimed_daily_reward")
+    val PENDING_REFERRAL_CODE = stringPreferencesKey("pending_referral_code")
+    val PENDING_REFERRAL_SOURCE = stringPreferencesKey("pending_referral_source")
+    val PENDING_REFERRAL_CAPTURED_AT = longPreferencesKey("pending_referral_captured_at")
+    val PENDING_REFERRAL_APK_DOWNLOADED = booleanPreferencesKey("pending_referral_apk_downloaded")
+    val PENDING_REFERRAL_RAW_URI = stringPreferencesKey("pending_referral_raw_uri")
   }
 
   val preferencesFlow: Flow<FrontendPreferences> =
@@ -53,6 +66,23 @@ class PnpPreferencesRepository(private val context: Context) {
         runCatching { CurrencyType.valueOf(currencyStr) }.getOrDefault(CurrencyType.INR)
       val tier =
         prefs[Keys.PREFERRED_SCORE_TIER] ?: "Tier A (1 pt = ₹1.00)"
+      val pendingCode = prefs[Keys.PENDING_REFERRAL_CODE]?.trim().orEmpty()
+      val pendingAttribution =
+        if (pendingCode.isNotEmpty()) {
+          val srcName = prefs[Keys.PENDING_REFERRAL_SOURCE] ?: ReferralAttributionSource.APP_LINK.name
+          val src =
+            ReferralAttributionSource.entries.firstOrNull { it.name == srcName }
+              ?: ReferralAttributionSource.APP_LINK
+          PendingReferralAttribution(
+            referralCode = pendingCode,
+            source = src,
+            capturedAtEpochMs = prefs[Keys.PENDING_REFERRAL_CAPTURED_AT] ?: 0L,
+            apkDownloaded = prefs[Keys.PENDING_REFERRAL_APK_DOWNLOADED] ?: false,
+            rawUri = prefs[Keys.PENDING_REFERRAL_RAW_URI].orEmpty(),
+          )
+        } else {
+          null
+        }
       FrontendPreferences(
         preferredCurrency = currency,
         preferredScoreTier = tier,
@@ -63,6 +93,7 @@ class PnpPreferencesRepository(private val context: Context) {
         registeredPasswordHash = prefs[Keys.REGISTERED_PASSWORD_HASH],
         claimedLifetimeRewards = prefs[Keys.CLAIMED_LIFETIME_REWARDS] ?: emptySet(),
         claimedDailyReward = prefs[Keys.CLAIMED_DAILY_REWARD] ?: false,
+        pendingReferralAttribution = pendingAttribution,
       )
     }
 
@@ -121,6 +152,24 @@ class PnpPreferencesRepository(private val context: Context) {
       prefs[Keys.ACCOUNTS_DATABASE_JSON] = json
     }
   }
+
+  suspend fun savePendingReferralAttribution(attribution: PendingReferralAttribution?) {
+    context.pnpDataStore.edit { prefs ->
+      if (attribution == null || attribution.referralCode.isBlank()) {
+        prefs.remove(Keys.PENDING_REFERRAL_CODE)
+        prefs.remove(Keys.PENDING_REFERRAL_SOURCE)
+        prefs.remove(Keys.PENDING_REFERRAL_CAPTURED_AT)
+        prefs.remove(Keys.PENDING_REFERRAL_APK_DOWNLOADED)
+        prefs.remove(Keys.PENDING_REFERRAL_RAW_URI)
+      } else {
+        prefs[Keys.PENDING_REFERRAL_CODE] = attribution.referralCode
+        prefs[Keys.PENDING_REFERRAL_SOURCE] = attribution.source.name
+        prefs[Keys.PENDING_REFERRAL_CAPTURED_AT] = attribution.capturedAtEpochMs
+        prefs[Keys.PENDING_REFERRAL_APK_DOWNLOADED] = attribution.apkDownloaded
+        prefs[Keys.PENDING_REFERRAL_RAW_URI] = attribution.rawUri
+      }
+    }
+  }
 }
 
 class PersistedAuthDatabaseBackend(
@@ -131,6 +180,8 @@ class PersistedAuthDatabaseBackend(
   private var loaded = false
   private val mobileToUserId = mutableMapOf<String, String>()
   private val accounts = mutableMapOf<String, StoredAccountRecord>()
+  private val referralRecords = mutableMapOf<String, ReferralRecord>()
+  private val referralBonusLedger = mutableListOf<ReferralBonusTransaction>()
 
   private suspend fun ensureLoaded() {
     if (loaded) return
@@ -140,6 +191,10 @@ class PersistedAuthDatabaseBackend(
       mobileToUserId.clear()
       mobileToUserId.putAll(payload.mobileToUserId)
       accounts.clear()
+      referralRecords.clear()
+      referralRecords.putAll(payload.referralRecords)
+      referralBonusLedger.clear()
+      referralBonusLedger.addAll(payload.referralBonusTransactions)
       var migratedAny = false
       val now = System.currentTimeMillis()
       payload.accounts.forEach { (uid, rec) ->
@@ -164,6 +219,8 @@ class PersistedAuthDatabaseBackend(
         AccountSnapshotSerializer.AccountDatabasePayload(
           mobileToUserId = mobileToUserId.toMap(),
           accounts = accounts.toMap(),
+          referralRecords = referralRecords.toMap(),
+          referralBonusTransactions = referralBonusLedger.toList(),
         )
       )
     prefsRepository.writeAccountsDatabaseJson(encoded)
@@ -488,5 +545,218 @@ class PersistedAuthDatabaseBackend(
         flushLocked()
       }
       res
+    }
+
+  override suspend fun createAccountWithReferralAtomically(
+    normalizedMobile: String,
+    passwordHash: String,
+    rawReferralCode: String,
+    attributionSource: ReferralAttributionSource,
+    apkDownloaded: Boolean,
+    nowEpochMs: Long,
+    dateLabel: String,
+    initialSnapshotFactory: (userId: String) -> AccountSnapshot,
+  ): RegisterResult =
+    mutex.withLock {
+      ensureLoaded()
+      if (normalizedMobile in mobileToUserId) {
+        return@withLock RegisterResult.AlreadyRegistered(
+          existingMobile = normalizedMobile,
+          message = "This mobile number is already registered. Please log in to your existing account.",
+        )
+      }
+      var newUserId = AuthCrypto.generatePermanentUserId()
+      while (newUserId in accounts) {
+        newUserId = AuthCrypto.generatePermanentUserId()
+      }
+      val baseSnapshot = initialSnapshotFactory(newUserId)
+      val cleanCode = normalizeReferralCode(rawReferralCode)
+      if (cleanCode.isNotEmpty() && cleanCode == normalizeReferralCode(baseSnapshot.profile.invitationCode)) {
+        return@withLock RegisterResult.Error("Self-referral is not permitted.")
+      }
+      val record =
+        StoredAccountRecord(
+          userId = newUserId,
+          normalizedMobile = normalizedMobile,
+          passwordHash = passwordHash,
+          snapshot = baseSnapshot,
+        )
+      mobileToUserId[normalizedMobile] = newUserId
+      accounts[newUserId] = record
+
+      var finalSnapshot = baseSnapshot
+      if (cleanCode.isNotEmpty()) {
+        val linkRes =
+          linkReferralRelationInMap(
+            accounts = accounts,
+            referrals = referralRecords,
+            referredUserId = newUserId,
+            rawReferralCode = cleanCode,
+            attributionSource = attributionSource,
+            apkDownloaded = apkDownloaded,
+            nowEpochMs = nowEpochMs,
+            dateLabel = dateLabel,
+          )
+        if (linkRes is ReferralLinkResult.Linked) {
+          finalSnapshot = linkRes.updatedReferredSnapshot
+        }
+      }
+      flushLocked()
+      RegisterResult.Success(
+        account = finalSnapshot,
+        message = "Account created with permanent ID $newUserId.",
+      )
+    }
+
+  override suspend fun linkReferralOnExistingAccountAtomically(
+    referredUserId: String,
+    rawReferralCode: String,
+    attributionSource: ReferralAttributionSource,
+    apkDownloaded: Boolean,
+    nowEpochMs: Long,
+    dateLabel: String,
+  ): ReferralLinkResult =
+    mutex.withLock {
+      ensureLoaded()
+      val res =
+        linkReferralRelationInMap(
+          accounts = accounts,
+          referrals = referralRecords,
+          referredUserId = referredUserId,
+          rawReferralCode = rawReferralCode,
+          attributionSource = attributionSource,
+          apkDownloaded = apkDownloaded,
+          nowEpochMs = nowEpochMs,
+          dateLabel = dateLabel,
+        )
+      if (res is ReferralLinkResult.Linked) {
+        flushLocked()
+      }
+      res
+    }
+
+  override suspend fun processVerifiedDepositForReferralAtomically(
+    referredUserId: String,
+    depositTxId: String,
+    verifiedAmountInr: Double,
+    nowEpochMs: Long,
+    dateLabel: String,
+  ): ReferralDepositProgressResult =
+    mutex.withLock {
+      ensureLoaded()
+      val res =
+        processVerifiedDepositForReferralInMap(
+          accounts = accounts,
+          referrals = referralRecords,
+          bonusLedger = referralBonusLedger,
+          referredUserId = referredUserId,
+          depositTxId = depositTxId,
+          verifiedAmountInr = verifiedAmountInr,
+          nowEpochMs = nowEpochMs,
+          dateLabel = dateLabel,
+        )
+      if (res is ReferralDepositProgressResult.Progressed ||
+        (res is ReferralDepositProgressResult.DuplicateOrIgnored && res.referral != null)
+      ) {
+        flushLocked()
+      }
+      res
+    }
+
+  override suspend fun getReferralsForReferrer(referrerUserId: String): List<ReferralRecord> =
+    mutex.withLock {
+      ensureLoaded()
+      referralRecords.values
+        .filter { it.referrerUserId == referrerUserId }
+        .sortedByDescending { it.updatedAtEpochMs }
+    }
+
+  override suspend fun getAllReferralsForAdmin(
+    requesterUserId: String,
+    requesterEmail: String?,
+    filter: AdminReferralFilter,
+    searchQuery: String,
+  ): List<ReferralRecord> =
+    mutex.withLock {
+      ensureLoaded()
+      if (!isRequesterAdminInMap(accounts, requesterUserId, requesterEmail)) {
+        return@withLock emptyList()
+      }
+      filterReferralsForAdmin(referralRecords.values, filter, searchQuery)
+    }
+
+  override suspend fun getAllReferralBonusTransactions(
+    requesterUserId: String,
+    requesterEmail: String?,
+  ): List<ReferralBonusTransaction> =
+    mutex.withLock {
+      ensureLoaded()
+      if (!isRequesterAdminInMap(accounts, requesterUserId, requesterEmail)) {
+        return@withLock emptyList()
+      }
+      referralBonusLedger.sortedByDescending { it.createdAtEpochMs }
+    }
+
+  override suspend fun reviewReferralByAdminAtomically(
+    requesterUserId: String,
+    requesterEmail: String?,
+    referralId: String,
+    approve: Boolean,
+    reason: String,
+    nowEpochMs: Long,
+    dateLabel: String,
+  ): AdminReferralReviewResult =
+    mutex.withLock {
+      ensureLoaded()
+      val res =
+        reviewReferralByAdminInMap(
+          accounts = accounts,
+          referrals = referralRecords,
+          bonusLedger = referralBonusLedger,
+          requesterUserId = requesterUserId,
+          requesterEmail = requesterEmail,
+          referralId = referralId,
+          approve = approve,
+          reason = reason,
+          nowEpochMs = nowEpochMs,
+          dateLabel = dateLabel,
+        )
+      if (res is AdminReferralReviewResult.Updated) {
+        flushLocked()
+      }
+      res
+    }
+
+  override suspend fun flagReferralSuspiciousAtomically(
+    requesterUserId: String,
+    requesterEmail: String?,
+    referralId: String,
+    reason: String,
+    nowEpochMs: Long,
+  ): AdminReferralReviewResult =
+    mutex.withLock {
+      ensureLoaded()
+      if (!isRequesterAdminInMap(accounts, requesterUserId, requesterEmail)) {
+        return@withLock AdminReferralReviewResult.Unauthorized("Admin authorization required.")
+      }
+      val existing =
+        referralRecords[referralId]
+          ?: return@withLock AdminReferralReviewResult.Rejected("Referral record not found.")
+      val flagged =
+        existing.copy(
+          suspiciousFlag = true,
+          suspiciousReason = reason.trim().ifBlank { "Flagged for compliance review" },
+          complianceVerified = false,
+          updatedAtEpochMs = nowEpochMs,
+        )
+      referralRecords[referralId] = flagged
+      flushLocked()
+      AdminReferralReviewResult.Updated(
+        referral = flagged,
+        bonusCreditedNow = false,
+        bonusTransaction = null,
+        updatedReferrerSnapshot = accounts[existing.referrerUserId]?.snapshot,
+        message = "Referral $referralId flagged as suspicious.",
+      )
     }
 }

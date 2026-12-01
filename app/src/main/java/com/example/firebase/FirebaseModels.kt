@@ -399,3 +399,186 @@ data class FirestoreUpiAccount(
       )
   }
 }
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreReferralCode(
+  @DocumentId val id: String = "",
+  val code: String = "",
+  val referrerUid: String = "",
+  val referrerPnpId: String = "",
+  val referrerDisplayName: String = "",
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
+) {
+  companion object {
+    fun toCreateMap(
+      code: String,
+      referrerUid: String,
+      referrerPnpId: String,
+      referrerDisplayName: String,
+    ): Map<String, Any> =
+      linkedMapOf(
+        "code" to code.trim().take(64),
+        "referrerUid" to referrerUid.trim().take(128),
+        "referrerPnpId" to referrerPnpId.trim().take(64),
+        "referrerDisplayName" to referrerDisplayName.trim().take(80).ifEmpty { "PNP Member" },
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )
+  }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreReferral(
+  @DocumentId val id: String = "",
+  val referrerUid: String = "",
+  val referrerPnpId: String = "",
+  val referrerCode: String = "",
+  val referredUid: String = "",
+  val referredPnpId: String = "",
+  val referredDisplayName: String = "",
+  val referralDate: String = "",
+  val status: String = com.example.model.ReferralStatus.PENDING_QUALIFICATION.name,
+  val verifiedCumulativeDepositInr: Double = 0.0,
+  val targetDepositInr: Double = com.example.model.REFERRAL_DEPOSIT_TARGET_INR,
+  val creditedDepositTxIds: List<String> = emptyList(),
+  val bonusAmountInr: Double = com.example.model.REFERRAL_BONUS_INR,
+  val bonusCredited: Boolean = false,
+  val bonusTransactionId: String? = null,
+  val bonusCreditedAtEpochMs: Long? = null,
+  val attributionSource: String = com.example.model.ReferralAttributionSource.MANUAL_CODE.name,
+  val apkDownloaded: Boolean = false,
+  val suspiciousFlag: Boolean = false,
+  val suspiciousReason: String = "",
+  val complianceVerified: Boolean = true,
+  val reviewedByAdminId: String? = null,
+  val rejectionReason: String = "",
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
+) {
+  fun toDomain(): com.example.model.ReferralRecord {
+    val createdMs = createdAt?.toDate()?.time ?: 0L
+    val updatedMs = updatedAt?.toDate()?.time ?: createdMs
+    return com.example.model.ReferralRecord(
+      referralId = id.ifBlank { "ref_$referredUid" },
+      referrerUserId = referrerPnpId.ifBlank { referrerUid },
+      referrerCode = referrerCode,
+      referredUserId = referredPnpId.ifBlank { referredUid },
+      referredDisplayName = referredDisplayName,
+      referralDate = referralDate,
+      createdAtEpochMs = createdMs,
+      updatedAtEpochMs = updatedMs,
+      status = safeEnumValue(status, com.example.model.ReferralStatus.PENDING_QUALIFICATION),
+      verifiedCumulativeDepositInr = verifiedCumulativeDepositInr,
+      targetDepositInr = targetDepositInr,
+      creditedDepositTxIds = creditedDepositTxIds.toSet(),
+      bonusAmountInr = bonusAmountInr,
+      bonusCredited = bonusCredited,
+      bonusTransactionId = bonusTransactionId,
+      bonusCreditedAtEpochMs = bonusCreditedAtEpochMs,
+      attributionSource =
+        safeEnumValue(
+          attributionSource,
+          com.example.model.ReferralAttributionSource.MANUAL_CODE,
+        ),
+      apkDownloaded = apkDownloaded,
+      suspiciousFlag = suspiciousFlag,
+      suspiciousReason = suspiciousReason,
+      complianceVerified = complianceVerified,
+      reviewedByAdminId = reviewedByAdminId,
+      rejectionReason = rejectionReason,
+    )
+  }
+
+  companion object {
+    fun toCreateMap(
+      referrerUid: String,
+      referrerPnpId: String,
+      referrerCode: String,
+      referredUid: String,
+      referredPnpId: String,
+      referredDisplayName: String,
+      referralDate: String,
+      attributionSource: com.example.model.ReferralAttributionSource,
+      apkDownloaded: Boolean,
+    ): Map<String, Any> =
+      linkedMapOf<String, Any>(
+        "referrerUid" to referrerUid,
+        "referrerPnpId" to referrerPnpId.take(64),
+        "referrerCode" to referrerCode.take(64),
+        "referredUid" to referredUid,
+        "referredPnpId" to referredPnpId.take(64),
+        "referredDisplayName" to referredDisplayName.trim().take(80).ifEmpty { "PNP User" },
+        "referralDate" to referralDate.take(32),
+        "status" to com.example.model.ReferralStatus.PENDING_QUALIFICATION.name,
+        "verifiedCumulativeDepositInr" to 0.0,
+        "targetDepositInr" to com.example.model.REFERRAL_DEPOSIT_TARGET_INR,
+        "creditedDepositTxIds" to emptyList<String>(),
+        "bonusAmountInr" to com.example.model.REFERRAL_BONUS_INR,
+        "bonusCredited" to false,
+        "attributionSource" to attributionSource.name,
+        "apkDownloaded" to apkDownloaded,
+        "suspiciousFlag" to false,
+        "suspiciousReason" to "",
+        "complianceVerified" to true,
+        "rejectionReason" to "",
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )
+  }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreReferralBonus(
+  @DocumentId val id: String = "",
+  val referralId: String = "",
+  val referrerUid: String = "",
+  val referredUid: String = "",
+  val amountInr: Double = com.example.model.REFERRAL_BONUS_INR,
+  val amountUsdt: Double = com.example.model.convertInrToUsdt(com.example.model.REFERRAL_BONUS_INR),
+  val status: String = TxStatus.SUCCESS.name,
+  val note: String = "",
+  val createdAtLabel: String = "",
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
+) {
+  fun toDomain(): com.example.model.ReferralBonusTransaction =
+    com.example.model.ReferralBonusTransaction(
+      bonusTxId = id,
+      referralId = referralId,
+      referrerUserId = referrerUid,
+      referredUserId = referredUid,
+      amountInr = amountInr,
+      amountUsdt = amountUsdt,
+      walletTransactionId = "wtx-$id",
+      createdAt = createdAtLabel,
+      createdAtEpochMs = createdAt?.toDate()?.time ?: 0L,
+      status = safeEnumValue(status, TxStatus.SUCCESS),
+      note = note,
+    )
+
+  companion object {
+    fun toCreateMap(
+      referralId: String,
+      referrerUid: String,
+      referredUid: String,
+      createdAtLabel: String,
+      note: String,
+    ): Map<String, Any> =
+      linkedMapOf(
+        "referralId" to referralId,
+        "referrerUid" to referrerUid,
+        "referredUid" to referredUid,
+        "amountInr" to com.example.model.REFERRAL_BONUS_INR,
+        "amountUsdt" to com.example.model.convertInrToUsdt(com.example.model.REFERRAL_BONUS_INR),
+        "status" to TxStatus.SUCCESS.name,
+        "note" to note.take(240),
+        "createdAtLabel" to createdAtLabel.take(32),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )
+  }
+}

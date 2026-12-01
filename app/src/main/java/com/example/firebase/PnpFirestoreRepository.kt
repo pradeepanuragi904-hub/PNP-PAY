@@ -752,4 +752,373 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
       Result.failure(e)
     }
   }
+
+  private fun referralCodesCol() = db.collection("referralCodes")
+
+  private fun referralsCol() = db.collection("referrals")
+
+  private fun referralBonusLedgerCol() = db.collection("referralBonusLedger")
+
+  suspend fun ensureReferralCodePublished(
+    invitationCode: String,
+    pnpAccountId: String,
+    displayName: String,
+  ): Result<Unit> {
+    val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+    val normCode = com.example.model.normalizeReferralCode(invitationCode)
+    if (normCode.isEmpty()) return Result.success(Unit)
+    val docId = sanitizeFirestoreDocId(normCode)
+    val docPath = "referralCodes/$docId"
+    return try {
+      val ref = referralCodesCol().document(docId)
+      val snap = ref.get().await()
+      if (!snap.exists()) {
+        ref.set(
+          FirestoreReferralCode.toCreateMap(
+            code = normCode,
+            referrerUid = uid,
+            referrerPnpId = pnpAccountId,
+            referrerDisplayName = displayName,
+          )
+        ).await()
+      }
+      val normPnpId = com.example.model.normalizeReferralCode(pnpAccountId)
+      if (normPnpId.isNotEmpty() && normPnpId != normCode) {
+        val idRef = referralCodesCol().document(sanitizeFirestoreDocId(normPnpId))
+        if (!idRef.get().await().exists()) {
+          idRef.set(
+            FirestoreReferralCode.toCreateMap(
+              code = normPnpId,
+              referrerUid = uid,
+              referrerPnpId = pnpAccountId,
+              referrerDisplayName = displayName,
+            )
+          ).await()
+        }
+      }
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun linkReferralByCode(
+    rawReferralCode: String,
+    referredPnpId: String,
+    referredDisplayName: String,
+    referralDate: String,
+    attributionSource: com.example.model.ReferralAttributionSource,
+    apkDownloaded: Boolean,
+  ): Result<com.example.model.ReferralRecord> {
+    var docPath = "referrals"
+    return try {
+      val referredUid = requireUserId()
+      val cleanCode = com.example.model.normalizeReferralCode(rawReferralCode)
+      require(cleanCode.isNotEmpty()) { "Referral code is empty." }
+
+      val codeDoc = referralCodesCol().document(sanitizeFirestoreDocId(cleanCode)).get().await()
+      val codeModel =
+        (if (codeDoc.exists()) codeDoc.toObject(FirestoreReferralCode::class.java) else null)
+          ?: throw IllegalStateException("Referral code not found.")
+
+      require(codeModel.referrerUid != referredUid) { "Self-referral is not permitted." }
+
+      val refId = sanitizeFirestoreDocId("ref_$referredUid")
+      val refDoc = referralsCol().document(refId)
+      docPath = refDoc.path
+      val created =
+        db.runTransaction { tx ->
+          val existing = tx.get(refDoc)
+          if (existing.exists()) {
+            throw IllegalStateException("Referral attribution is already registered for this account.")
+          }
+          val map =
+            FirestoreReferral.toCreateMap(
+              referrerUid = codeModel.referrerUid,
+              referrerPnpId = codeModel.referrerPnpId.ifBlank { codeModel.referrerUid },
+              referrerCode = codeModel.code.ifBlank { cleanCode },
+              referredUid = referredUid,
+              referredPnpId = referredPnpId.ifBlank { referredUid },
+              referredDisplayName = referredDisplayName,
+              referralDate = referralDate,
+              attributionSource = attributionSource,
+              apkDownloaded = apkDownloaded,
+            )
+          tx.set(refDoc, map)
+          com.example.model.ReferralRecord(
+            referralId = refId,
+            referrerUserId = codeModel.referrerPnpId.ifBlank { codeModel.referrerUid },
+            referrerCode = codeModel.code.ifBlank { cleanCode },
+            referredUserId = referredPnpId.ifBlank { referredUid },
+            referredDisplayName = referredDisplayName,
+            referralDate = referralDate,
+            createdAtEpochMs = System.currentTimeMillis(),
+            updatedAtEpochMs = System.currentTimeMillis(),
+            status = com.example.model.ReferralStatus.PENDING_QUALIFICATION,
+            attributionSource = attributionSource,
+            apkDownloaded = apkDownloaded,
+          )
+        }.await()
+      Result.success(created)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun recordVerifiedDepositOnReferral(
+    depositTxId: String,
+    verifiedAmountInr: Double,
+  ): Result<Unit> {
+    val referredUid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+    if (depositTxId.isBlank() || !verifiedAmountInr.isFinite() || verifiedAmountInr <= 0.0) {
+      return Result.success(Unit)
+    }
+    val refId = sanitizeFirestoreDocId("ref_$referredUid")
+    val refDoc = referralsCol().document(refId)
+    return try {
+      db.runTransaction { tx ->
+        val snap = tx.get(refDoc)
+        if (!snap.exists()) return@runTransaction
+        val rec = snap.toObject(FirestoreReferral::class.java) ?: return@runTransaction
+        if (rec.status == com.example.model.ReferralStatus.REJECTED.name || rec.bonusCredited) {
+          return@runTransaction
+        }
+        val cleanTx = depositTxId.trim()
+        if (cleanTx in rec.creditedDepositTxIds) return@runTransaction
+
+        val nextCum = kotlin.math.round((rec.verifiedCumulativeDepositInr + verifiedAmountInr) * 100.0) / 100.0
+        val nextIds = rec.creditedDepositTxIds + cleanTx
+        val nextStatus =
+          if (nextCum + 1e-6 >= rec.targetDepositInr) {
+            com.example.model.ReferralStatus.QUALIFIED.name
+          } else {
+            com.example.model.ReferralStatus.PENDING_QUALIFICATION.name
+          }
+        tx.update(
+          refDoc,
+          mapOf(
+            "verifiedCumulativeDepositInr" to nextCum,
+            "creditedDepositTxIds" to nextIds,
+            "status" to nextStatus,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+      }.await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, refDoc.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun settleQualifiedReferralBonusAtomically(
+    referralId: String,
+    createdAtLabel: String,
+  ): Result<Boolean> {
+    val actorUid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+    val refDoc = referralsCol().document(sanitizeFirestoreDocId(referralId))
+    val bonusDocId = sanitizeFirestoreDocId("refbonus_$referralId")
+    val bonusDoc = referralBonusLedgerCol().document(bonusDocId)
+    return try {
+      val creditedNow =
+        db.runTransaction { tx ->
+          val refSnap = tx.get(refDoc)
+          if (!refSnap.exists()) return@runTransaction false
+          val rec = refSnap.toObject(FirestoreReferral::class.java) ?: return@runTransaction false
+          if (rec.bonusCredited ||
+            rec.status == com.example.model.ReferralStatus.REJECTED.name ||
+            !rec.complianceVerified ||
+            rec.suspiciousFlag ||
+            rec.verifiedCumulativeDepositInr + 1e-6 < rec.targetDepositInr
+          ) {
+            return@runTransaction false
+          }
+          val bonusSnap = tx.get(bonusDoc)
+          if (bonusSnap.exists()) return@runTransaction false
+
+          val referrerDoc = userDocRef(rec.referrerUid)
+          val referrerSnap = tx.get(referrerDoc)
+          if (!referrerSnap.exists()) return@runTransaction false
+          val currentInr = (referrerSnap.getDouble("balanceInr") ?: 0.0)
+          val nextInr = kotlin.math.round((currentInr + com.example.model.REFERRAL_BONUS_INR) * 100.0) / 100.0
+          val nextUsdt = com.example.model.convertInrToUsdt(nextInr)
+
+          tx.set(
+            bonusDoc,
+            FirestoreReferralBonus.toCreateMap(
+              referralId = referralId,
+              referrerUid = rec.referrerUid,
+              referredUid = rec.referredUid,
+              createdAtLabel = createdAtLabel,
+              note = "₹400 Referral Bonus after ₹10,000 verified deposits by ${rec.referredPnpId.ifBlank { rec.referredUid }}",
+            ),
+          )
+          tx.update(
+            refDoc,
+            mapOf(
+              "status" to com.example.model.ReferralStatus.BONUS_CREDITED.name,
+              "bonusCredited" to true,
+              "bonusTransactionId" to bonusDocId,
+              "bonusCreditedAtEpochMs" to System.currentTimeMillis(),
+              "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+          )
+          tx.update(
+            referrerDoc,
+            mapOf(
+              "balanceInr" to nextInr,
+              "balanceUsdt" to nextUsdt,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+          )
+          true
+        }.await()
+      val _unused = actorUid
+      Result.success(creditedNow)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, refDoc.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun adminReviewReferral(
+    referralId: String,
+    approve: Boolean,
+    reason: String,
+    createdAtLabel: String,
+  ): Result<Unit> {
+    val adminUid = requireUserId()
+    val refDoc = referralsCol().document(sanitizeFirestoreDocId(referralId))
+    return try {
+      if (!approve) {
+        refDoc.update(
+          mapOf(
+            "status" to com.example.model.ReferralStatus.REJECTED.name,
+            "complianceVerified" to false,
+            "reviewedByAdminId" to adminUid,
+            "rejectionReason" to reason.trim().take(240).ifBlank { "Rejected by Admin" },
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        ).await()
+        return Result.success(Unit)
+      }
+      refDoc.update(
+        mapOf(
+          "suspiciousFlag" to false,
+          "suspiciousReason" to "",
+          "complianceVerified" to true,
+          "reviewedByAdminId" to adminUid,
+          "rejectionReason" to "",
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      ).await()
+      settleQualifiedReferralBonusAtomically(referralId, createdAtLabel)
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, refDoc.path)
+      Result.failure(e)
+    }
+  }
+
+  fun observeMyReferrals(expectedUid: String): Flow<List<com.example.model.ReferralRecord>> = flow {
+    val uid = requireUserId()
+    require(uid == expectedUid) { "Authenticated UID mismatch" }
+    emitAll(
+      referralsCol()
+        .whereEqualTo("referrerUid", uid)
+        .snapshots()
+        .map { snap ->
+          snap
+            .toObjects(
+              FirestoreReferral::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            )
+            .map { it.toDomain() }
+            .sortedByDescending { it.updatedAtEpochMs }
+        }
+        .catch { error ->
+          if (error is CancellationException) throw error
+          emit(emptyList())
+        }
+    )
+  }
+
+  fun observeMyReferralBonuses(
+    expectedUid: String,
+  ): Flow<List<com.example.model.ReferralBonusTransaction>> = flow {
+    val uid = requireUserId()
+    require(uid == expectedUid) { "Authenticated UID mismatch" }
+    emitAll(
+      referralBonusLedgerCol()
+        .whereEqualTo("referrerUid", uid)
+        .snapshots()
+        .map { snap ->
+          snap
+            .toObjects(
+              FirestoreReferralBonus::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            )
+            .map { it.toDomain() }
+            .sortedByDescending { it.createdAtEpochMs }
+        }
+        .catch { error ->
+          if (error is CancellationException) throw error
+          emit(emptyList())
+        }
+    )
+  }
+
+  fun observeAllReferralsForAdmin(): Flow<List<com.example.model.ReferralRecord>> = flow {
+    requireUserId()
+    emitAll(
+      referralsCol()
+        .snapshots()
+        .map { snap ->
+          snap
+            .toObjects(
+              FirestoreReferral::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            )
+            .map { it.toDomain() }
+            .sortedByDescending { it.updatedAtEpochMs }
+        }
+        .catch { error ->
+          if (error is CancellationException) throw error
+          emit(emptyList())
+        }
+    )
+  }
+
+  fun observeAllReferralBonusesForAdmin(): Flow<List<com.example.model.ReferralBonusTransaction>> = flow {
+    requireUserId()
+    emitAll(
+      referralBonusLedgerCol()
+        .snapshots()
+        .map { snap ->
+          snap
+            .toObjects(
+              FirestoreReferralBonus::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            )
+            .map { it.toDomain() }
+            .sortedByDescending { it.createdAtEpochMs }
+        }
+        .catch { error ->
+          if (error is CancellationException) throw error
+          emit(emptyList())
+        }
+    )
+  }
 }

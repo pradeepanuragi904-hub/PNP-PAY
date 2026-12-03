@@ -182,6 +182,7 @@ class PersistedAuthDatabaseBackend(
   private val accounts = mutableMapOf<String, StoredAccountRecord>()
   private val referralRecords = mutableMapOf<String, ReferralRecord>()
   private val referralBonusLedger = mutableListOf<ReferralBonusTransaction>()
+  private var marketplaceState = SharedMarketplaceState()
 
   private suspend fun ensureLoaded() {
     if (loaded) return
@@ -195,6 +196,7 @@ class PersistedAuthDatabaseBackend(
       referralRecords.putAll(payload.referralRecords)
       referralBonusLedger.clear()
       referralBonusLedger.addAll(payload.referralBonusTransactions)
+      marketplaceState = payload.sharedMarketplace
       var migratedAny = false
       val now = System.currentTimeMillis()
       payload.accounts.forEach { (uid, rec) ->
@@ -221,6 +223,7 @@ class PersistedAuthDatabaseBackend(
           accounts = accounts.toMap(),
           referralRecords = referralRecords.toMap(),
           referralBonusTransactions = referralBonusLedger.toList(),
+          sharedMarketplace = marketplaceState,
         )
       )
     prefsRepository.writeAccountsDatabaseJson(encoded)
@@ -758,5 +761,25 @@ class PersistedAuthDatabaseBackend(
         updatedReferrerSnapshot = accounts[existing.referrerUserId]?.snapshot,
         message = "Referral $referralId flagged as suspicious.",
       )
+    }
+
+  override suspend fun getMarketplaceState(): SharedMarketplaceState =
+    mutex.withLock {
+      ensureLoaded()
+      marketplaceState
+    }
+
+  override suspend fun saveMarketplaceState(state: SharedMarketplaceState) {
+    mutex.withLock {
+      ensureLoaded()
+      marketplaceState = state
+      flushLocked()
+    }
+  }
+
+  override suspend fun listAccountSnapshots(): List<AccountSnapshot> =
+    mutex.withLock {
+      ensureLoaded()
+      accounts.values.map { it.snapshot }
     }
 }

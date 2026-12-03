@@ -755,6 +755,53 @@ fun validateWithdrawalRequest(
   }
 }
 
+data class RealBankAccount(
+  val holderName: String,
+  val accountNumber: String,
+  val ifscCode: String,
+)
+
+val REAL_BANK_ACCOUNTS: List<RealBankAccount> =
+  listOf(
+    RealBankAccount(
+      holderName = "Pragesh Anuragi",
+      accountNumber = "4797000100100506",
+      ifscCode = "PUNB0479700",
+    ),
+    RealBankAccount(
+      holderName = "Mr Pradeep",
+      accountNumber = "95400100000649",
+      ifscCode = "BARB0BUPG8X",
+    ),
+    RealBankAccount(
+      holderName = "Prince",
+      accountNumber = "251511010000445",
+      ifscCode = "BKIDOARYAGB",
+    ),
+  )
+
+fun getAssignedBankAccountForOrderIndex(orderIndexZeroBased: Int): RealBankAccount {
+  val size = REAL_BANK_ACCOUNTS.size
+  val safeIndex = ((orderIndexZeroBased % size) + size) % size
+  return REAL_BANK_ACCOUNTS[safeIndex]
+}
+
+fun isLegacyDemoBankAccount(
+  payeeAccount: String,
+  payeeName: String,
+  ifscCode: String,
+): Boolean {
+  val acc = payeeAccount.trim()
+  val name = payeeName.trim()
+  val ifsc = ifscCode.trim()
+  return acc == "ESCROW-DESK-0042" ||
+    acc == "CBK-DESK-0091" ||
+    name == "PNP Escrow Merchant Desk" ||
+    name == "PNP Cashback Desk" ||
+    ifsc == "PNPP0000001" ||
+    ifsc == "PNPP0000002"
+}
+
 data class PaymentSectionGroup(
   val name: String,
   val amounts: List<Double>,
@@ -767,40 +814,26 @@ data class PaymentSectionOrder(
   val quantity: Int,
   val cashback: Double,
   val finalAmount: Double,
+  val orderIndex: Int = 0,
+  val assignedBankAccount: RealBankAccount = getAssignedBankAccountForOrderIndex(orderIndex),
 )
+
+const val ORDER_LIST_MIN_AMOUNT_INR = 1000.0
+const val ORDER_LIST_MAX_AMOUNT_INR = 50000.0
+const val ORDER_LIST_COUNT = 10
 
 val PAYMENT_SECTION_GROUPS: List<PaymentSectionGroup> =
   listOf(
     PaymentSectionGroup(
-      name = "100-500",
-      amounts = listOf(143.0, 212.0, 376.0, 489.0, 498.0, 500.0, 490.0, 352.0, 275.0, 420.0),
-    ),
-    PaymentSectionGroup(
-      name = "500-1500",
-      amounts = listOf(520.0, 650.0, 780.0, 890.0, 999.0, 1100.0, 1250.0, 1350.0, 1450.0, 1490.0),
-    ),
-    PaymentSectionGroup(
-      name = "1500-3000",
-      amounts = listOf(1550.0, 1700.0, 1850.0, 2000.0, 2150.0, 2300.0, 2500.0, 2700.0, 2850.0, 2990.0),
-    ),
-    PaymentSectionGroup(
-      name = "3000-10000",
-      amounts = listOf(3100.0, 3500.0, 4200.0, 4800.0, 5500.0, 6200.0, 7000.0, 8200.0, 9000.0, 9900.0),
-    ),
-    PaymentSectionGroup(
-      name = "10000-50000",
-      amounts = listOf(10500.0, 12000.0, 15000.0, 18000.0, 22000.0, 28000.0, 32000.0, 38000.0, 45000.0, 49000.0),
-    ),
-    PaymentSectionGroup(
-      name = "50000-100000",
-      amounts = listOf(51000.0, 55000.0, 60000.0, 65000.0, 70000.0, 75000.0, 80000.0, 85000.0, 95000.0, 99000.0),
+      name = "1000-50000",
+      amounts = listOf(1000.0, 2000.0, 3500.0, 5000.0, 8000.0, 12000.0, 18000.0, 25000.0, 35000.0, 50000.0),
     ),
   )
 
 fun getPaymentSectionOrders(tabIndex: Int): List<PaymentSectionOrder> {
   val safeIndex = tabIndex.coerceIn(0, PAYMENT_SECTION_GROUPS.lastIndex)
   val section = PAYMENT_SECTION_GROUPS[safeIndex]
-  return section.amounts.mapIndexed { i, amount ->
+  return section.amounts.take(ORDER_LIST_COUNT).mapIndexed { i, amount ->
     val cashback = calculateCashbackReward(amount)
     val finalAmount = round((amount + cashback) * 100.0) / 100.0
     PaymentSectionOrder(
@@ -810,8 +843,34 @@ fun getPaymentSectionOrders(tabIndex: Int): List<PaymentSectionOrder> {
       quantity = 10 + ((i * 7 + safeIndex * 11) % 35),
       cashback = cashback,
       finalAmount = finalAmount,
+      orderIndex = i,
+      assignedBankAccount = getAssignedBankAccountForOrderIndex(i),
     )
   }
+}
+
+fun getAssignedBankAccountForPaymentOrder(paymentOrder: PaymentSectionOrder): RealBankAccount {
+  val parsedIndexFromId = paymentOrder.id.substringAfter('-', missingDelimiterValue = "").toIntOrNull()
+  val presetAmounts = PAYMENT_SECTION_GROUPS.firstOrNull()?.amounts.orEmpty()
+  val indexByAmount = presetAmounts.indexOfFirst { kotlin.math.abs(it - paymentOrder.amount) < 0.01 }
+  val resolvedIndex =
+    when {
+      parsedIndexFromId != null && parsedIndexFromId >= 0 -> parsedIndexFromId
+      paymentOrder.orderIndex >= 0 && indexByAmount < 0 -> paymentOrder.orderIndex
+      indexByAmount >= 0 -> indexByAmount
+      else -> paymentOrder.orderIndex.coerceAtLeast(0)
+    }
+  return getAssignedBankAccountForOrderIndex(resolvedIndex)
+}
+
+fun getAssignedBankAccountForOrderAmount(
+  amountInr: Double,
+  fallbackIndex: Int = 0,
+): RealBankAccount {
+  val presetAmounts = PAYMENT_SECTION_GROUPS.firstOrNull()?.amounts.orEmpty()
+  val indexByAmount = presetAmounts.indexOfFirst { kotlin.math.abs(it - amountInr) < 0.01 }
+  val resolvedIndex = if (indexByAmount >= 0) indexByAmount else fallbackIndex.coerceAtLeast(0)
+  return getAssignedBankAccountForOrderIndex(resolvedIndex)
 }
 
 data class PnpUiState(
@@ -831,11 +890,12 @@ data class PnpUiState(
   val registerPuzzle: MathPuzzle = generateEasyMathPuzzle(),
   val forgotPasswordPuzzle: MathPuzzle = generateEasyMathPuzzle(),
   val profile: UserProfile = UserProfile(),
-  val previewBalanceInr: Double = 200.00,
-  val previewBalanceUsdt: Double = convertInrToUsdt(200.00),
+  val previewBalanceInr: Double = 0.00,
+  val previewBalanceUsdt: Double = 0.00,
   val previewRewardInr: Double = 0.00,
   val actualPayableRewardInr: Double = 0.00,
-  val previewPendingInr: Double = 200.00,
+  val previewPendingInr: Double = 0.00,
+  val accountFrozen: Boolean = false,
   val currentScore: Double = 0.00,
   val redeemedPoints: Double = 0.00,
   val coins: Double = 0.00,
@@ -892,6 +952,18 @@ data class PnpUiState(
   val allReferralRecordsForAdmin: List<ReferralRecord> = emptyList(),
   val referralBonusTransactions: List<ReferralBonusTransaction> = emptyList(),
   val processedReferralBonusIds: Set<String> = emptySet(),
+  val bankAccounts: List<UserBankAccount> = emptyList(),
+  val upiDetails: List<UserUpiDetail> = emptyList(),
+  val depositRequests: List<DepositRequest> = emptyList(),
+  val managedWithdrawals: List<ManagedWithdrawalRequest> = emptyList(),
+  val publicOrders: List<PublicOrder> = emptyList(),
+  val orderPaymentTransactions: List<OrderPaymentTransaction> = emptyList(),
+  val walletLedger: List<WalletLedgerEntry> = emptyList(),
+  val appConfiguration: AppConfiguration = AppConfiguration(),
+  val adminApprovals: List<AdminApprovalRecord> = emptyList(),
+  val auditLogs: List<AuditLogEntry> = emptyList(),
+  val paymentProviderEvents: List<PaymentProviderEvent> = emptyList(),
+  val userDirectory: List<PlatformUserDirectoryEntry> = emptyList(),
 ) {
   val activeOrder: DemoOrder?
     get() = orders.getOrNull(activeOrderIndex) ?: orders.firstOrNull()

@@ -52,12 +52,16 @@ import com.example.model.MINIMUM_USDT_DEPOSIT_ERROR
 import com.example.model.MINIMUM_WITHDRAWAL_ERROR
 import com.example.model.MathOp
 import com.example.model.NEW_USER_REGISTRATION_POINTS
+import com.example.model.ORDER_LIST_COUNT
+import com.example.model.ORDER_LIST_MAX_AMOUNT_INR
+import com.example.model.ORDER_LIST_MIN_AMOUNT_INR
 import com.example.model.OrderHistoryBadgeStatus
 import com.example.model.OrderHistoryTab
 import com.example.model.OrderStatus
 import com.example.model.PAYMENT_SECTION_GROUPS
 import com.example.model.PaymentSectionOrder
 import com.example.model.PnpUiState
+import com.example.model.REAL_BANK_ACCOUNTS
 import com.example.model.RewardType
 import com.example.model.TEAM_B_COMMISSION_RATE_PERCENT
 import com.example.model.TeamMember
@@ -83,6 +87,8 @@ import com.example.model.calculateCashbackReward
 import com.example.model.calculateCoinRedemptionInr
 import com.example.model.calculateDepositPoints
 import com.example.model.calculatePurchaseCoins
+import com.example.model.getAssignedBankAccountForOrderIndex
+import com.example.model.isLegacyDemoBankAccount
 import com.example.model.calculateRedemptionInr
 import com.example.model.calculateTeamBCommission
 import com.example.model.computePurchaseVolumeInr
@@ -1449,11 +1455,15 @@ class ExampleUnitTest {
 
   @Test
   fun paymentSectionOrdersAndViewModel_receiveOrderAndUpdateDetailsWorkCorrectly() = runTest {
-    assertEquals(6, PAYMENT_SECTION_GROUPS.size)
+    assertEquals(1, PAYMENT_SECTION_GROUPS.size)
     PAYMENT_SECTION_GROUPS.indices.forEach { tabIdx ->
       val orders = getPaymentSectionOrders(tabIdx)
-      assertEquals(10, orders.size)
-      orders.forEach { entry ->
+      assertEquals(ORDER_LIST_COUNT, orders.size)
+      assertEquals(ORDER_LIST_COUNT, orders.map { it.amount }.distinct().size)
+      orders.forEachIndexed { idx, entry ->
+        assertTrue(entry.amount >= ORDER_LIST_MIN_AMOUNT_INR)
+        assertTrue(entry.amount <= ORDER_LIST_MAX_AMOUNT_INR)
+        assertEquals(getAssignedBankAccountForOrderIndex(idx), entry.assignedBankAccount)
         val expectedCashback = calculateCashbackReward(entry.amount)
         assertEquals(expectedCashback, entry.cashback, 0.001)
         assertEquals(entry.amount + expectedCashback, entry.finalAmount, 0.01)
@@ -1482,7 +1492,7 @@ class ExampleUnitTest {
     advanceUntilIdle()
     val uid = vm.uiState.value.activeUserId
 
-    val picked = getPaymentSectionOrders(1).first() // ₹520.00 in 500-1500
+    val picked = getPaymentSectionOrders(0).first() // ₹1,000.00 (Order 1 -> Bank Account A)
     var doneMsg = ""
     vm.receivePaymentSectionOrder(picked) { msg -> doneMsg = msg }
     advanceUntilIdle()
@@ -1493,6 +1503,9 @@ class ExampleUnitTest {
     assertEquals(picked.cashback, active.rewardAmount, 0.001)
     assertEquals(900, active.expirySecondsRemaining)
     assertEquals(OrderStatus.AWAITING_PAYMENT, active.status)
+    assertEquals("4797000100100506", active.payeeAccount)
+    assertEquals("Pragesh Anuragi", active.payeeName)
+    assertEquals("PUNB0479700", active.ifscCode)
     assertTrue(picked.id in vm.uiState.value.selectedPaymentOrderIds)
 
     vm.updateOrderPaymentDetails(
@@ -2829,9 +2842,9 @@ class ExampleUnitTest {
     vm.receivePaymentSectionOrder(secondPreset) {}
     val secondOrder = vm.uiState.value.orders.first()
     assertNotEquals(firstCode, secondOrder.orderCode)
-    assertEquals("ESCROW-DESK-0042", secondOrder.payeeAccount)
-    assertEquals("PNP Escrow Merchant Desk", secondOrder.payeeName)
-    assertEquals("PNPP0000001", secondOrder.ifscCode)
+    assertEquals("95400100000649", secondOrder.payeeAccount)
+    assertEquals("Mr Pradeep", secondOrder.payeeName)
+    assertEquals("BARB0BUPG8X", secondOrder.ifscCode)
 
     // Create a USDT order and verify buildOrderHistoryEntries retains per-order metadata & clickability
     var usdtOrder: UsdtDepositRecord? = null
@@ -2859,5 +2872,43 @@ class ExampleUnitTest {
     assertEquals(CurrencyType.INR, inrEntry.currency)
     assertEquals(secondPreset.amount, inrEntry.depositAmount, 0.001)
     assertEquals("custom1@ybl", inrEntry.destinationAddress)
+  }
+
+  @Test
+  fun orderList_hasExactlyTenUniqueOrdersWithRotatingRealBankAccounts() = runTest {
+    val sectionOrders = getPaymentSectionOrders(0)
+    assertEquals(10, sectionOrders.size)
+    assertEquals(10, sectionOrders.map { it.amount }.distinct().size)
+    assertEquals(1000.0, sectionOrders.minOf { it.amount }, 0.001)
+    assertEquals(50000.0, sectionOrders.maxOf { it.amount }, 0.001)
+
+    assertEquals(3, REAL_BANK_ACCOUNTS.size)
+    val expectedAccounts =
+      listOf(
+        Triple("Pragesh Anuragi", "4797000100100506", "PUNB0479700"), // Order 1 -> A
+        Triple("Mr Pradeep", "95400100000649", "BARB0BUPG8X"),        // Order 2 -> B
+        Triple("Prince", "251511010000445", "BKIDOARYAGB"),           // Order 3 -> C
+        Triple("Pragesh Anuragi", "4797000100100506", "PUNB0479700"), // Order 4 -> A
+        Triple("Mr Pradeep", "95400100000649", "BARB0BUPG8X"),        // Order 5 -> B
+        Triple("Prince", "251511010000445", "BKIDOARYAGB"),           // Order 6 -> C
+        Triple("Pragesh Anuragi", "4797000100100506", "PUNB0479700"), // Order 7 -> A
+        Triple("Mr Pradeep", "95400100000649", "BARB0BUPG8X"),        // Order 8 -> B
+        Triple("Prince", "251511010000445", "BKIDOARYAGB"),           // Order 9 -> C
+        Triple("Pragesh Anuragi", "4797000100100506", "PUNB0479700"), // Order 10 -> A
+      )
+
+    var clockMs = 1_732_800_000_000L
+    val vm = PnpPayViewModel(enableCountdownTicker = false, nowMillis = { clockMs })
+    sectionOrders.forEachIndexed { idx, preset ->
+      clockMs += 5_000L
+      vm.receivePaymentSectionOrder(preset) {}
+      val createdOrder = vm.uiState.value.activeOrder!!
+      val (expectedName, expectedAcc, expectedIfsc) = expectedAccounts[idx]
+      assertEquals(preset.amount, createdOrder.inrAmount, 0.001)
+      assertEquals(expectedName, createdOrder.payeeName)
+      assertEquals(expectedAcc, createdOrder.payeeAccount)
+      assertEquals(expectedIfsc, createdOrder.ifscCode)
+      assertFalse(isLegacyDemoBankAccount(createdOrder.payeeAccount, createdOrder.payeeName, createdOrder.ifscCode))
+    }
   }
 }

@@ -90,11 +90,12 @@ fun PaymentSectionScreen(
 ) {
   val context = LocalContext.current
   var selectedTab by remember { mutableIntStateOf(0) }
-  val currentGroup = PAYMENT_SECTION_GROUPS[selectedTab]
-  val sectionOrders = remember(selectedTab) { getPaymentSectionOrders(selectedTab) }
+  val safeTab = selectedTab.coerceIn(0, PAYMENT_SECTION_GROUPS.lastIndex)
+  val currentGroup = PAYMENT_SECTION_GROUPS[safeTab]
+  val sectionOrders = remember(safeTab) { getPaymentSectionOrders(safeTab).take(10) }
   val selectedCount =
-    remember(state.selectedPaymentOrderIds, selectedTab) {
-      state.selectedPaymentOrderIds.count { it.startsWith("$selectedTab-") }
+    remember(state.selectedPaymentOrderIds, safeTab) {
+      state.selectedPaymentOrderIds.count { it.startsWith("$safeTab-") }
     }
 
   LazyColumn(
@@ -244,21 +245,21 @@ fun PaymentSectionScreen(
       }
     }
 
-    // 6 Amount Range Tabs (3x2 grid)
+    // Amount Range Tabs
     item {
+      val groupRows = remember { PAYMENT_SECTION_GROUPS.chunked(3) }
       Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        for (rowIdx in 0 until 2) {
+        groupRows.forEachIndexed { rowIdx, rowGroups ->
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            for (colIdx in 0 until 3) {
+            rowGroups.forEachIndexed { colIdx, group ->
               val index = rowIdx * 3 + colIdx
-              val group = PAYMENT_SECTION_GROUPS[index]
-              val isSelected = selectedTab == index
+              val isSelected = safeTab == index
               Surface(
                 shape = RoundedCornerShape(25.dp),
                 color = if (isSelected) PayOrangeActive else PayTabInactive,

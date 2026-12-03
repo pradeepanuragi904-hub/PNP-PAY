@@ -660,7 +660,7 @@ fun OrderScreen(
                   } else {
                     val upiUri =
                       "upi://pay?pa=${Uri.encode(upi)}" +
-                        "&pn=${Uri.encode(order.payeeName.ifBlank { "PNP Escrow Merchant" })}" +
+                        "&pn=${Uri.encode(order.payeeName.ifBlank { "PNP Merchant" })}" +
                         "&am=${String.format(java.util.Locale.US, "%.2f", order.inrAmount)}" +
                         "&cu=INR"
                     runCatching {

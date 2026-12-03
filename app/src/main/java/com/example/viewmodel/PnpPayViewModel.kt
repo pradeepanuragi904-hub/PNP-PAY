@@ -15,15 +15,19 @@ import com.example.data.DefaultRewardClaimService
 import com.example.data.DefaultUsdtVerificationService
 import com.example.data.DefaultWalletService
 import com.example.data.DepositPointsResult
+import com.example.data.EngineResult
+import com.example.data.HttpPaymentProviderVerifier
 import com.example.data.InMemoryAuthDatabaseBackend
 import com.example.data.LoginResult
 import com.example.data.OtpPurpose
 import com.example.data.OtpSendResult
 import com.example.data.OtpVerifyResult
+import com.example.data.PaymentProviderVerifier
 import com.example.data.PersistedAuthDatabaseBackend
 import com.example.data.PnpPreferencesRepository
 import com.example.data.PointsRedeemResult
 import com.example.data.ProfilePhotoStorage
+import com.example.data.ProofImageStorage
 import com.example.data.PurchaseCoinsResult
 import com.example.data.RegisterResult
 import com.example.data.ResetPasswordResult
@@ -52,7 +56,9 @@ import com.example.data.applyWithdrawalReserveToSnapshot
 import com.example.firebase.FirestoreSyncState
 import com.example.firebase.FirestoreUserAccount
 import com.example.firebase.PnpFirestoreRepository
+import com.example.firebase.PnpMarketplaceFirestoreRepository
 import com.example.model.AccountRole
+import com.example.model.AppConfiguration
 import com.example.model.BuyOrderRecord
 import com.example.model.BuyOrderStatus
 import com.example.model.CASHBACK_RATE_PERCENT
@@ -70,7 +76,9 @@ import com.example.model.MINIMUM_USDT_DEPOSIT_ERROR
 import com.example.model.MINIMUM_WITHDRAWAL_ERROR
 import com.example.model.MIN_REDEEMABLE_COINS
 import com.example.model.MIN_REDEEMABLE_POINTS
+import com.example.model.ManualWithdrawalMethod
 import com.example.model.OrderStatus
+import com.example.model.PRIMARY_ADMIN_EMAIL
 import com.example.model.PaymentSectionOrder
 import com.example.model.PnpUiState
 import com.example.model.PromoBanner
@@ -102,7 +110,11 @@ import com.example.model.computeQualifyingFirstDepositBonus
 import com.example.model.convertInrToUsdt
 import com.example.model.convertUsdtToInr
 import com.example.model.generateEasyMathPuzzle
+import com.example.model.getAssignedBankAccountForOrderAmount
+import com.example.model.getAssignedBankAccountForOrderIndex
+import com.example.model.getAssignedBankAccountForPaymentOrder
 import com.example.model.isCashbackOrderRecord
+import com.example.model.isLegacyDemoBankAccount
 import com.example.model.isValidWithdrawalAmount
 import com.example.model.validateWithdrawalRequest
 import com.google.firebase.Firebase
@@ -129,6 +141,10 @@ class PnpPayViewModel(
   private val walletService: WalletService = DefaultWalletService(),
   private val nowMillis: () -> Long = { System.currentTimeMillis() },
   private val firestoreRepo: PnpFirestoreRepository? = null,
+  private val marketplaceRepo: PnpMarketplaceFirestoreRepository? = null,
+  private val proofImageStorage: ProofImageStorage? = null,
+  private val providerVerifier: PaymentProviderVerifier =
+    HttpPaymentProviderVerifier(BuildConfig.AUTH_API_BASE_URL),
 ) : ViewModel() {
 
   private val authService: AuthAccountService =
@@ -160,11 +176,26 @@ class PnpPayViewModel(
   private var firestoreSyncJob: Job? = null
   private var activeFirebaseUid: String? = null
 
+  private val marketplaceCoordinator =
+    MarketplaceCoordinator(
+      authService = authService,
+      uiState = _uiState,
+      marketplaceRepo = marketplaceRepo,
+      proofImageStorage = proofImageStorage,
+      providerVerifier = providerVerifier,
+      nowMillis = nowMillis,
+      hasFirebaseSession = { hasActiveFirebaseSession() },
+      onPersistActiveUser = { persistCurrentAccountSnapshot() },
+    )
+
   init {
     if (enableCountdownTicker) {
       startOrderCountdownTicker()
     }
     observePreferences()
+    viewModelScope.launch {
+      marketplaceCoordinator.hydrateFromLocalStore()
+    }
   }
 
   private fun hasActiveFirebaseSession(): Boolean =
@@ -189,6 +220,7 @@ class PnpPayViewModel(
       user.displayName?.trim()?.takeIf { it.isNotEmpty() }
         ?: user.email?.substringBefore('@')?.takeIf { it.isNotBlank() }
         ?: "PNP Member"
+    val isPrimaryAdmin = user.email?.equals(PRIMARY_ADMIN_EMAIL, ignoreCase = true) == true
     val seedSnapshot =
       com.example.data.DefaultAccountProvisioner.createNewAccountSnapshot(
         userId = user.uid,
@@ -196,13 +228,27 @@ class PnpPayViewModel(
         normalizedMobile = user.phoneNumber.orEmpty(),
         referralCode = "",
         nowEpochMs = nowMillis(),
-      )
+      ).let { base ->
+        if (isPrimaryAdmin) base.copy(role = AccountRole.OWNER) else base
+      }
     applyAccountSnapshot(seedSnapshot)
+    _uiState.update { it.copy(adminEmail = user.email) }
 
     firestoreSyncJob =
       viewModelScope.launch {
         val initResult = repo.ensureUserAccountInitialized(seedSnapshot, user.email)
         initResult.getOrNull()?.let { account -> applyFirestoreAccount(account) }
+
+        val mRepo = marketplaceRepo
+        val isAdminDoc = mRepo?.checkIsAdminRecord(user.uid) == true
+        if (isPrimaryAdmin || isAdminDoc) {
+          _uiState.update { cur ->
+            cur.copy(
+              accountRole = if (isPrimaryAdmin) AccountRole.OWNER else AccountRole.ADMIN,
+              adminEmail = user.email ?: PRIMARY_ADMIN_EMAIL,
+            )
+          }
+        }
 
         launch {
           repo.observeUserAccount(user.uid).collect { syncState ->
@@ -213,13 +259,13 @@ class PnpPayViewModel(
         }
         launch {
           repo.observeOrders(user.uid).catch { }.collect { cloudOrders ->
-            if (cloudOrders.isNotEmpty()) {
-              _uiState.update { st ->
-                st.copy(
-                  orders = cloudOrders,
-                  activeOrderIndex = st.activeOrderIndex.coerceIn(0, (cloudOrders.size - 1).coerceAtLeast(0)),
-                )
-              }
+            val sanitizedOrders =
+              cloudOrders.mapIndexed { idx, ord -> sanitizeOrderBankDetails(ord, fallbackIndex = idx) }
+            _uiState.update { st ->
+              st.copy(
+                orders = sanitizedOrders,
+                activeOrderIndex = st.activeOrderIndex.coerceIn(0, (sanitizedOrders.size - 1).coerceAtLeast(0)),
+              )
             }
           }
         }
@@ -235,14 +281,117 @@ class PnpPayViewModel(
         }
         launch {
           repo.observeTransactions(user.uid).catch { }.collect { cloudTxs ->
-            if (cloudTxs.isNotEmpty()) {
-              _uiState.update { it.copy(transactions = cloudTxs) }
-            }
+            _uiState.update { it.copy(transactions = cloudTxs) }
           }
         }
         launch {
           repo.observeUpiAccounts(user.uid).catch { }.collect { cloudUpis ->
             _uiState.update { it.copy(upiAccounts = cloudUpis) }
+          }
+        }
+
+        if (mRepo != null) {
+          launch {
+            mRepo.observeAppConfig().catch { }.collect { cfg ->
+              marketplaceCoordinator.mergeCloudSlice { it.copy(appConfiguration = cfg) }
+            }
+          }
+          launch {
+            mRepo.observePublicOrders().catch { }.collect { list ->
+              marketplaceCoordinator.mergeCloudSlice { it.copy(publicOrders = list) }
+            }
+          }
+          launch {
+            mRepo.observeUserBankAccounts(user.uid).catch { }.collect { list ->
+              marketplaceCoordinator.mergeCloudSlice { st ->
+                val others = st.bankAccounts.filterNot { it.userId == user.uid }
+                st.copy(bankAccounts = list + others)
+              }
+            }
+          }
+          launch {
+            mRepo.observeUserUpiDetails(user.uid).catch { }.collect { list ->
+              marketplaceCoordinator.mergeCloudSlice { st ->
+                val others = st.upiDetails.filterNot { it.userId == user.uid }
+                st.copy(upiDetails = list + others)
+              }
+            }
+          }
+          val isAdmin = isPrimaryAdmin || isAdminDoc
+          if (isAdmin) {
+            launch {
+              mRepo.observeAllDepositsForAdmin().catch { }.collect { list ->
+                marketplaceCoordinator.mergeCloudSlice { it.copy(depositRequests = list) }
+              }
+            }
+            launch {
+              mRepo.observeAllWithdrawalsForAdmin().catch { }.collect { list ->
+                marketplaceCoordinator.mergeCloudSlice { it.copy(managedWithdrawals = list) }
+              }
+            }
+            launch {
+              mRepo.observeAllPaymentTransactionsForAdmin().catch { }.collect { list ->
+                marketplaceCoordinator.mergeCloudSlice { it.copy(orderPaymentTransactions = list) }
+              }
+            }
+            launch {
+              mRepo.observeAllLedgerForAdmin().catch { }.collect { list ->
+                marketplaceCoordinator.mergeCloudSlice { it.copy(walletLedger = list) }
+              }
+            }
+            launch {
+              mRepo.observeAdminApprovals().catch { }.collect { list ->
+                marketplaceCoordinator.mergeCloudSlice { it.copy(adminApprovals = list) }
+              }
+            }
+            launch {
+              mRepo.observeAuditLogs().catch { }.collect { list ->
+                marketplaceCoordinator.mergeCloudSlice { it.copy(auditLogs = list) }
+              }
+            }
+            launch {
+              mRepo.observeProviderEvents().catch { }.collect { list ->
+                marketplaceCoordinator.mergeCloudSlice { it.copy(paymentProviderEvents = list) }
+              }
+            }
+            launch {
+              mRepo.observePlatformUsersForAdmin().catch { }.collect { users ->
+                _uiState.update { it.copy(userDirectory = users) }
+              }
+            }
+          } else {
+            launch {
+              mRepo.observeUserDeposits(user.uid).catch { }.collect { list ->
+                marketplaceCoordinator.mergeCloudSlice { st ->
+                  val others = st.depositRequests.filterNot { it.userId == user.uid }
+                  st.copy(depositRequests = list + others)
+                }
+              }
+            }
+            launch {
+              mRepo.observeUserWithdrawals(user.uid).catch { }.collect { list ->
+                marketplaceCoordinator.mergeCloudSlice { st ->
+                  val others = st.managedWithdrawals.filterNot { it.userId == user.uid }
+                  st.copy(managedWithdrawals = list + others)
+                }
+              }
+            }
+            launch {
+              mRepo.observeUserPaymentTransactions(user.uid).catch { }.collect { list ->
+                marketplaceCoordinator.mergeCloudSlice { st ->
+                  val others = st.orderPaymentTransactions.filterNot { it.payerUserId == user.uid }
+                  st.copy(orderPaymentTransactions = list + others)
+                }
+              }
+            }
+            launch {
+              mRepo.observeUserLedger(user.uid).catch { }.collect { list ->
+                marketplaceCoordinator.mergeCloudSlice { st ->
+                  val others = st.walletLedger.filterNot { it.userId == user.uid }
+                  st.copy(walletLedger = list + others)
+                }
+              }
+            }
           }
         }
       }
@@ -968,8 +1117,11 @@ class PnpPayViewModel(
           claimedDailyReward = account.claimedDailyReward,
           teamStats = account.teamStats,
           teamMembers = account.teamMembers,
-          transactions = account.transactions.ifEmpty { createInitialState().transactions },
-          orders = account.orders.ifEmpty { createInitialState().orders },
+          transactions = account.transactions,
+          orders =
+            account.orders.mapIndexed { idx, ord ->
+              sanitizeOrderBankDetails(ord, fallbackIndex = idx)
+            },
           buyOrders = account.buyOrders,
           usdtDeposits = account.usdtDeposits,
           scoreHistory = account.scoreHistory,
@@ -979,6 +1131,7 @@ class PnpPayViewModel(
           walletTransactions = account.walletTransactions,
           withdrawalRequests = account.withdrawalRequests,
           selectedPaymentOrderIds = account.selectedPaymentOrderIds,
+          accountFrozen = account.accountFrozen,
           isLoading = false,
           loadingMessage = "",
         )
@@ -991,9 +1144,23 @@ class PnpPayViewModel(
       expiredAny = changed
       reconciled
     }
+    marketplaceCoordinator.syncActiveUserIntoEngine(account)
     if (expiredAny) {
       viewModelScope.launch { persistCurrentAccountSnapshot() }
     }
+  }
+
+  private fun sanitizeOrderBankDetails(order: DemoOrder, fallbackIndex: Int): DemoOrder {
+    if (!isLegacyDemoBankAccount(order.payeeAccount, order.payeeName, order.ifscCode)) {
+      return order
+    }
+    val assignedAccount =
+      getAssignedBankAccountForOrderAmount(order.inrAmount, fallbackIndex = fallbackIndex)
+    return order.copy(
+      payeeAccount = assignedAccount.accountNumber,
+      payeeName = assignedAccount.holderName,
+      ifscCode = assignedAccount.ifscCode,
+    )
   }
 
   private fun buildSnapshotFromState(
@@ -1006,6 +1173,7 @@ class PnpPayViewModel(
       userId = uid,
       normalizedMobile = state.registeredMobile,
       role = existing?.role ?: state.accountRole,
+      accountFrozen = state.accountFrozen,
       referralCode = existing?.referralCode.orEmpty(),
       createdAtEpochMs = existing?.createdAtEpochMs ?: now,
       updatedAtEpochMs = now,
@@ -3477,6 +3645,11 @@ class PnpPayViewModel(
         val code = generateOrderCode("ORD")
         val previewReward = calculateCashbackReward(roundedAmount)
         val nowLabel = currentTimestampLabel()
+        val assignedAccount =
+          getAssignedBankAccountForOrderAmount(
+            amountInr = roundedAmount,
+            fallbackIndex = _uiState.value.orders.count { !isCashbackOrderRecord(it) },
+          )
         val newOrder =
           DemoOrder(
             orderCode = code,
@@ -3485,9 +3658,9 @@ class PnpPayViewModel(
             expirySecondsRemaining = 900,
             instructions =
               "VERIFICATION NOTICE: Do not enter real banking credentials. Attach a payment receipt or tap Continue to submit for backend verification.",
-            payeeAccount = "ESCROW-DESK-0042",
-            payeeName = "PNP Escrow Merchant Desk",
-            ifscCode = "PNPP0000001",
+            payeeAccount = assignedAccount.accountNumber,
+            payeeName = assignedAccount.holderName,
+            ifscCode = assignedAccount.ifscCode,
             paymentType = "UPI / IMPS",
             payoutWallet = _uiState.value.profile.payoutWallet,
             payoutAccount = _uiState.value.profile.payoutAccount,
@@ -3541,6 +3714,7 @@ class PnpPayViewModel(
     val nowLabel = currentTimestampLabel()
     val activeWallet =
       stateSnapshot.profile.payoutWallet.ifBlank { "Mobikwik" }
+    val assignedAccount = getAssignedBankAccountForPaymentOrder(paymentOrder)
     val newOrder =
       DemoOrder(
         orderCode = code,
@@ -3549,9 +3723,9 @@ class PnpPayViewModel(
         expirySecondsRemaining = 900,
         instructions =
           "Notice: If you have already paid, please wait patiently for the transaction review, please do not cancel the order.",
-        payeeAccount = "ESCROW-DESK-0042",
-        payeeName = "PNP Escrow Merchant Desk",
-        ifscCode = "PNPP0000001",
+        payeeAccount = assignedAccount.accountNumber,
+        payeeName = assignedAccount.holderName,
+        ifscCode = assignedAccount.ifscCode,
         paymentType = "IMPS",
         payoutWallet = activeWallet,
         payoutAccount = stateSnapshot.profile.payoutAccount,
@@ -3932,6 +4106,7 @@ class PnpPayViewModel(
       val code = generateOrderCode("CBK")
       val nowMs = nowMillis()
       val nowLabel = currentTimestampLabel()
+      val assignedAccount = getAssignedBankAccountForOrderIndex(_uiState.value.orders.size)
       val newOrder =
         DemoOrder(
           orderCode = code,
@@ -3940,9 +4115,9 @@ class PnpPayViewModel(
           expirySecondsRemaining = 900,
           instructions =
             "CASHBACK ORDER (${offer.title} × ${offer.selectedQuantity}): Estimated $CASHBACK_RATE_PERCENT% reward is ₹${formatAmount(totalPreviewReward)}. Payable rewards are ₹0.00 until backend verification.",
-          payeeAccount = "CBK-DESK-0091",
-          payeeName = "PNP Cashback Desk",
-          ifscCode = "PNPP0000002",
+          payeeAccount = assignedAccount.accountNumber,
+          payeeName = assignedAccount.holderName,
+          ifscCode = assignedAccount.ifscCode,
           paymentType =
             if (offer.category == CashbackCategory.USDT) "USDT TRC20"
             else "UPI / IMPS",
@@ -4179,13 +4354,219 @@ class PnpPayViewModel(
 
   private fun Double.roundToTwoDecimals(): Double = (this * 100.0).roundToInt() / 100.0
 
+  fun saveBankAccount(
+    accountHolderName: String,
+    accountNumber: String,
+    confirmAccountNumber: String,
+    ifscCode: String,
+    bankName: String,
+    securityVerified: Boolean,
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      when (
+        val res =
+          marketplaceCoordinator.saveBankAccount(
+            accountHolderName = accountHolderName,
+            accountNumber = accountNumber,
+            confirmAccountNumber = confirmAccountNumber,
+            ifscCode = ifscCode,
+            bankName = bankName,
+            securityVerified = securityVerified,
+          )
+      ) {
+        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun saveVerifiedUpiDetail(upiId: String, providerName: String = "UPI", onDone: (Boolean, String) -> Unit) {
+    viewModelScope.launch {
+      when (val res = marketplaceCoordinator.saveVerifiedUpiDetail(upiId, providerName)) {
+        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun submitDepositWithProof(
+    amountInr: Double,
+    paymentMethod: String,
+    submittedUid: String,
+    transactionId: String,
+    screenshotUri: String,
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      when (
+        val res =
+          marketplaceCoordinator.submitDepositWithProof(
+            amountInr = amountInr,
+            paymentMethod = paymentMethod,
+            submittedUid = submittedUid,
+            transactionId = transactionId,
+            screenshotRawUri = screenshotUri,
+          )
+      ) {
+        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun submitManualWithdrawalRequest(
+    amountInr: Double,
+    method: ManualWithdrawalMethod,
+    accountHolderName: String,
+    bankAccountNumber: String,
+    ifscCode: String,
+    bankName: String,
+    upiId: String,
+    qrPayload: String = "",
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      when (
+        val res =
+          marketplaceCoordinator.submitManualWithdrawal(
+            amountInr = amountInr,
+            method = method,
+            accountHolderName = accountHolderName,
+            bankAccountNumber = bankAccountNumber,
+            ifscCode = ifscCode,
+            bankName = bankName,
+            upiId = upiId,
+            qrPayload = qrPayload,
+          )
+      ) {
+        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun claimPublicOrder(orderId: String, onDone: (Boolean, String) -> Unit) {
+    viewModelScope.launch {
+      when (val res = marketplaceCoordinator.claimPublicOrder(orderId)) {
+        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun submitPublicOrderPaymentProof(
+    orderId: String,
+    payerSubmittedUid: String,
+    transactionId: String,
+    screenshotUri: String,
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      when (
+        val res =
+          marketplaceCoordinator.submitPublicOrderPaymentProof(
+            orderId = orderId,
+            payerSubmittedUid = payerSubmittedUid,
+            transactionId = transactionId,
+            screenshotRawUri = screenshotUri,
+          )
+      ) {
+        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun adminApproveDeposit(depositId: String, onDone: (Boolean, String) -> Unit) {
+    viewModelScope.launch {
+      when (val res = marketplaceCoordinator.adminApproveDeposit(depositId)) {
+        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun adminRejectDeposit(depositId: String, reason: String, onDone: (Boolean, String) -> Unit) {
+    viewModelScope.launch {
+      when (val res = marketplaceCoordinator.adminRejectDeposit(depositId, reason)) {
+        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun adminApproveManagedWithdrawal(withdrawalId: String, onDone: (Boolean, String) -> Unit) {
+    viewModelScope.launch {
+      when (val res = marketplaceCoordinator.adminApproveWithdrawal(withdrawalId)) {
+        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun adminRejectManagedWithdrawal(withdrawalId: String, reason: String, onDone: (Boolean, String) -> Unit) {
+    viewModelScope.launch {
+      when (val res = marketplaceCoordinator.adminRejectWithdrawal(withdrawalId, reason)) {
+        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun adminVerifyPublicOrderPayment(
+    paymentTxId: String,
+    approve: Boolean,
+    rejectionReason: String = "",
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      when (
+        val res =
+          marketplaceCoordinator.adminVerifyPublicOrderPayment(
+            paymentTxId = paymentTxId,
+            approve = approve,
+            rejectionReason = rejectionReason,
+          )
+      ) {
+        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun adminToggleUserFreeze(targetUserId: String, freeze: Boolean, onDone: (Boolean, String) -> Unit) {
+    viewModelScope.launch {
+      when (val res = marketplaceCoordinator.adminToggleUserFreeze(targetUserId, freeze)) {
+        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun adminUpdateAppConfiguration(newConfig: AppConfiguration, onDone: (Boolean, String) -> Unit) {
+    viewModelScope.launch {
+      when (val res = marketplaceCoordinator.adminUpdateConfiguration(newConfig)) {
+        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
   class Factory(
     private val repo: PnpPreferencesRepository,
     private val firestoreRepo: PnpFirestoreRepository? = null,
+    private val marketplaceRepo: PnpMarketplaceFirestoreRepository? = null,
+    private val proofImageStorage: ProofImageStorage? = null,
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
-      return PnpPayViewModel(prefsRepository = repo, firestoreRepo = firestoreRepo) as T
+      return PnpPayViewModel(
+        prefsRepository = repo,
+        firestoreRepo = firestoreRepo,
+        marketplaceRepo = marketplaceRepo,
+        proofImageStorage = proofImageStorage,
+      ) as T
     }
   }
 
@@ -4216,116 +4597,8 @@ class PnpPayViewModel(
           ),
         )
 
-      val orders =
-        listOf(
-          DemoOrder(
-            orderCode = "ORD-2026-884120",
-            inrAmount = 200.00,
-            rewardAmount = calculateCashbackReward(200.00),
-            expirySecondsRemaining = 865,
-            instructions =
-              "₹200.00 order awaiting receipt. Never enter real banking PINs or passwords. Attach a receipt or tap Continue to submit for backend verification.",
-            payeeAccount = "ESCROW-0042",
-            payeeName = "PNP Merchant Desk",
-            ifscCode = "PNPP0000001",
-            paymentType = "UPI / IMPS",
-            payoutWallet = profile.payoutWallet,
-            payoutAccount = profile.payoutAccount,
-            payoutUpi = profile.payoutUpi,
-            status = OrderStatus.AWAITING_PAYMENT,
-            createdAt = "2026-11-24 09:05",
-          ),
-          DemoOrder(
-            orderCode = "ORD-2026-883905",
-            inrAmount = 500.00,
-            rewardAmount = calculateCashbackReward(500.00),
-            expirySecondsRemaining = 0,
-            instructions =
-              "Order awaiting verified backend confirmation before settlement.",
-            payeeAccount = "ESCROW-0042",
-            payeeName = "PNP Merchant Desk",
-            ifscCode = "PNPP0000001",
-            paymentType = "UPI",
-            payoutWallet = profile.payoutWallet,
-            payoutAccount = profile.payoutAccount,
-            payoutUpi = profile.payoutUpi,
-            status = OrderStatus.PENDING_REVIEW,
-            hasSampleVoucher = true,
-            createdAt = "2026-11-23 18:40",
-          ),
-        )
-
-      val transactions =
-        listOf(
-          DemoTransaction(
-            id = "tx-1",
-            orderCode = "ORD-2026-884120",
-            title = "Order Slot Payment",
-            tab = TransactionTab.PURCHASE,
-            currency = CurrencyType.INR,
-            amount = 200.00,
-            rewardAmount = calculateCashbackReward(200.00),
-            date = "2026-11-24 09:05",
-            status = TxStatus.PENDING,
-          ),
-          DemoTransaction(
-            id = "tx-2",
-            orderCode = "RCV-2026-771204",
-            title = "Cashback Reward Entry",
-            tab = TransactionTab.RECEIVE,
-            currency = CurrencyType.INR,
-            amount = 200.00,
-            rewardAmount = calculateCashbackReward(200.00),
-            date = "2026-11-24 08:30",
-            status = TxStatus.SUCCESS,
-            isCashbackOrder = true,
-          ),
-          DemoTransaction(
-            id = "tx-3",
-            orderCode = "UST-2026-662019",
-            title = "USDT Ledger Entry",
-            tab = TransactionTab.RECEIVE,
-            currency = CurrencyType.USDT,
-            amount = convertInrToUsdt(200.00),
-            rewardAmount = calculateCashbackReward(convertInrToUsdt(200.00)),
-            date = "2026-11-23 21:15",
-            status = TxStatus.SUCCESS,
-          ),
-          DemoTransaction(
-            id = "tx-4",
-            orderCode = "ORD-2026-883905",
-            title = "Payout Verification",
-            tab = TransactionTab.RECEIVE,
-            currency = CurrencyType.INR,
-            amount = 500.00,
-            rewardAmount = calculateCashbackReward(500.00),
-            date = "2026-11-23 18:40",
-            status = TxStatus.PENDING,
-          ),
-          DemoTransaction(
-            id = "tx-5",
-            orderCode = "PUR-2026-550112",
-            title = "Expired Order",
-            tab = TransactionTab.PURCHASE,
-            currency = CurrencyType.INR,
-            amount = 300.00,
-            rewardAmount = 0.00,
-            date = "2026-11-22 14:20",
-            status = TxStatus.FAILED,
-          ),
-          DemoTransaction(
-            id = "tx-6",
-            orderCode = "UST-2026-441098",
-            title = "USDT Order Entry",
-            tab = TransactionTab.PURCHASE,
-            currency = CurrencyType.USDT,
-            amount = 5.00,
-            rewardAmount = calculateCashbackReward(5.00),
-            date = "2026-11-21 11:05",
-            status = TxStatus.SUCCESS,
-          ),
-        )
-
+      val orders = emptyList<DemoOrder>()
+      val transactions = emptyList<DemoTransaction>()
       val teamMembers = emptyList<TeamMember>()
 
       val cashbackOffers =
@@ -4383,30 +4656,20 @@ class PnpPayViewModel(
           DemoMessage(
             id = "msg-1",
             title = "Welcome to PNP Pay",
-            preview = "Your ₹200.00 wallet balance is ready.",
+            preview = "Your wallet balance is ₹0.00. Submit a deposit to begin.",
             body =
-              "PNP Pay displays a ₹200.00 non-withdrawable wallet balance (≈ ${formatAmount(convertInrToUsdt(200.00))} USDT • $USDT_CONFIGURED_RATE_LABEL). Actual deposits, withdrawals, and payment confirmations require verified backend settlement.",
-            timestamp = "2026-11-24 09:00",
+              "PNP Pay starts at ₹0.00 balance ($USDT_CONFIGURED_RATE_LABEL). Link your bank account, submit a deposit with UTR & screenshot for Admin verification, or claim approved Public Orders once available.",
+            timestamp = "System",
             category = "System",
             isUnread = true,
           ),
           DemoMessage(
             id = "msg-2",
-            title = "Order ORD-2026-884120",
-            preview = "₹200.00 order active with live countdown.",
-            body =
-              "Open the Order tab to view payment instructions, copy references, attach a receipt, or submit for backend verification.",
-            timestamp = "2026-11-24 09:05",
-            category = "Order",
-            isUnread = true,
-          ),
-          DemoMessage(
-            id = "msg-3",
             title = "Team Commission Summary",
-            preview = "Level B (${TEAM_B_COMMISSION_RATE_PERCENT.toInt()}%) & C commission metrics updated.",
+            preview = "Level B (${TEAM_B_COMMISSION_RATE_PERCENT.toInt()}%) & C commission metrics ready.",
             body =
-              "Review your Level B (${TEAM_B_COMMISSION_RATE_PERCENT.toInt()}% rate) and Level C (1.5% rate) commission breakdown in the Team screen. Payouts require backend settlement.",
-            timestamp = "2026-11-23 20:30",
+              "Review your Level B (${TEAM_B_COMMISSION_RATE_PERCENT.toInt()}% rate) and Level C (1.5% rate) commission breakdown in the Team screen. Payouts require verified backend settlement.",
+            timestamp = "System",
             category = "Team",
             isUnread = false,
           ),

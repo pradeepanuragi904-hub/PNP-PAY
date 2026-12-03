@@ -64,17 +64,18 @@ data class AccountSnapshot(
   val userId: String,
   val normalizedMobile: String,
   val role: AccountRole = AccountRole.USER,
+  val accountFrozen: Boolean = false,
   val referralCode: String = "",
   val createdAtEpochMs: Long = 0L,
   val updatedAtEpochMs: Long = 0L,
   val statsBaselineVersion: Int = CURRENT_STATS_BASELINE_VERSION,
   val statsBaselineEpochMs: Long = 0L,
   val profile: UserProfile,
-  val previewBalanceInr: Double = 200.00,
-  val previewBalanceUsdt: Double = convertInrToUsdt(200.00),
+  val previewBalanceInr: Double = 0.00,
+  val previewBalanceUsdt: Double = 0.00,
   val previewRewardInr: Double = 0.00,
   val actualPayableRewardInr: Double = 0.00,
-  val previewPendingInr: Double = 200.00,
+  val previewPendingInr: Double = 0.00,
   val currentScore: Double = 0.00,
   val redeemedPoints: Double = 0.00,
   val coins: Double = 0.00,
@@ -514,6 +515,12 @@ interface AuthDatabaseBackend {
     reason: String,
     nowEpochMs: Long,
   ): AdminReferralReviewResult
+
+  suspend fun getMarketplaceState(): SharedMarketplaceState = SharedMarketplaceState()
+
+  suspend fun saveMarketplaceState(state: SharedMarketplaceState) {}
+
+  suspend fun listAccountSnapshots(): List<AccountSnapshot> = emptyList()
 }
 
 sealed class ReferralLinkResult {
@@ -1557,6 +1564,7 @@ class InMemoryAuthDatabaseBackend : AuthDatabaseBackend {
   private val accounts = mutableMapOf<String, StoredAccountRecord>()
   private val referralRecords = mutableMapOf<String, ReferralRecord>()
   private val referralBonusLedger = mutableListOf<ReferralBonusTransaction>()
+  private var marketplaceState = SharedMarketplaceState()
 
   override suspend fun isMobileRegistered(normalizedMobile: String): Boolean =
     mutex.withLock { normalizedMobile in mobileToUserId }
@@ -2081,6 +2089,16 @@ class InMemoryAuthDatabaseBackend : AuthDatabaseBackend {
         message = "Referral $referralId flagged as suspicious.",
       )
     }
+
+  override suspend fun getMarketplaceState(): SharedMarketplaceState =
+    mutex.withLock { marketplaceState }
+
+  override suspend fun saveMarketplaceState(state: SharedMarketplaceState) {
+    mutex.withLock { marketplaceState = state }
+  }
+
+  override suspend fun listAccountSnapshots(): List<AccountSnapshot> =
+    mutex.withLock { accounts.values.map { it.snapshot } }
 }
 
 class OtpChallengeManager(
@@ -2410,6 +2428,12 @@ interface AuthAccountService {
     referralId: String,
     reason: String,
   ): AdminReferralReviewResult = AdminReferralReviewResult.Rejected("Not supported.")
+
+  suspend fun getMarketplaceState(): SharedMarketplaceState = SharedMarketplaceState()
+
+  suspend fun saveMarketplaceState(state: SharedMarketplaceState) {}
+
+  suspend fun listAccountSnapshots(): List<AccountSnapshot> = emptyList()
 }
 
 object DefaultAccountProvisioner {
@@ -2435,120 +2459,8 @@ object DefaultAccountProvisioner {
         payoutUpi = "${cleanHandle}@pnpupi",
       )
 
-    val orders =
-      listOf(
-        DemoOrder(
-          orderCode = "ORD-2026-884120",
-          inrAmount = 200.00,
-          rewardAmount = calculateCashbackReward(200.00),
-          expirySecondsRemaining = 865,
-          instructions =
-            "₹200.00 order awaiting receipt. Never enter real banking PINs or passwords. Attach a receipt or tap Continue to submit for backend verification.",
-          payeeAccount = "ESCROW-0042",
-          payeeName = "PNP Merchant Desk",
-          ifscCode = "PNPP0000001",
-          paymentType = "UPI / IMPS",
-          payoutWallet = profile.payoutWallet,
-          payoutAccount = profile.payoutAccount,
-          payoutUpi = profile.payoutUpi,
-          status = OrderStatus.AWAITING_PAYMENT,
-          createdAt = "2026-11-24 09:05",
-        ),
-        DemoOrder(
-          orderCode = "ORD-2026-883905",
-          inrAmount = 500.00,
-          rewardAmount = calculateCashbackReward(500.00),
-          expirySecondsRemaining = 0,
-          instructions = "Order awaiting verified backend confirmation before settlement.",
-          payeeAccount = "ESCROW-0042",
-          payeeName = "PNP Merchant Desk",
-          ifscCode = "PNPP0000001",
-          paymentType = "UPI",
-          payoutWallet = profile.payoutWallet,
-          payoutAccount = profile.payoutAccount,
-          payoutUpi = profile.payoutUpi,
-          status = OrderStatus.PENDING_REVIEW,
-          hasSampleVoucher = true,
-          createdAt = "2026-11-23 18:40",
-        ),
-      )
-
-    val transactions =
-      listOf(
-        DemoTransaction(
-          id = "tx-1",
-          orderCode = "ORD-2026-884120",
-          title = "Order Slot Payment",
-          tab = TransactionTab.PURCHASE,
-          currency = CurrencyType.INR,
-          amount = 200.00,
-          rewardAmount = calculateCashbackReward(200.00),
-          date = "2026-11-24 09:05",
-          status = TxStatus.PENDING,
-          createdAtEpochMs = nowEpochMs,
-        ),
-        DemoTransaction(
-          id = "tx-2",
-          orderCode = "RCV-2026-771204",
-          title = "Cashback Reward Entry",
-          tab = TransactionTab.RECEIVE,
-          currency = CurrencyType.INR,
-          amount = 200.00,
-          rewardAmount = calculateCashbackReward(200.00),
-          date = "2026-11-24 08:30",
-          status = TxStatus.SUCCESS,
-          createdAtEpochMs = nowEpochMs,
-          isCashbackOrder = true,
-        ),
-        DemoTransaction(
-          id = "tx-3",
-          orderCode = "UST-2026-662019",
-          title = "USDT Ledger Entry",
-          tab = TransactionTab.RECEIVE,
-          currency = CurrencyType.USDT,
-          amount = convertInrToUsdt(200.00),
-          rewardAmount = calculateCashbackReward(convertInrToUsdt(200.00)),
-          date = "2026-11-23 21:15",
-          status = TxStatus.SUCCESS,
-          createdAtEpochMs = nowEpochMs,
-        ),
-        DemoTransaction(
-          id = "tx-4",
-          orderCode = "ORD-2026-883905",
-          title = "Payout Verification",
-          tab = TransactionTab.RECEIVE,
-          currency = CurrencyType.INR,
-          amount = 500.00,
-          rewardAmount = calculateCashbackReward(500.00),
-          date = "2026-11-23 18:40",
-          status = TxStatus.PENDING,
-          createdAtEpochMs = nowEpochMs,
-        ),
-        DemoTransaction(
-          id = "tx-5",
-          orderCode = "PUR-2026-550112",
-          title = "Expired Order",
-          tab = TransactionTab.PURCHASE,
-          currency = CurrencyType.INR,
-          amount = 300.00,
-          rewardAmount = 0.00,
-          date = "2026-11-22 14:20",
-          status = TxStatus.FAILED,
-          createdAtEpochMs = nowEpochMs,
-        ),
-        DemoTransaction(
-          id = "tx-6",
-          orderCode = "UST-2026-441098",
-          title = "USDT Order Entry",
-          tab = TransactionTab.PURCHASE,
-          currency = CurrencyType.USDT,
-          amount = 5.00,
-          rewardAmount = calculateCashbackReward(5.00),
-          date = "2026-11-21 11:05",
-          status = TxStatus.SUCCESS,
-          createdAtEpochMs = nowEpochMs,
-        ),
-      )
+    val orders = emptyList<DemoOrder>()
+    val transactions = emptyList<DemoTransaction>()
 
     val cashbackOffers =
       listOf(
@@ -2615,36 +2527,25 @@ object DefaultAccountProvisioner {
         )
       )
 
-    val usdt200 = String.format("%.2f", convertInrToUsdt(200.00))
     val messages =
       listOf(
         DemoMessage(
           id = "msg-1",
           title = "Welcome to PNP Pay",
-          preview = "Your ₹200.00 wallet balance is ready.",
+          preview = "Your wallet balance is ₹0.00. Submit a deposit to begin.",
           body =
-            "PNP Pay displays a ₹200.00 non-withdrawable wallet balance (≈ $usdt200 USDT • $USDT_CONFIGURED_RATE_LABEL). Account ID: $userId.",
-          timestamp = "2026-11-24 09:00",
+            "PNP Pay starts at ₹0.00 balance ($USDT_CONFIGURED_RATE_LABEL). Link your bank account, submit a deposit with UTR & screenshot for Admin verification, or claim approved Public Orders once available. Account ID: $userId.",
+          timestamp = dateFmt.format(nowDate),
           category = "System",
           isUnread = true,
         ),
         DemoMessage(
           id = "msg-2",
-          title = "Order ORD-2026-884120",
-          preview = "₹200.00 order active with live countdown.",
-          body =
-            "Open the Order tab to view payment instructions, copy references, attach a receipt, or submit for backend verification.",
-          timestamp = "2026-11-24 09:05",
-          category = "Order",
-          isUnread = true,
-        ),
-        DemoMessage(
-          id = "msg-3",
           title = "Team Commission Summary",
-          preview = "Level B (${TEAM_B_COMMISSION_RATE_PERCENT.toInt()}%) & C commission metrics updated.",
+          preview = "Level B (${TEAM_B_COMMISSION_RATE_PERCENT.toInt()}%) & C commission metrics ready.",
           body =
-            "Review your Level B (${TEAM_B_COMMISSION_RATE_PERCENT.toInt()}% rate) and Level C (1.5% rate) commission breakdown in the Team screen. Payouts require backend settlement.",
-          timestamp = "2026-11-23 20:30",
+            "Review your Level B (${TEAM_B_COMMISSION_RATE_PERCENT.toInt()}% rate) and Level C (1.5% rate) commission breakdown in the Team screen. Payouts require verified backend settlement.",
+          timestamp = dateFmt.format(nowDate),
           category = "Team",
           isUnread = false,
         ),
@@ -2654,17 +2555,18 @@ object DefaultAccountProvisioner {
       userId = userId,
       normalizedMobile = normalizedMobile,
       role = AccountRole.USER,
+      accountFrozen = false,
       referralCode = referralCode,
       createdAtEpochMs = nowEpochMs,
       updatedAtEpochMs = nowEpochMs,
       statsBaselineVersion = CURRENT_STATS_BASELINE_VERSION,
       statsBaselineEpochMs = nowEpochMs,
       profile = profile,
-      previewBalanceInr = 200.00,
-      previewBalanceUsdt = convertInrToUsdt(200.00),
+      previewBalanceInr = 0.00,
+      previewBalanceUsdt = 0.00,
       previewRewardInr = 0.00,
       actualPayableRewardInr = 0.00,
-      previewPendingInr = 200.00,
+      previewPendingInr = 0.00,
       currentScore = NEW_USER_REGISTRATION_POINTS,
       redeemedPoints = 0.00,
       coins = 0.00,
@@ -3319,6 +3221,14 @@ class DefaultAuthAccountService(
       reason = reason,
       nowEpochMs = nowMillis(),
     )
+
+  override suspend fun getMarketplaceState(): SharedMarketplaceState = database.getMarketplaceState()
+
+  override suspend fun saveMarketplaceState(state: SharedMarketplaceState) {
+    database.saveMarketplaceState(state)
+  }
+
+  override suspend fun listAccountSnapshots(): List<AccountSnapshot> = database.listAccountSnapshots()
 
   private fun formatEpochDateTime(epochMs: Long): String {
     val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)

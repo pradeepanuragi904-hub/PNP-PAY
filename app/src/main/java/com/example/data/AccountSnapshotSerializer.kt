@@ -44,6 +44,7 @@ object AccountSnapshotSerializer {
     val accounts: Map<String, StoredAccountRecord>,
     val referralRecords: Map<String, ReferralRecord> = emptyMap(),
     val referralBonusTransactions: List<ReferralBonusTransaction> = emptyList(),
+    val sharedMarketplace: SharedMarketplaceState = SharedMarketplaceState(),
   )
 
   fun encodeDatabase(payload: AccountDatabasePayload): String {
@@ -60,6 +61,7 @@ object AccountSnapshotSerializer {
           },
         "referralBonusTransactions" to
           payload.referralBonusTransactions.map { encodeReferralBonusTx(it) },
+        "sharedMarketplace" to MarketplaceSerializer.encodeState(payload.sharedMarketplace),
       )
     return PnpJson.encode(root)
   }
@@ -97,11 +99,15 @@ object AccountSnapshotSerializer {
         decodeReferralBonusTx(m)
       }
 
+    val sharedMarketplace =
+      MarketplaceSerializer.decodeState(root["sharedMarketplace"] as? Map<String, Any?>)
+
     return AccountDatabasePayload(
       mobileToUserId = mobileToUserId,
       accounts = accounts,
       referralRecords = referralRecords,
       referralBonusTransactions = referralBonusTransactions,
+      sharedMarketplace = sharedMarketplace,
     )
   }
 
@@ -133,6 +139,7 @@ object AccountSnapshotSerializer {
       "userId" to s.userId,
       "normalizedMobile" to s.normalizedMobile,
       "role" to s.role.name,
+      "accountFrozen" to s.accountFrozen,
       "referralCode" to s.referralCode,
       "createdAtEpochMs" to s.createdAtEpochMs,
       "updatedAtEpochMs" to s.updatedAtEpochMs,
@@ -724,17 +731,18 @@ object AccountSnapshotSerializer {
       userId = userId,
       normalizedMobile = mobile,
       role = enumOrDefault(map["role"] as? String, AccountRole.USER),
+      accountFrozen = map["accountFrozen"] as? Boolean ?: false,
       referralCode = (map["referralCode"] as? String).orEmpty(),
       createdAtEpochMs = (map["createdAtEpochMs"] as? Number)?.toLong() ?: 0L,
       updatedAtEpochMs = (map["updatedAtEpochMs"] as? Number)?.toLong() ?: 0L,
       statsBaselineVersion = (map["statsBaselineVersion"] as? Number)?.toInt() ?: 0,
       statsBaselineEpochMs = (map["statsBaselineEpochMs"] as? Number)?.toLong() ?: 0L,
       profile = profile,
-      previewBalanceInr = (map["previewBalanceInr"] as? Number)?.toDouble() ?: 200.0,
-      previewBalanceUsdt = (map["previewBalanceUsdt"] as? Number)?.toDouble() ?: 1.75,
+      previewBalanceInr = (map["previewBalanceInr"] as? Number)?.toDouble() ?: 0.0,
+      previewBalanceUsdt = (map["previewBalanceUsdt"] as? Number)?.toDouble() ?: 0.0,
       previewRewardInr = (map["previewRewardInr"] as? Number)?.toDouble() ?: 0.0,
       actualPayableRewardInr = (map["actualPayableRewardInr"] as? Number)?.toDouble() ?: 0.0,
-      previewPendingInr = (map["previewPendingInr"] as? Number)?.toDouble() ?: 200.0,
+      previewPendingInr = (map["previewPendingInr"] as? Number)?.toDouble() ?: 0.0,
       currentScore = (map["currentScore"] as? Number)?.toDouble() ?: 0.0,
       redeemedPoints = (map["redeemedPoints"] as? Number)?.toDouble() ?: 0.0,
       coins = (map["coins"] as? Number)?.toDouble() ?: 0.0,

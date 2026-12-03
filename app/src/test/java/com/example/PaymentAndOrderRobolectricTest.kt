@@ -68,21 +68,22 @@ class PaymentAndOrderRobolectricTest {
     composeTestRule
       .onNodeWithText("Please use Freecharge or PhonePe or Mobikwik or Paytm or MoneyView wallet!")
       .assertIsDisplayed()
-    composeTestRule.onNodeWithText("100 - 500 Orders").assertIsDisplayed()
+    composeTestRule.onNodeWithText("1000 - 50000 Orders").assertIsDisplayed()
 
-    // Switch to 500-1500 range tab
-    composeTestRule.onNodeWithTag("payment_section_tab_1").performClick()
+    // Select the 1000-50000 range tab
+    composeTestRule.onNodeWithTag("payment_section_tab_0").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("500 - 1500 Orders").assertIsDisplayed()
+    composeTestRule.onNodeWithText("1000 - 50000 Orders").assertIsDisplayed()
 
-    // Tap Receive on the first order card in 500-1500 (₹520.00)
-    scrollToTag("payment_receive_1-0")
-    composeTestRule.onNodeWithTag("payment_receive_1-0").performClick()
+    // Tap Receive on the first order card in 1000-50000 (₹1,000.00)
+    scrollToTag("payment_receive_0-0")
+    composeTestRule.onNodeWithTag("payment_receive_0-0").performClick()
     composeTestRule.waitForIdle()
 
     assertNotNull(receivedOrder)
-    assertEquals("1-0", receivedOrder?.id)
-    assertEquals(520.0, receivedOrder?.amount ?: 0.0, 0.001)
+    assertEquals("0-0", receivedOrder?.id)
+    assertEquals(1000.0, receivedOrder?.amount ?: 0.0, 0.001)
+    assertEquals("4797000100100506", receivedOrder?.assignedBankAccount?.accountNumber)
   }
 
   @Test
@@ -95,9 +96,9 @@ class PaymentAndOrderRobolectricTest {
         expirySecondsRemaining = 900,
         instructions =
           "Notice: If you have already paid, please wait patiently for the transaction review, please do not cancel the order.",
-        payeeAccount = "ESCROW-DESK-0042",
-        payeeName = "PNP Escrow Merchant Desk",
-        ifscCode = "PNPP0000001",
+        payeeAccount = "4797000100100506",
+        payeeName = "Pragesh Anuragi",
+        ifscCode = "PUNB0479700",
         paymentType = "IMPS",
         payoutWallet = "Mobikwik",
         payoutAccount = "ACCT-0087",
@@ -137,6 +138,9 @@ class PaymentAndOrderRobolectricTest {
 
     scrollToText("PayeeAccount:")
     composeTestRule.onNodeWithText("PayeeAccount:").assertIsDisplayed()
+    composeTestRule.onNodeWithText("4797000100100506").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Pragesh Anuragi").assertIsDisplayed()
+    composeTestRule.onNodeWithText("PUNB0479700").assertIsDisplayed()
     scrollToText("Payout Wallet:")
     composeTestRule.onNodeWithText("Payout Wallet:").assertIsDisplayed()
     composeTestRule.onNodeWithText("Mobikwik").assertIsDisplayed()
@@ -157,9 +161,9 @@ class PaymentAndOrderRobolectricTest {
         rewardAmount = 10.40,
         expirySecondsRemaining = 0,
         instructions = "Payment time expired.",
-        payeeAccount = "ESCROW-DESK-0042",
-        payeeName = "PNP Escrow Merchant Desk",
-        ifscCode = "PNPP0000001",
+        payeeAccount = "4797000100100506",
+        payeeName = "Pragesh Anuragi",
+        ifscCode = "PUNB0479700",
         paymentType = "IMPS",
         payoutWallet = "Mobikwik",
         payoutAccount = "ACCT-0087",

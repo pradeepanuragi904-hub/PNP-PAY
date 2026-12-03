@@ -37,6 +37,7 @@
         "dailyAddingInr": { "type": "number", "description": "Daily adding progress for daily rewards." },
         "claimedDailyReward": { "type": "boolean", "description": "Whether daily reward has been claimed." },
         "claimedLifetimeRewards": { "type": "array", "description": "Bounded list of claimed lifetime reward IDs." },
+        "registrationCashbackCredited": { "type": "boolean", "description": "Whether the one-time ₹200 new-user registration cashback has been credited." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when account doc was created via FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last account sync via FieldValue.serverTimestamp()." }
       },
@@ -280,6 +281,24 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["referralId", "referrerUid", "referredUid", "amountInr", "status", "createdAt", "updatedAt"]
+    },
+    "RegistrationCashback": {
+      "title": "RegistrationCashback",
+      "description": "Immutable claim ledger guaranteeing the ₹200 new-user registration cashback is credited at most once per user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "amountInr": { "type": "number" },
+        "amountUsdt": { "type": "number" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "transactionId": { "type": "string" },
+        "orderCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUCCESS"] },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "amountInr", "amountUsdt", "currency", "transactionId", "orderCode", "status", "note", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -318,6 +337,10 @@
     "/referralBonusLedger/{bonusId}": {
       "schema": { "$ref": "#/entities/ReferralBonusLedger" },
       "description": "Immutable ₹400 referral bonus payout ledger."
+    },
+    "/registrationCashbacks/{userId}": {
+      "schema": { "$ref": "#/entities/RegistrationCashback" },
+      "description": "Immutable one-time ₹200 new-user registration cashback claim ledger."
     }
   }
 }

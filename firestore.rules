@@ -86,6 +86,7 @@ service cloud.firestore {
              isOptionalNonNegativeNumber(data, 'lifetimeAddingInr') &&
              isOptionalNonNegativeNumber(data, 'dailyAddingInr') &&
              (!('claimedDailyReward' in data) || data.claimedDailyReward is bool) &&
+             (!('registrationCashbackCredited' in data) || data.registrationCashbackCredited is bool) &&
              (!('claimedLifetimeRewards' in data) || (
                data.claimedLifetimeRewards is list &&
                data.claimedLifetimeRewards.size() <= 20 &&
@@ -189,11 +190,24 @@ service cloud.firestore {
                          'previewPendingInr', 'currentScore', 'redeemedPoints', 'coins',
                          'redeemedCoins', 'totalDepositsInr', 'totalRedemptionsInr',
                          'totalPurchasesInr', 'lifetimeAddingInr', 'dailyAddingInr',
-                         'claimedDailyReward', 'claimedLifetimeRewards', 'createdAt', 'updatedAt'
+                         'claimedDailyReward', 'claimedLifetimeRewards',
+                         'registrationCashbackCredited', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       isValidUserAccount(incoming(), userId);
+                       isValidUserAccount(incoming(), userId) &&
+                       (
+                         // Either initialize at ₹0 without registration cashback
+                         (incoming().balanceInr == 0 &&
+                          incoming().balanceUsdt == 0 &&
+                          (!('registrationCashbackCredited' in incoming()) || incoming().registrationCashbackCredited == false)) ||
+                         // Or atomically credit exact ₹200 registration cashback paired with immutable claim doc
+                         (incoming().balanceInr == 200 &&
+                          incoming().balanceUsdt >= 1.74 && incoming().balanceUsdt <= 1.76 &&
+                          incoming().registrationCashbackCredited == true &&
+                          !exists(/databases/$(database)/documents/registrationCashbacks/$(userId)) &&
+                          existsAfter(/databases/$(database)/documents/registrationCashbacks/$(userId)))
+                       );
 
       allow update: if isValidId(userId) &&
                        isValidUserAccount(incoming(), userId) &&
@@ -201,6 +215,11 @@ service cloud.firestore {
                        incoming().pnpAccountId == existing().pnpAccountId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         (!('registrationCashbackCredited' in existing()) && !('registrationCashbackCredited' in incoming())) ||
+                         (('registrationCashbackCredited' in existing()) && ('registrationCashbackCredited' in incoming()) &&
+                          incoming().registrationCashbackCredited == existing().registrationCashbackCredited)
+                       ) &&
                        (
                          (isOwner(userId) && (
                            // Action: Update Preferences & Profile Metadata
@@ -226,7 +245,7 @@ service cloud.firestore {
                           incoming().balanceInr <= existing().balanceInr + 400.01)
                        );
 
-      allow delete: if isOwner(userId) && isValidId(userId);
+      allow delete: if false;
 
       // 2. Orders Subcollection (/users/{userId}/orders/{orderId})
       match /orders/{orderId} {
@@ -589,6 +608,47 @@ service cloud.firestore {
                        getAfter(/databases/$(database)/documents/referrals/$(incoming().referralId)).data.status == 'BONUS_CREDITED' &&
                        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update, delete: if false;
+    }
+
+    // 11. Immutable Registration Cashback Claim Ledger (/registrationCashbacks/{userId})
+    match /registrationCashbacks/{userId} {
+      allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       !exists(/databases/$(database)/documents/registrationCashbacks/$(userId)) &&
+                       !exists(/databases/$(database)/documents/users/$(userId)) &&
+                       incoming().keys().hasAll([
+                         'uid', 'amountInr', 'amountUsdt', 'currency',
+                         'transactionId', 'orderCode', 'status', 'note',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'uid', 'amountInr', 'amountUsdt', 'currency',
+                         'transactionId', 'orderCode', 'status', 'note',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().uid == userId &&
+                       incoming().amountInr == 200 &&
+                       incoming().amountUsdt >= 1.74 && incoming().amountUsdt <= 1.76 &&
+                       incoming().currency == 'INR' &&
+                       incoming().transactionId == ('tx_reg_cb_' + userId) &&
+                       incoming().orderCode is string &&
+                       incoming().orderCode.size() >= 4 && incoming().orderCode.size() <= 32 &&
+                       incoming().status == 'SUCCESS' &&
+                       incoming().note is string &&
+                       incoming().note.size() >= 1 && incoming().note.size() <= 200 &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       getAfter(/databases/$(database)/documents/users/$(userId)).data.registrationCashbackCredited == true &&
+                       getAfter(/databases/$(database)/documents/users/$(userId)).data.balanceInr == 200 &&
+                       getAfter(/databases/$(database)/documents/users/$(userId)/transactions/$(incoming().transactionId)).data.amount == 200 &&
+                       getAfter(/databases/$(database)/documents/users/$(userId)/transactions/$(incoming().transactionId)).data.status == 'SUCCESS' &&
+                       getAfter(/databases/$(database)/documents/users/$(userId)/transactions/$(incoming().transactionId)).data.tab == 'RECEIVE' &&
+                       getAfter(/databases/$(database)/documents/users/$(userId)/transactions/$(incoming().transactionId)).data.currency == 'INR';
 
       allow update, delete: if false;
     }

@@ -65,6 +65,7 @@ data class FirestoreUserAccount(
   val dailyAddingInr: Double = 0.0,
   val claimedDailyReward: Boolean = false,
   val claimedLifetimeRewards: List<String> = emptyList(),
+  val registrationCashbackCredited: Boolean = false,
   val createdAt: Timestamp? = null,
   val updatedAt: Timestamp? = null,
 ) {
@@ -102,9 +103,33 @@ data class FirestoreUserAccount(
       "dailyAddingInr" to dailyAddingInr.coerceAtLeast(0.0),
       "claimedDailyReward" to claimedDailyReward,
       "claimedLifetimeRewards" to claimedLifetimeRewards.take(20),
+      "registrationCashbackCredited" to registrationCashbackCredited,
       "createdAt" to FieldValue.serverTimestamp(),
       "updatedAt" to FieldValue.serverTimestamp(),
     ).filterValues { it != null }.mapValues { it.value!! }
+}
+
+object FirestoreRegistrationCashback {
+  fun toCreateMap(
+    uid: String,
+    amountInr: Double,
+    amountUsdt: Double,
+    transactionId: String,
+    orderCode: String,
+    note: String,
+  ): Map<String, Any> =
+    mapOf(
+      "uid" to uid,
+      "amountInr" to amountInr,
+      "amountUsdt" to amountUsdt,
+      "currency" to CurrencyType.INR.name,
+      "transactionId" to transactionId,
+      "orderCode" to orderCode,
+      "status" to TxStatus.SUCCESS.name,
+      "note" to note.trim().take(200),
+      "createdAt" to FieldValue.serverTimestamp(),
+      "updatedAt" to FieldValue.serverTimestamp(),
+    )
 }
 
 @Keep

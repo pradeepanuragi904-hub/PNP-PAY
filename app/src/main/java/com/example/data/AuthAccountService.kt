@@ -14,11 +14,13 @@ import com.example.model.DemoTransaction
 import com.example.model.MINIMUM_WITHDRAWAL_ERROR
 import com.example.model.MIN_REDEEMABLE_COINS
 import com.example.model.MIN_REDEEMABLE_POINTS
+import com.example.model.NEW_USER_REGISTRATION_CASHBACK_INR
 import com.example.model.NEW_USER_REGISTRATION_POINTS
 import com.example.model.OrderStatus
 import com.example.model.PRIMARY_ADMIN_EMAIL
 import com.example.model.REFERRAL_BONUS_INR
 import com.example.model.REFERRAL_DEPOSIT_TARGET_INR
+import com.example.model.REGISTRATION_CASHBACK_TITLE
 import com.example.model.ReferralAttributionSource
 import com.example.model.ReferralBonusTransaction
 import com.example.model.ReferralRecord
@@ -45,6 +47,9 @@ import com.example.model.convertInrToUsdt
 import com.example.model.isReferralAdminAuthorized
 import com.example.model.isValidWithdrawalAmount
 import com.example.model.normalizeReferralCode
+import com.example.model.registrationCashbackOrderCode
+import com.example.model.registrationCashbackTxId
+import com.example.model.registrationCashbackWalletTxId
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.roundToInt
@@ -2436,6 +2441,65 @@ interface AuthAccountService {
   suspend fun listAccountSnapshots(): List<AccountSnapshot> = emptyList()
 }
 
+fun applyOneTimeRegistrationCashbackToSnapshot(
+  snapshot: AccountSnapshot,
+  nowEpochMs: Long = System.currentTimeMillis(),
+  dateLabel: String =
+    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+      .format(java.util.Date(nowEpochMs)),
+): AccountSnapshot {
+  if (snapshot.userId.isBlank() || snapshot.registrationBonusAwarded) {
+    return snapshot
+  }
+  val txId = registrationCashbackTxId(snapshot.userId)
+  val wtxId = registrationCashbackWalletTxId(snapshot.userId)
+  val orderCode = registrationCashbackOrderCode(snapshot.userId)
+  val alreadyCredited =
+    snapshot.transactions.any { it.id == txId || it.orderCode == orderCode } ||
+      snapshot.walletTransactions.any { it.id == wtxId }
+  if (alreadyCredited) {
+    return snapshot.copy(registrationBonusAwarded = true)
+  }
+
+  val creditInr = NEW_USER_REGISTRATION_CASHBACK_INR
+  val creditUsdt = convertInrToUsdt(creditInr)
+  val newInr = kotlin.math.round((snapshot.previewBalanceInr + creditInr) * 100.0) / 100.0
+  val newUsdt = kotlin.math.round((snapshot.previewBalanceUsdt + creditUsdt) * 100.0) / 100.0
+
+  val ledgerTx =
+    DemoTransaction(
+      id = txId,
+      orderCode = orderCode,
+      title = REGISTRATION_CASHBACK_TITLE,
+      tab = TransactionTab.RECEIVE,
+      currency = CurrencyType.INR,
+      amount = creditInr,
+      rewardAmount = 0.0,
+      date = dateLabel,
+      status = TxStatus.SUCCESS,
+      createdAtEpochMs = nowEpochMs,
+      isCashbackOrder = false,
+    )
+  val walletTx =
+    WalletTransactionRecord(
+      id = wtxId,
+      type = WalletTxType.DEPOSIT,
+      amount = creditInr,
+      status = TxStatus.SUCCESS,
+      createdAt = dateLabel,
+      note = "$REGISTRATION_CASHBACK_TITLE (₹200)",
+      createdAtEpochMs = nowEpochMs,
+    )
+  return snapshot.copy(
+    previewBalanceInr = newInr,
+    previewBalanceUsdt = newUsdt,
+    registrationBonusAwarded = true,
+    transactions = listOf(ledgerTx) + snapshot.transactions,
+    walletTransactions = listOf(walletTx) + snapshot.walletTransactions,
+    updatedAtEpochMs = nowEpochMs,
+  )
+}
+
 object DefaultAccountProvisioner {
   fun createNewAccountSnapshot(
     userId: String,
@@ -2443,6 +2507,7 @@ object DefaultAccountProvisioner {
     normalizedMobile: String,
     referralCode: String,
     nowEpochMs: Long,
+    grantRegistrationCashback: Boolean = true,
   ): AccountSnapshot {
     val cleanHandle =
       displayName.lowercase().filter { it.isLetterOrDigit() }.ifBlank { "member" }.take(12)
@@ -2513,12 +2578,13 @@ object DefaultAccountProvisioner {
     val dateFmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
     val monthFmt = java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.US)
     val nowDate = java.util.Date(nowEpochMs)
+    val formattedDate = dateFmt.format(nowDate)
     val scoreHistory =
       listOf(
         ScoreRecord(
           id = "sc-reg-$nowEpochMs",
           title = "New User Registration Bonus",
-          date = dateFmt.format(nowDate),
+          date = formattedDate,
           monthTag = monthFmt.format(nowDate),
           reference = userId,
           pointsDelta = NEW_USER_REGISTRATION_POINTS,
@@ -2527,15 +2593,21 @@ object DefaultAccountProvisioner {
         )
       )
 
+    val welcomePreview =
+      if (grantRegistrationCashback) {
+        "₹200.00 registration cashback credited to your wallet."
+      } else {
+        "Your wallet balance is ₹0.00. Submit a deposit to begin."
+      }
     val messages =
       listOf(
         DemoMessage(
           id = "msg-1",
           title = "Welcome to PNP Pay",
-          preview = "Your wallet balance is ₹0.00. Submit a deposit to begin.",
+          preview = welcomePreview,
           body =
-            "PNP Pay starts at ₹0.00 balance ($USDT_CONFIGURED_RATE_LABEL). Link your bank account, submit a deposit with UTR & screenshot for Admin verification, or claim approved Public Orders once available. Account ID: $userId.",
-          timestamp = dateFmt.format(nowDate),
+            "PNP Pay account verified ($USDT_CONFIGURED_RATE_LABEL). Link your bank account, submit a deposit with UTR & screenshot for Admin verification, or claim approved Public Orders once available. Account ID: $userId.",
+          timestamp = formattedDate,
           category = "System",
           isUnread = true,
         ),
@@ -2545,56 +2617,66 @@ object DefaultAccountProvisioner {
           preview = "Level B (${TEAM_B_COMMISSION_RATE_PERCENT.toInt()}%) & C commission metrics ready.",
           body =
             "Review your Level B (${TEAM_B_COMMISSION_RATE_PERCENT.toInt()}% rate) and Level C (1.5% rate) commission breakdown in the Team screen. Payouts require verified backend settlement.",
-          timestamp = dateFmt.format(nowDate),
+          timestamp = formattedDate,
           category = "Team",
           isUnread = false,
         ),
       )
 
-    return AccountSnapshot(
-      userId = userId,
-      normalizedMobile = normalizedMobile,
-      role = AccountRole.USER,
-      accountFrozen = false,
-      referralCode = referralCode,
-      createdAtEpochMs = nowEpochMs,
-      updatedAtEpochMs = nowEpochMs,
-      statsBaselineVersion = CURRENT_STATS_BASELINE_VERSION,
-      statsBaselineEpochMs = nowEpochMs,
-      profile = profile,
-      previewBalanceInr = 0.00,
-      previewBalanceUsdt = 0.00,
-      previewRewardInr = 0.00,
-      actualPayableRewardInr = 0.00,
-      previewPendingInr = 0.00,
-      currentScore = NEW_USER_REGISTRATION_POINTS,
-      redeemedPoints = 0.00,
-      coins = 0.00,
-      redeemedCoins = 0.00,
-      totalDepositsInr = 0.00,
-      totalRedemptionsInr = 0.00,
-      totalPurchasesInr = 0.00,
-      registrationBonusAwarded = true,
-      scoreTier = "Tier A (1 pt = ₹1.00)",
-      scoreConversionRate = 1.0,
-      preferredCurrency = CurrencyType.INR,
-      selectedUsdtNetwork = UsdtNetwork.BSC_BEP20,
-      creditedTxHashes = emptySet(),
-      awardedDepositTxIds = emptySet(),
-      processedRedemptionIds = emptySet(),
-      lifetimeAddingInr = 0.0,
-      dailyAddingInr = 0.0,
-      claimedLifetimeRewards = emptySet(),
-      claimedDailyReward = false,
-      teamStats = TeamStats(),
-      teamMembers = emptyList(),
-      transactions = transactions,
-      orders = orders,
-      usdtDeposits = emptyList(),
-      scoreHistory = scoreHistory,
-      messages = messages,
-      cashbackOffers = cashbackOffers,
-    )
+    val baseSnapshot =
+      AccountSnapshot(
+        userId = userId,
+        normalizedMobile = normalizedMobile,
+        role = AccountRole.USER,
+        accountFrozen = false,
+        referralCode = referralCode,
+        createdAtEpochMs = nowEpochMs,
+        updatedAtEpochMs = nowEpochMs,
+        statsBaselineVersion = CURRENT_STATS_BASELINE_VERSION,
+        statsBaselineEpochMs = nowEpochMs,
+        profile = profile,
+        previewBalanceInr = 0.00,
+        previewBalanceUsdt = 0.00,
+        previewRewardInr = 0.00,
+        actualPayableRewardInr = 0.00,
+        previewPendingInr = 0.00,
+        currentScore = NEW_USER_REGISTRATION_POINTS,
+        redeemedPoints = 0.00,
+        coins = 0.00,
+        redeemedCoins = 0.00,
+        totalDepositsInr = 0.00,
+        totalRedemptionsInr = 0.00,
+        totalPurchasesInr = 0.00,
+        registrationBonusAwarded = false,
+        scoreTier = "Tier A (1 pt = ₹1.00)",
+        scoreConversionRate = 1.0,
+        preferredCurrency = CurrencyType.INR,
+        selectedUsdtNetwork = UsdtNetwork.BSC_BEP20,
+        creditedTxHashes = emptySet(),
+        awardedDepositTxIds = emptySet(),
+        processedRedemptionIds = emptySet(),
+        lifetimeAddingInr = 0.0,
+        dailyAddingInr = 0.0,
+        claimedLifetimeRewards = emptySet(),
+        claimedDailyReward = false,
+        teamStats = TeamStats(),
+        teamMembers = emptyList(),
+        transactions = transactions,
+        orders = orders,
+        usdtDeposits = emptyList(),
+        scoreHistory = scoreHistory,
+        messages = messages,
+        cashbackOffers = cashbackOffers,
+      )
+    return if (grantRegistrationCashback) {
+      applyOneTimeRegistrationCashbackToSnapshot(
+        snapshot = baseSnapshot,
+        nowEpochMs = nowEpochMs,
+        dateLabel = formattedDate,
+      )
+    } else {
+      baseSnapshot
+    }
   }
 }
 

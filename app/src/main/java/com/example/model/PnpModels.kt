@@ -22,6 +22,19 @@ const val USDT_CONFIGURED_RATE_LABEL = "Configured App Rate: 1 USDT = ₹114 INR
 const val CURRENT_STATS_BASELINE_VERSION = 2
 const val DEPOSIT_POINTS_MULTIPLIER = 0.20
 const val NEW_USER_REGISTRATION_POINTS = 1000.0
+const val NEW_USER_REGISTRATION_CASHBACK_INR = 200.00
+const val REGISTRATION_CASHBACK_TITLE = "New User Registration Cashback"
+const val REGISTRATION_CASHBACK_TX_PREFIX = "tx_reg_cb_"
+const val REGISTRATION_CASHBACK_WALLET_TX_PREFIX = "wtx_reg_cb_"
+
+fun registrationCashbackTxId(userId: String): String =
+  "$REGISTRATION_CASHBACK_TX_PREFIX${userId.trim()}"
+
+fun registrationCashbackWalletTxId(userId: String): String =
+  "$REGISTRATION_CASHBACK_WALLET_TX_PREFIX${userId.trim()}"
+
+fun registrationCashbackOrderCode(userId: String): String =
+  "REGCB-${userId.trim().takeLast(6).uppercase(Locale.US).ifBlank { "USER" }}"
 const val PURCHASE_COINS_MULTIPLIER = 0.20
 const val COIN_REDEMPTION_RATE = 0.02
 const val POINTS_PER_RUPEE_REDEMPTION = 100.0

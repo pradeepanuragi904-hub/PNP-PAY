@@ -32,6 +32,7 @@ import com.example.data.WalletLoadResult
 import com.example.data.WalletPayoutResult
 import com.example.data.WalletService
 import com.example.data.WalletUpiMutationResult
+import com.example.data.applyOneTimeRegistrationCashbackToSnapshot
 import com.example.data.applyPointsRedemptionToSnapshot
 import com.example.data.applyTeamResetToSnapshot
 import com.example.data.applyVerifiedPurchaseCoinsToSnapshot
@@ -51,6 +52,7 @@ import com.example.model.MINIMUM_USDT_DEPOSIT
 import com.example.model.MINIMUM_USDT_DEPOSIT_ERROR
 import com.example.model.MINIMUM_WITHDRAWAL_ERROR
 import com.example.model.MathOp
+import com.example.model.NEW_USER_REGISTRATION_CASHBACK_INR
 import com.example.model.NEW_USER_REGISTRATION_POINTS
 import com.example.model.ORDER_LIST_COUNT
 import com.example.model.ORDER_LIST_MAX_AMOUNT_INR
@@ -62,6 +64,7 @@ import com.example.model.PAYMENT_SECTION_GROUPS
 import com.example.model.PaymentSectionOrder
 import com.example.model.PnpUiState
 import com.example.model.REAL_BANK_ACCOUNTS
+import com.example.model.REGISTRATION_CASHBACK_TITLE
 import com.example.model.RewardType
 import com.example.model.TEAM_B_COMMISSION_RATE_PERCENT
 import com.example.model.TeamMember
@@ -105,6 +108,9 @@ import com.example.model.isValidUpiId
 import com.example.model.isValidUsdtWithdrawalAddress
 import com.example.model.isValidWithdrawalAmount
 import com.example.model.maxRedeemablePoints
+import com.example.model.registrationCashbackOrderCode
+import com.example.model.registrationCashbackTxId
+import com.example.model.registrationCashbackWalletTxId
 import com.example.model.validateWithdrawalRequest
 import com.example.ui.components.QrCodeEncoder
 import com.example.ui.theme.PnpBackground
@@ -202,12 +208,12 @@ class ExampleUnitTest {
       assertEquals(calculateCashbackReward(tx.amount), tx.rewardAmount, 0.001)
     }
 
-    // Creating a ₹1,000 order computes ₹52.00 preview reward while keeping ₹200 preview balance and ₹0 payable
+    // Creating a ₹1,000 order computes ₹52.00 preview reward while keeping ₹0.00 unauthenticated balance and ₹0 payable
     vm.createNewPreviewOrder(1000.0) {}
     advanceUntilIdle()
     val createdOrder = vm.uiState.value.activeOrder!!
     assertEquals(52.00, createdOrder.rewardAmount, 0.001)
-    assertEquals(200.00, vm.uiState.value.previewBalanceInr, 0.001)
+    assertEquals(0.00, vm.uiState.value.previewBalanceInr, 0.001)
     assertEquals(0.00, vm.uiState.value.actualPayableRewardInr, 0.001)
 
     // Selecting quantity 2 on ₹5,000 slot (total ₹10,000) computes ₹520.00 preview reward
@@ -470,7 +476,7 @@ class ExampleUnitTest {
     assertEquals(11400.0, convertUsdtToInr(100.0), 0.001)
 
     val vm = PnpPayViewModel(enableCountdownTicker = false)
-    assertEquals(1.75, vm.uiState.value.previewBalanceUsdt, 0.001)
+    assertEquals(0.00, vm.uiState.value.previewBalanceUsdt, 0.001)
   }
 
   @Test
@@ -1108,13 +1114,13 @@ class ExampleUnitTest {
     assertEquals(11400.0, vm.uiState.value.lifetimeAddingInr, 0.01)
     assertTrue(vm.uiState.value.taskRewards.lifetime.first { it.id == "life_10000" }.unlocked)
 
-    // Claim life_10000 succeeds once without altering ₹200.00 balance
+    // Claim life_10000 succeeds once without altering unauthenticated ₹0.00 balance
     var claimOk = false
     vm.claimTaskReward("life_10000", RewardType.LIFETIME) { ok, _ -> claimOk = ok }
     advanceUntilIdle()
     assertTrue(claimOk)
     assertTrue("life_10000" in vm.uiState.value.claimedLifetimeRewards)
-    assertEquals(200.00, vm.uiState.value.previewBalanceInr, 0.01)
+    assertEquals(0.00, vm.uiState.value.previewBalanceInr, 0.01)
     assertEquals(0.00, vm.uiState.value.actualPayableRewardInr, 0.01)
 
     // Duplicate claim is blocked
@@ -1194,11 +1200,11 @@ class ExampleUnitTest {
     advanceUntilIdle()
     assertTrue(validPayInOk)
     assertEquals(200.00, vm.uiState.value.previewBalanceInr, 0.01)
-    assertEquals(1, vm.uiState.value.walletTransactions.size)
+    assertEquals(2, vm.uiState.value.walletTransactions.size)
     assertEquals(WalletTxType.DEPOSIT, vm.uiState.value.walletTransactions.first().type)
     assertEquals(TxStatus.PENDING, vm.uiState.value.walletTransactions.first().status)
 
-    // 3. Payout validates > ₹500 minimum, balance & saved UPI ID, never deducing when backend unconfigured
+    // 3. Payout validates > ₹500 minimum, balance & saved UPI ID, never deducting when backend unconfigured
     val savedId = vm.uiState.value.upiAccounts.first().id
     var lowPayoutOk = true
     var lowPayoutMsg = ""
@@ -1220,7 +1226,7 @@ class ExampleUnitTest {
     advanceUntilIdle()
     assertFalse(unconfiguredPayoutOk)
     assertEquals(200.00, vm.uiState.value.previewBalanceInr, 0.01)
-    assertEquals(1, vm.uiState.value.walletTransactions.size)
+    assertEquals(2, vm.uiState.value.walletTransactions.size)
 
     // 4. Delete one UPI and verify persistence round-trip in AccountSnapshotSerializer
     val secondId = vm.uiState.value.upiAccounts.last().id
@@ -1241,7 +1247,7 @@ class ExampleUnitTest {
     val decodedSnap = AccountSnapshotSerializer.decodeDatabase(encoded)!!.accounts[uid]!!.snapshot
     assertEquals(1, decodedSnap.upiAccounts.size)
     assertEquals("priya@ybl", decodedSnap.upiAccounts.first().upiId)
-    assertEquals(1, decodedSnap.walletTransactions.size)
+    assertEquals(2, decodedSnap.walletTransactions.size)
   }
 
   @Test
@@ -2910,5 +2916,198 @@ class ExampleUnitTest {
       assertEquals(expectedIfsc, createdOrder.ifscCode)
       assertFalse(isLegacyDemoBankAccount(createdOrder.payeeAccount, createdOrder.payeeName, createdOrder.ifscCode))
     }
+  }
+
+  @Test
+  fun newUserRegistrationCashback_credits200OnceForNewUsersAndZeroForExistingUsers() = runTest {
+    val db = InMemoryAuthDatabaseBackend()
+    val authService =
+      DefaultAuthAccountService(
+        database = db,
+        smsGateway = UnconfiguredSmsOtpGateway(),
+        ioDispatcher = testDispatcher,
+      )
+
+    // 1. Seed an existing registered user BEFORE cashback feature / with existing balance — must NEVER receive ₹200
+    val existingMobile = "+919800011122"
+    val existingUid = "PNP_EXISTING_001"
+    val existingSnapshot =
+      AccountSnapshot(
+        userId = existingUid,
+        normalizedMobile = existingMobile,
+        createdAtEpochMs = 1_700_000_000_000L,
+        updatedAtEpochMs = 1_700_000_000_000L,
+        statsBaselineVersion = CURRENT_STATS_BASELINE_VERSION,
+        statsBaselineEpochMs = 1_700_000_000_000L,
+        profile = UserProfile(userId = existingUid, displayName = "Existing User"),
+        previewBalanceInr = 0.0,
+        previewBalanceUsdt = 0.0,
+        registrationBonusAwarded = false,
+      )
+    db.seedLegacySnapshotForTest(
+      normalizedMobile = existingMobile,
+      passwordHash = AuthCrypto.hashSecret("ExistingPass9"),
+      snapshot = existingSnapshot,
+    )
+
+    val existingSecondMobile = "+919800011133"
+    val existingSecondUid = "PNP_EXISTING_002"
+    db.seedLegacySnapshotForTest(
+      normalizedMobile = existingSecondMobile,
+      passwordHash = AuthCrypto.hashSecret("ExistingPass9"),
+      snapshot =
+        existingSnapshot.copy(
+          userId = existingSecondUid,
+          normalizedMobile = existingSecondMobile,
+          profile = UserProfile(userId = existingSecondUid, displayName = "Existing Two"),
+          previewBalanceInr = 550.0,
+          previewBalanceUsdt = convertInrToUsdt(550.0),
+          registrationBonusAwarded = false,
+        ),
+    )
+
+    val vm = PnpPayViewModel(enableCountdownTicker = false, authAccountService = authService)
+    // Unauthenticated initial state must have ₹0 and NO fake transactions
+    assertEquals(0.0, vm.uiState.value.previewBalanceInr, 0.001)
+    assertEquals(0.0, vm.uiState.value.previewBalanceUsdt, 0.001)
+    assertTrue(vm.uiState.value.transactions.isEmpty())
+    assertTrue(vm.uiState.value.walletTransactions.isEmpty())
+
+    // 2. Existing users log in and receive ₹0 cashback
+    var existingLoginOk = false
+    vm.loginWithPassword(
+      fullMobile = existingMobile,
+      password = "ExistingPass9",
+      puzzleAnswer = vm.uiState.value.loginPuzzle.answer.toString(),
+    ) { ok, _ -> existingLoginOk = ok }
+    advanceUntilIdle()
+    assertTrue(existingLoginOk)
+    assertEquals(0.0, vm.uiState.value.previewBalanceInr, 0.001)
+    assertEquals(0.0, vm.uiState.value.previewBalanceUsdt, 0.001)
+    assertFalse(vm.uiState.value.registrationBonusAwarded)
+    assertTrue(vm.uiState.value.transactions.isEmpty())
+    assertTrue(vm.uiState.value.walletTransactions.isEmpty())
+
+    vm.logout()
+    advanceUntilIdle()
+
+    var existingTwoOk = false
+    vm.loginWithPassword(
+      fullMobile = existingSecondMobile,
+      password = "ExistingPass9",
+      puzzleAnswer = vm.uiState.value.loginPuzzle.answer.toString(),
+    ) { ok, _ -> existingTwoOk = ok }
+    advanceUntilIdle()
+    assertTrue(existingTwoOk)
+    assertEquals(550.0, vm.uiState.value.previewBalanceInr, 0.001)
+    assertTrue(vm.uiState.value.transactions.none { it.title == REGISTRATION_CASHBACK_TITLE })
+    assertTrue(vm.uiState.value.walletTransactions.isEmpty())
+
+    vm.logout()
+    advanceUntilIdle()
+
+    // 3. Re-registering existing mobile number is rejected and credits nothing
+    var reRegBlocked = false
+    vm.registerAccount(
+      fullName = "Existing Duplicate",
+      fullMobile = existingMobile,
+      password = "ExistingPass9",
+      confirmPassword = "ExistingPass9",
+      otpCode = "",
+      referralCode = "",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+      onAlreadyExists = { reRegBlocked = true },
+    ) { _, _ -> }
+    advanceUntilIdle()
+    assertTrue(reRegBlocked)
+    assertEquals(0.0, db.getAccountByUserId(existingUid)!!.snapshot.previewBalanceInr, 0.001)
+
+    // 4. Brand-new user registration automatically credits exact ₹200 cashback once
+    val newMobile = "+919877712345"
+    var regOk = false
+    vm.registerAccount(
+      fullName = "Aarav Verma",
+      fullMobile = newMobile,
+      password = "StrongPass9",
+      confirmPassword = "StrongPass9",
+      otpCode = "",
+      referralCode = "",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+    ) { ok, _ -> regOk = ok }
+    advanceUntilIdle()
+    assertTrue(regOk)
+
+    val newUid = vm.uiState.value.activeUserId
+    assertEquals(NEW_USER_REGISTRATION_CASHBACK_INR, vm.uiState.value.previewBalanceInr, 0.001)
+    assertEquals(convertInrToUsdt(200.0), vm.uiState.value.previewBalanceUsdt, 0.001)
+    assertTrue(vm.uiState.value.registrationBonusAwarded)
+
+    val expectedTxId = registrationCashbackTxId(newUid)
+    val expectedWtxId = registrationCashbackWalletTxId(newUid)
+    val expectedOrderCode = registrationCashbackOrderCode(newUid)
+    assertEquals(1, vm.uiState.value.transactions.count { it.id == expectedTxId })
+    val ledgerTx = vm.uiState.value.transactions.first { it.id == expectedTxId }
+    assertEquals(expectedOrderCode, ledgerTx.orderCode)
+    assertEquals(REGISTRATION_CASHBACK_TITLE, ledgerTx.title)
+    assertEquals(TransactionTab.RECEIVE, ledgerTx.tab)
+    assertEquals(CurrencyType.INR, ledgerTx.currency)
+    assertEquals(200.0, ledgerTx.amount, 0.001)
+    assertEquals(TxStatus.SUCCESS, ledgerTx.status)
+
+    assertEquals(1, vm.uiState.value.walletTransactions.count { it.id == expectedWtxId })
+    val walletTx = vm.uiState.value.walletTransactions.first { it.id == expectedWtxId }
+    assertEquals(WalletTxType.DEPOSIT, walletTx.type)
+    assertEquals(200.0, walletTx.amount, 0.001)
+    assertEquals(TxStatus.SUCCESS, walletTx.status)
+
+    // 5. Idempotency: re-applying cashback helper, logging out & logging back in never double-credits ₹200
+    val storedSnap = db.getAccountByUserId(newUid)!!.snapshot
+    val afterSecondApply = applyOneTimeRegistrationCashbackToSnapshot(storedSnap)
+    assertEquals(200.0, afterSecondApply.previewBalanceInr, 0.001)
+    assertEquals(1, afterSecondApply.transactions.count { it.id == expectedTxId })
+    assertEquals(1, afterSecondApply.walletTransactions.count { it.id == expectedWtxId })
+
+    vm.logout()
+    advanceUntilIdle()
+    vm.loginWithPassword(
+      fullMobile = newMobile,
+      password = "StrongPass9",
+      puzzleAnswer = vm.uiState.value.loginPuzzle.answer.toString(),
+    ) { _, _ -> }
+    advanceUntilIdle()
+    assertEquals(200.0, vm.uiState.value.previewBalanceInr, 0.001)
+    assertEquals(1, vm.uiState.value.transactions.count { it.id == expectedTxId })
+    assertEquals(1, vm.uiState.value.walletTransactions.count { it.id == expectedWtxId })
+
+    // 6. Concurrent registration attempts for the same mobile create only 1 account with ₹200 once
+    val raceMobile = "+919877799999"
+    val r1 =
+      async {
+        authService.registerAccount("Race One", raceMobile, "StrongPass9", "StrongPass9", null, "")
+      }
+    val r2 =
+      async {
+        authService.registerAccount("Race Two", raceMobile, "StrongPass9", "StrongPass9", null, "")
+      }
+    val resList = listOf(r1.await(), r2.await())
+    assertEquals(1, resList.count { it is RegisterResult.Success })
+    assertEquals(1, resList.count { it is RegisterResult.AlreadyRegistered })
+    val winner = (resList.first { it is RegisterResult.Success } as RegisterResult.Success).account
+    assertEquals(200.0, winner.previewBalanceInr, 0.001)
+    assertEquals(1, db.accountCountForMobile(raceMobile))
+
+    // 7. Snapshot serialization round-trip preserves ₹200 cashback balance & transactions
+    val json =
+      AccountSnapshotSerializer.encodeDatabase(
+        AccountSnapshotSerializer.AccountDatabasePayload(
+          mobileToUserId = mapOf(newMobile to newUid),
+          accounts = mapOf(newUid to db.getAccountByUserId(newUid)!!),
+        )
+      )
+    val decoded = AccountSnapshotSerializer.decodeDatabase(json)!!.accounts[newUid]!!.snapshot
+    assertEquals(200.0, decoded.previewBalanceInr, 0.001)
+    assertTrue(decoded.registrationBonusAwarded)
+    assertEquals(1, decoded.transactions.count { it.id == expectedTxId })
+    assertEquals(1, decoded.walletTransactions.count { it.id == expectedWtxId })
   }
 }

@@ -56,6 +56,7 @@ class CoreOperationsEngine {
     availableBalanceInr: Double,
     reservedInr: Double,
     isFrozen: Boolean = false,
+    overwriteExisting: Boolean = false,
   ) {
     if (userId.isBlank()) return
     synchronized(lock) {
@@ -63,10 +64,10 @@ class CoreOperationsEngine {
         state.copy(
           userNames = state.userNames + (userId to displayName.ifBlank { "PNP Member" }),
           userBalances =
-            if (userId in state.userBalances) state.userBalances
+            if (!overwriteExisting && userId in state.userBalances) state.userBalances
             else state.userBalances + (userId to round2(availableBalanceInr.coerceAtLeast(0.0))),
           userReservedBalances =
-            if (userId in state.userReservedBalances) state.userReservedBalances
+            if (!overwriteExisting && userId in state.userReservedBalances) state.userReservedBalances
             else state.userReservedBalances + (userId to round2(reservedInr.coerceAtLeast(0.0))),
           frozenUsers = if (isFrozen) state.frozenUsers + userId else state.frozenUsers,
         )

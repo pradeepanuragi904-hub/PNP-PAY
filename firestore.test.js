@@ -37,11 +37,11 @@ function validUserAccountPayload(uid = ALICE_UID, overrides = {}) {
     selectedUsdtNetwork: "BSC_BEP20",
     scoreTier: "Tier A (1 pt = ₹1.00)",
     scoreConversionRate: 1.0,
-    balanceInr: 200.0,
-    balanceUsdt: 1.75,
+    balanceInr: 0.0,
+    balanceUsdt: 0.0,
     previewRewardInr: 0.0,
     actualPayableRewardInr: 0.0,
-    previewPendingInr: 200.0,
+    previewPendingInr: 0.0,
     currentScore: 1000.0,
     redeemedPoints: 0.0,
     coins: 0.0,
@@ -53,6 +53,7 @@ function validUserAccountPayload(uid = ALICE_UID, overrides = {}) {
     dailyAddingInr: 0.0,
     claimedDailyReward: false,
     claimedLifetimeRewards: [],
+    registrationCashbackCredited: false,
     createdAt: ts,
     updatedAt: ts,
     ...overrides,
@@ -434,9 +435,16 @@ test("Referrals & Bonus Ledger: cumulative ₹10,000 qualification, atomic ₹40
     .authenticatedContext(ADMIN_UID, { email: "elonemqx01@gmail.com", email_verified: true })
     .firestore();
 
-  // Seed referrer account for Alice
+  // Seed referrer account for Alice at ₹0 (existing user) and update balance to ₹200 for referral test
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).set(validUserAccountPayload(ALICE_UID, { balanceInr: 200.0, balanceUsdt: 2.35 }))
+    aliceDb.collection("users").doc(ALICE_UID).set(validUserAccountPayload(ALICE_UID))
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      balanceInr: 200.0,
+      balanceUsdt: 2.35,
+      updatedAt: pastTimestamp(500),
+    })
   );
 
   // Self-referral denied
@@ -631,4 +639,141 @@ test("Admin Authorization: verified admin email can inspect/reject referrals; un
     })
   );
 });
+
+test("Registration Cashback: atomic ₹200 credit once for new users; blocked for existing users, duplicates & spoofing", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+
+  // 1. Direct client spoofing of ₹200 without /registrationCashbacks/{uid} claim ledger fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).set(
+      validUserAccountPayload(ALICE_UID, {
+        balanceInr: 200.0,
+        balanceUsdt: 1.75,
+        registrationCashbackCredited: true,
+      })
+    )
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).set(
+      validUserAccountPayload(ALICE_UID, { balanceInr: 500.0, balanceUsdt: 4.39 })
+    )
+  );
+
+  // 2. Atomic registration transaction for new user Alice succeeds once with ₹200 + transaction + claim doc
+  const aliceTxId = `tx_reg_cb_${ALICE_UID}`;
+  const ts = pastTimestamp(500);
+  await assertSucceeds(
+    aliceDb.runTransaction(async (tx) => {
+      tx.set(
+        aliceDb.collection("users").doc(ALICE_UID),
+        validUserAccountPayload(ALICE_UID, {
+          balanceInr: 200.0,
+          balanceUsdt: 1.75,
+          registrationCashbackCredited: true,
+          createdAt: ts,
+          updatedAt: ts,
+        })
+      );
+      tx.set(
+        aliceDb.collection("users").doc(ALICE_UID).collection("transactions").doc(aliceTxId),
+        validTransactionPayload(ALICE_UID, {
+          orderCode: "REGCB-UID123",
+          title: "New User Registration Cashback",
+          tab: "RECEIVE",
+          currency: "INR",
+          amount: 200.0,
+          rewardAmount: 0.0,
+          status: "SUCCESS",
+          cashbackOrder: false,
+          createdAt: ts,
+          updatedAt: ts,
+        })
+      );
+      tx.set(aliceDb.collection("registrationCashbacks").doc(ALICE_UID), {
+        uid: ALICE_UID,
+        amountInr: 200.0,
+        amountUsdt: 1.75,
+        currency: "INR",
+        transactionId: aliceTxId,
+        orderCode: "REGCB-UID123",
+        status: "SUCCESS",
+        note: "New User Registration Cashback (₹200)",
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    })
+  );
+
+  // 3. Duplicate registration cashback claim / mutation / user deletion by Alice fails
+  await assertFails(
+    aliceDb.collection("registrationCashbacks").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      amountInr: 200.0,
+      amountUsdt: 1.75,
+      currency: "INR",
+      transactionId: aliceTxId,
+      orderCode: "REGCB-UID123",
+      status: "SUCCESS",
+      note: "Duplicate claim",
+      createdAt: pastTimestamp(100),
+      updatedAt: pastTimestamp(100),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("registrationCashbacks").doc(ALICE_UID).update({ note: "Mutated" })
+  );
+  await assertFails(aliceDb.collection("registrationCashbacks").doc(ALICE_UID).delete());
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).delete());
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      registrationCashbackCredited: false,
+      updatedAt: pastTimestamp(100),
+    })
+  );
+
+  // 4. Existing registered user Bob (already has /users/{bobUid}) cannot claim ₹200 registration cashback
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).set(validUserAccountPayload(BOB_UID))
+  );
+  const bobTxId = `tx_reg_cb_${BOB_UID}`;
+  await assertFails(
+    bobDb.runTransaction(async (tx) => {
+      tx.set(
+        bobDb.collection("users").doc(BOB_UID).collection("transactions").doc(bobTxId),
+        validTransactionPayload(BOB_UID, {
+          orderCode: "REGCB-BOB456",
+          title: "New User Registration Cashback",
+          tab: "RECEIVE",
+          currency: "INR",
+          amount: 200.0,
+          rewardAmount: 0.0,
+          status: "SUCCESS",
+          cashbackOrder: false,
+          createdAt: pastTimestamp(100),
+          updatedAt: pastTimestamp(100),
+        })
+      );
+      tx.set(bobDb.collection("registrationCashbacks").doc(BOB_UID), {
+        uid: BOB_UID,
+        amountInr: 200.0,
+        amountUsdt: 1.75,
+        currency: "INR",
+        transactionId: bobTxId,
+        orderCode: "REGCB-BOB456",
+        status: "SUCCESS",
+        note: "Existing user retroactive attempt",
+        createdAt: pastTimestamp(100),
+        updatedAt: pastTimestamp(100),
+      });
+    })
+  );
+
+  // 5. Cross-user read/write on Alice's claim doc denied; Charlie cannot list all claims
+  await assertFails(charlieDb.collection("registrationCashbacks").doc(ALICE_UID).get());
+  await assertFails(charlieDb.collection("registrationCashbacks").get());
+  await assertSucceeds(aliceDb.collection("registrationCashbacks").doc(ALICE_UID).get());
+});
+
 

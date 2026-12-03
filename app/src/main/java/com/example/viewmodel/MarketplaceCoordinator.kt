@@ -66,6 +66,7 @@ class MarketplaceCoordinator(
       availableBalanceInr = snapshot.previewBalanceInr,
       reservedInr = snapshot.reservedWithdrawalInr,
       isFrozen = snapshot.accountFrozen,
+      overwriteExisting = true,
     )
     pushEngineStateToUiLocked()
   }
@@ -588,9 +589,18 @@ class MarketplaceCoordinator(
                 .sumOf { it.amountInr },
           )
         }
+      val nextUsdt =
+        if (kotlin.math.abs(activeAvail - cur.previewBalanceInr) < 0.005) {
+          cur.previewBalanceUsdt
+        } else if (kotlin.math.abs(cur.previewBalanceUsdt - convertInrToUsdt(cur.previewBalanceInr)) < 0.02) {
+          convertInrToUsdt(activeAvail)
+        } else {
+          val deltaUsdt = convertInrToUsdt(activeAvail) - convertInrToUsdt(cur.previewBalanceInr)
+          kotlin.math.round((cur.previewBalanceUsdt + deltaUsdt).coerceAtLeast(0.0) * 100.0) / 100.0
+        }
       cur.copy(
         previewBalanceInr = activeAvail,
-        previewBalanceUsdt = convertInrToUsdt(activeAvail),
+        previewBalanceUsdt = nextUsdt,
         reservedWithdrawalInr = activeReserved,
         accountFrozen = activeFrozen,
         bankAccounts = eng.bankAccounts,

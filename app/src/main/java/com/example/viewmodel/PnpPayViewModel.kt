@@ -77,11 +77,13 @@ import com.example.model.MINIMUM_WITHDRAWAL_ERROR
 import com.example.model.MIN_REDEEMABLE_COINS
 import com.example.model.MIN_REDEEMABLE_POINTS
 import com.example.model.ManualWithdrawalMethod
+import com.example.model.NEW_USER_REGISTRATION_CASHBACK_INR
 import com.example.model.OrderStatus
 import com.example.model.PRIMARY_ADMIN_EMAIL
 import com.example.model.PaymentSectionOrder
 import com.example.model.PnpUiState
 import com.example.model.PromoBanner
+import com.example.model.REGISTRATION_CASHBACK_TITLE
 import com.example.model.RewardType
 import com.example.model.ScoreRecord
 import com.example.model.TEAM_B_COMMISSION_RATE_PERCENT
@@ -116,6 +118,9 @@ import com.example.model.getAssignedBankAccountForPaymentOrder
 import com.example.model.isCashbackOrderRecord
 import com.example.model.isLegacyDemoBankAccount
 import com.example.model.isValidWithdrawalAmount
+import com.example.model.registrationCashbackOrderCode
+import com.example.model.registrationCashbackTxId
+import com.example.model.registrationCashbackWalletTxId
 import com.example.model.validateWithdrawalRequest
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
@@ -228,6 +233,7 @@ class PnpPayViewModel(
         normalizedMobile = user.phoneNumber.orEmpty(),
         referralCode = "",
         nowEpochMs = nowMillis(),
+        grantRegistrationCashback = false,
       ).let { base ->
         if (isPrimaryAdmin) base.copy(role = AccountRole.OWNER) else base
       }
@@ -398,49 +404,96 @@ class PnpPayViewModel(
   }
 
   private fun applyFirestoreAccount(doc: FirestoreUserAccount) {
+    var syncedSnapshot: AccountSnapshot? = null
     _uiState.update { current ->
       val parsedCurrency =
         CurrencyType.entries.firstOrNull { it.name == doc.preferredCurrency } ?: current.preferredCurrency
       val parsedNetwork =
         UsdtNetwork.entries.firstOrNull { it.name == doc.selectedUsdtNetwork } ?: current.selectedUsdtNetwork
-      current.copy(
-        isAuthenticated = true,
-        activeUserId = doc.uid.ifBlank { current.activeUserId },
-        registeredMobile = doc.mobileNumber ?: current.registeredMobile,
-        profile =
-          current.profile.copy(
-            userId = doc.pnpAccountId.ifBlank { doc.uid },
-            displayName = doc.displayName.ifBlank { current.profile.displayName },
-            tierLabel = doc.tierLabel.ifBlank { current.profile.tierLabel },
-            invitationCode = doc.invitationCode.ifBlank { current.profile.invitationCode },
-            invitationLink = doc.invitationLink.ifBlank { current.profile.invitationLink },
-            payoutWallet = doc.payoutWallet.ifBlank { current.profile.payoutWallet },
-            payoutAccount = doc.payoutAccount.ifBlank { current.profile.payoutAccount },
-            payoutUpi = doc.payoutUpi.ifBlank { current.profile.payoutUpi },
-            avatarPath = doc.avatarPath,
-          ),
-        preferredCurrency = parsedCurrency,
-        selectedUsdtNetwork = parsedNetwork,
-        scoreTier = doc.scoreTier.ifBlank { current.scoreTier },
-        scoreConversionRate = doc.scoreConversionRate.takeIf { it > 0.0 } ?: current.scoreConversionRate,
-        previewBalanceInr = doc.balanceInr,
-        previewBalanceUsdt = doc.balanceUsdt,
-        previewRewardInr = doc.previewRewardInr,
-        actualPayableRewardInr = doc.actualPayableRewardInr,
-        previewPendingInr = doc.previewPendingInr,
-        currentScore = doc.currentScore,
-        redeemedPoints = doc.redeemedPoints,
-        coins = doc.coins,
-        redeemedCoins = doc.redeemedCoins,
-        totalDepositsInr = doc.totalDepositsInr,
-        totalRedemptionsInr = doc.totalRedemptionsInr,
-        totalPurchasesInr = doc.totalPurchasesInr,
-        lifetimeAddingInr = doc.lifetimeAddingInr,
-        dailyAddingInr = doc.dailyAddingInr,
-        claimedDailyReward = doc.claimedDailyReward,
-        claimedLifetimeRewards = doc.claimedLifetimeRewards.toSet(),
-      )
+      val effectiveUid = doc.uid.ifBlank { current.activeUserId }
+      val wtxId = registrationCashbackWalletTxId(effectiveUid)
+      val txId = registrationCashbackTxId(effectiveUid)
+      val dateLabel = currentTimestampLabel()
+      val nowMs = nowMillis()
+      val nextWalletTxs =
+        if (doc.registrationCashbackCredited && effectiveUid.isNotBlank() && current.walletTransactions.none { it.id == wtxId }) {
+          current.walletTransactions +
+            WalletTransactionRecord(
+              id = wtxId,
+              type = WalletTxType.DEPOSIT,
+              amount = NEW_USER_REGISTRATION_CASHBACK_INR,
+              status = TxStatus.SUCCESS,
+              createdAt = dateLabel,
+              note = "$REGISTRATION_CASHBACK_TITLE (₹200)",
+              createdAtEpochMs = nowMs,
+            )
+        } else {
+          current.walletTransactions
+        }
+      val nextTxs =
+        if (doc.registrationCashbackCredited && effectiveUid.isNotBlank() && current.transactions.none { it.id == txId }) {
+          current.transactions +
+            DemoTransaction(
+              id = txId,
+              orderCode = registrationCashbackOrderCode(effectiveUid),
+              title = REGISTRATION_CASHBACK_TITLE,
+              tab = TransactionTab.RECEIVE,
+              currency = CurrencyType.INR,
+              amount = NEW_USER_REGISTRATION_CASHBACK_INR,
+              rewardAmount = 0.0,
+              date = dateLabel,
+              status = TxStatus.SUCCESS,
+              createdAtEpochMs = nowMs,
+              isCashbackOrder = false,
+            )
+        } else {
+          current.transactions
+        }
+      val updated =
+        current.copy(
+          isAuthenticated = true,
+          activeUserId = effectiveUid,
+          registeredMobile = doc.mobileNumber ?: current.registeredMobile,
+          profile =
+            current.profile.copy(
+              userId = doc.pnpAccountId.ifBlank { doc.uid },
+              displayName = doc.displayName.ifBlank { current.profile.displayName },
+              tierLabel = doc.tierLabel.ifBlank { current.profile.tierLabel },
+              invitationCode = doc.invitationCode.ifBlank { current.profile.invitationCode },
+              invitationLink = doc.invitationLink.ifBlank { current.profile.invitationLink },
+              payoutWallet = doc.payoutWallet.ifBlank { current.profile.payoutWallet },
+              payoutAccount = doc.payoutAccount.ifBlank { current.profile.payoutAccount },
+              payoutUpi = doc.payoutUpi.ifBlank { current.profile.payoutUpi },
+              avatarPath = doc.avatarPath,
+            ),
+          preferredCurrency = parsedCurrency,
+          selectedUsdtNetwork = parsedNetwork,
+          scoreTier = doc.scoreTier.ifBlank { current.scoreTier },
+          scoreConversionRate = doc.scoreConversionRate.takeIf { it > 0.0 } ?: current.scoreConversionRate,
+          previewBalanceInr = doc.balanceInr,
+          previewBalanceUsdt = doc.balanceUsdt,
+          previewRewardInr = doc.previewRewardInr,
+          actualPayableRewardInr = doc.actualPayableRewardInr,
+          previewPendingInr = doc.previewPendingInr,
+          currentScore = doc.currentScore,
+          redeemedPoints = doc.redeemedPoints,
+          coins = doc.coins,
+          redeemedCoins = doc.redeemedCoins,
+          totalDepositsInr = doc.totalDepositsInr,
+          totalRedemptionsInr = doc.totalRedemptionsInr,
+          totalPurchasesInr = doc.totalPurchasesInr,
+          registrationBonusAwarded = doc.registrationCashbackCredited,
+          lifetimeAddingInr = doc.lifetimeAddingInr,
+          dailyAddingInr = doc.dailyAddingInr,
+          claimedDailyReward = doc.claimedDailyReward,
+          claimedLifetimeRewards = doc.claimedLifetimeRewards.toSet(),
+          walletTransactions = nextWalletTxs,
+          transactions = nextTxs,
+        )
+      syncedSnapshot = buildSnapshotFromState(updated)
+      updated
     }
+    syncedSnapshot?.let { marketplaceCoordinator.syncActiveUserIntoEngine(it) }
   }
 
   private fun observePreferences() {

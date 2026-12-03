@@ -6,13 +6,19 @@ import com.example.data.AccountSnapshot
 import com.example.model.CurrencyType
 import com.example.model.DemoOrder
 import com.example.model.DemoTransaction
+import com.example.model.NEW_USER_REGISTRATION_CASHBACK_INR
 import com.example.model.OrderStatus
+import com.example.model.REGISTRATION_CASHBACK_TITLE
+import com.example.model.TransactionTab
 import com.example.model.TxStatus
 import com.example.model.UpiAccount
 import com.example.model.UsdtDepositRecord
 import com.example.model.UsdtNetwork
 import com.example.model.WithdrawalRecord
 import com.example.model.WithdrawalStatusStage
+import com.example.model.convertInrToUsdt
+import com.example.model.registrationCashbackOrderCode
+import com.example.model.registrationCashbackTxId
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -62,6 +68,8 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
   private fun transactionsCol(uid: String) = userDocRef(uid).collection("transactions")
 
   private fun upiAccountsCol(uid: String) = userDocRef(uid).collection("upiAccounts")
+
+  private fun registrationCashbacksCol() = db.collection("registrationCashbacks")
 
   fun observeUserAccount(expectedUid: String): Flow<FirestoreSyncState<FirestoreUserAccount?>> = flow {
     val uid = requireUserId()
@@ -264,65 +272,112 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
     return try {
       val uid = requireUserId()
       val ref = userDocRef(uid)
+      val cashbackRef = registrationCashbacksCol().document(uid)
       docPath = ref.path
-      val existing = ref.get().await()
-      if (existing.exists()) {
-        val loaded =
-          existing.toObject(
-            FirestoreUserAccount::class.java,
-            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-          ) ?: FirestoreUserAccount(uid = uid, displayName = snapshot.profile.displayName)
-        return Result.success(loaded)
-      }
+      val nowMs = System.currentTimeMillis()
+      val dateLabel =
+        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+          .format(java.util.Date(nowMs))
 
-      val model =
-        FirestoreUserAccount(
-          uid = uid,
-          displayName = snapshot.profile.displayName.trim().take(80).ifEmpty { "PNP Member" },
-          email = email?.trim()?.take(160),
-          mobileNumber = snapshot.normalizedMobile.trim().take(32).takeIf { it.isNotEmpty() },
-          pnpAccountId = snapshot.userId.trim().take(64).ifEmpty { "PNP849201" },
-          tierLabel = snapshot.profile.tierLabel,
-          invitationCode = snapshot.profile.invitationCode,
-          invitationLink = snapshot.profile.invitationLink,
-          payoutWallet = snapshot.profile.payoutWallet,
-          payoutAccount = snapshot.profile.payoutAccount,
-          payoutUpi = snapshot.profile.payoutUpi,
-          avatarPath = snapshot.profile.avatarPath,
-          preferredCurrency = snapshot.preferredCurrency.name,
-          selectedUsdtNetwork = snapshot.selectedUsdtNetwork.name,
-          scoreTier = snapshot.scoreTier,
-          scoreConversionRate = snapshot.scoreConversionRate.coerceAtLeast(0.01),
-          balanceInr = snapshot.previewBalanceInr,
-          balanceUsdt = snapshot.previewBalanceUsdt,
-          previewRewardInr = snapshot.previewRewardInr,
-          actualPayableRewardInr = snapshot.actualPayableRewardInr,
-          previewPendingInr = snapshot.previewPendingInr,
-          currentScore = snapshot.currentScore,
-          redeemedPoints = snapshot.redeemedPoints,
-          coins = snapshot.coins,
-          redeemedCoins = snapshot.redeemedCoins,
-          totalDepositsInr = snapshot.totalDepositsInr,
-          totalRedemptionsInr = snapshot.totalRedemptionsInr,
-          totalPurchasesInr = snapshot.totalPurchasesInr,
-          lifetimeAddingInr = snapshot.lifetimeAddingInr,
-          dailyAddingInr = snapshot.dailyAddingInr,
-          claimedDailyReward = snapshot.claimedDailyReward,
-          claimedLifetimeRewards = snapshot.claimedLifetimeRewards.toList().take(20),
-        )
+      val resultAccount =
+        db.runTransaction { tx ->
+          val existingUserSnap = tx.get(ref)
+          val existingCashbackSnap = tx.get(cashbackRef)
+          if (existingUserSnap.exists()) {
+            return@runTransaction existingUserSnap.toObject(
+              FirestoreUserAccount::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            ) ?: FirestoreUserAccount(uid = uid, displayName = snapshot.profile.displayName)
+          }
 
-      val batch = db.batch()
-      batch.set(ref, model.toCreateMap())
-      snapshot.orders.forEach { order ->
-        val orderId = sanitizeFirestoreDocId(order.orderCode)
-        batch.set(ordersCol(uid).document(orderId), FirestoreOrder.toCreateMap(uid, order))
-      }
-      snapshot.transactions.forEach { tx ->
-        val txId = sanitizeFirestoreDocId(tx.id.ifBlank { tx.orderCode })
-        batch.set(transactionsCol(uid).document(txId), FirestoreTransaction.toCreateMap(uid, tx))
-      }
-      batch.commit().await()
-      Result.success(model)
+          val eligibleForCashback = !existingCashbackSnap.exists()
+          val creditInr = if (eligibleForCashback) NEW_USER_REGISTRATION_CASHBACK_INR else 0.0
+          val creditUsdt = if (eligibleForCashback) convertInrToUsdt(creditInr) else 0.0
+          val cashbackTxId = sanitizeFirestoreDocId(registrationCashbackTxId(uid))
+          val cashbackOrderCode = registrationCashbackOrderCode(uid)
+
+          val model =
+            FirestoreUserAccount(
+              uid = uid,
+              displayName = snapshot.profile.displayName.trim().take(80).ifEmpty { "PNP Member" },
+              email = email?.trim()?.take(160),
+              mobileNumber = snapshot.normalizedMobile.trim().take(32).takeIf { it.isNotEmpty() },
+              pnpAccountId = snapshot.userId.trim().take(64).ifEmpty { "PNP849201" },
+              tierLabel = snapshot.profile.tierLabel,
+              invitationCode = snapshot.profile.invitationCode,
+              invitationLink = snapshot.profile.invitationLink,
+              payoutWallet = snapshot.profile.payoutWallet,
+              payoutAccount = snapshot.profile.payoutAccount,
+              payoutUpi = snapshot.profile.payoutUpi,
+              avatarPath = snapshot.profile.avatarPath,
+              preferredCurrency = snapshot.preferredCurrency.name,
+              selectedUsdtNetwork = snapshot.selectedUsdtNetwork.name,
+              scoreTier = snapshot.scoreTier,
+              scoreConversionRate = snapshot.scoreConversionRate.coerceAtLeast(0.01),
+              balanceInr = creditInr,
+              balanceUsdt = creditUsdt,
+              previewRewardInr = snapshot.previewRewardInr,
+              actualPayableRewardInr = snapshot.actualPayableRewardInr,
+              previewPendingInr = snapshot.previewPendingInr,
+              currentScore = snapshot.currentScore,
+              redeemedPoints = snapshot.redeemedPoints,
+              coins = snapshot.coins,
+              redeemedCoins = snapshot.redeemedCoins,
+              totalDepositsInr = snapshot.totalDepositsInr,
+              totalRedemptionsInr = snapshot.totalRedemptionsInr,
+              totalPurchasesInr = snapshot.totalPurchasesInr,
+              lifetimeAddingInr = snapshot.lifetimeAddingInr,
+              dailyAddingInr = snapshot.dailyAddingInr,
+              claimedDailyReward = snapshot.claimedDailyReward,
+              claimedLifetimeRewards = snapshot.claimedLifetimeRewards.toList().take(20),
+              registrationCashbackCredited = eligibleForCashback,
+            )
+
+          tx.set(ref, model.toCreateMap())
+
+          if (eligibleForCashback) {
+            val cbTx =
+              DemoTransaction(
+                id = cashbackTxId,
+                orderCode = cashbackOrderCode,
+                title = REGISTRATION_CASHBACK_TITLE,
+                tab = TransactionTab.RECEIVE,
+                currency = CurrencyType.INR,
+                amount = creditInr,
+                rewardAmount = 0.0,
+                date = dateLabel,
+                status = TxStatus.SUCCESS,
+                createdAtEpochMs = nowMs,
+                isCashbackOrder = false,
+              )
+            tx.set(transactionsCol(uid).document(cashbackTxId), FirestoreTransaction.toCreateMap(uid, cbTx))
+            tx.set(
+              cashbackRef,
+              FirestoreRegistrationCashback.toCreateMap(
+                uid = uid,
+                amountInr = creditInr,
+                amountUsdt = creditUsdt,
+                transactionId = cashbackTxId,
+                orderCode = cashbackOrderCode,
+                note = "$REGISTRATION_CASHBACK_TITLE (₹200)",
+              ),
+            )
+          }
+
+          snapshot.orders.forEach { order ->
+            val orderId = sanitizeFirestoreDocId(order.orderCode)
+            tx.set(ordersCol(uid).document(orderId), FirestoreOrder.toCreateMap(uid, order))
+          }
+          snapshot.transactions.forEach { item ->
+            val txId = sanitizeFirestoreDocId(item.id.ifBlank { item.orderCode })
+            if (!eligibleForCashback || txId != cashbackTxId) {
+              tx.set(transactionsCol(uid).document(txId), FirestoreTransaction.toCreateMap(uid, item))
+            }
+          }
+          model
+        }.await()
+
+      Result.success(resultAccount)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {

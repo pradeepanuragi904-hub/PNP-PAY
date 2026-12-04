@@ -15,7 +15,9 @@ const val MINIMUM_USDT_DEPOSIT_ERROR = "Minimum deposit amount is 10 USDT."
 const val MAXIMUM_USDT_DEPOSIT_ERROR = "Maximum deposit amount is 1,000 USDT."
 const val USDT_TO_INR_RATE = 114.0
 const val USDT_PAYMENT_WINDOW_SECONDS = 900
+const val USDT_PENDING_WINDOW_MILLIS = USDT_PAYMENT_WINDOW_SECONDS * 1000L
 const val USDT_REVIEW_WINDOW_MILLIS = 2L * 60L * 60L * 1000L
+const val USDT_TOTAL_TIMEOUT_MILLIS = USDT_PENDING_WINDOW_MILLIS + USDT_REVIEW_WINDOW_MILLIS
 const val USDT_RATE_DISPLAY_LABEL = "1 USDT = ₹114 INR"
 const val USDT_CONFIGURED_RATE_LABEL = "Configured App Rate: 1 USDT = ₹114 INR"
 
@@ -332,6 +334,15 @@ enum class UsdtNetwork(
   ),
 }
 
+enum class UsdtDepositStage(val label: String) {
+  AWAITING_PAYMENT("Awaiting Payment"),
+  PENDING("Pending"),
+  UNDER_REVIEW("Under Review"),
+  APPROVED("Approved"),
+  REJECTED("Rejected"),
+  FAILED("Failed"),
+}
+
 data class UsdtDepositRecord(
   val id: String,
   val orderCode: String,
@@ -351,7 +362,41 @@ data class UsdtDepositRecord(
   val reviewStartedAtEpochMs: Long? = null,
   val reviewExpiresAtEpochMs: Long? = null,
   val createdAtEpochMs: Long = 0L,
-)
+  val stage: UsdtDepositStage? = null,
+  val submittedAtEpochMs: Long? = null,
+  val pendingExpiresAtEpochMs: Long? = null,
+  val finalizedAtEpochMs: Long? = null,
+  val adminDecision: String? = null,
+  val reviewedByAdminEmail: String? = null,
+) {
+  fun resolvedStage(): UsdtDepositStage =
+    stage
+      ?: when {
+        creditedToBalance || status == TxStatus.SUCCESS -> UsdtDepositStage.APPROVED
+        status == TxStatus.FAILED ->
+          if (adminDecision.equals("REJECTED", ignoreCase = true)) {
+            UsdtDepositStage.REJECTED
+          } else {
+            UsdtDepositStage.FAILED
+          }
+        isAwaitingPayment -> UsdtDepositStage.AWAITING_PAYMENT
+        reviewStartedAtEpochMs != null -> UsdtDepositStage.UNDER_REVIEW
+        pendingExpiresAtEpochMs != null -> UsdtDepositStage.PENDING
+        !txHash.isNullOrBlank() || !screenshotUri.isNullOrBlank() -> UsdtDepositStage.UNDER_REVIEW
+        else -> UsdtDepositStage.AWAITING_PAYMENT
+      }
+
+  fun isTerminal(): Boolean {
+    if (creditedToBalance) return true
+    if (status == TxStatus.SUCCESS || status == TxStatus.FAILED) return true
+    return when (resolvedStage()) {
+      UsdtDepositStage.APPROVED,
+      UsdtDepositStage.REJECTED,
+      UsdtDepositStage.FAILED -> true
+      else -> false
+    }
+  }
+}
 
 enum class TransactionTab {
   RECEIVE,
@@ -605,12 +650,36 @@ enum class UpiProvider(
   val displayName: String,
   val mark: String,
   val accentHex: Long,
+  val isBusiness: Boolean = false,
 ) {
-  PHONEPE(id = "PhonePe", displayName = "PhonePe", mark = "पे", accentHex = 0xFF5F259FL),
-  NAVI(id = "Navi", displayName = "Navi", mark = "N", accentHex = 0xFF101044L),
-  GOOGLE_PAY(id = "Google Pay", displayName = "Google Pay", mark = "G", accentHex = 0xFF4285F4L),
-  MOBIKWIK(id = "MobiKwik", displayName = "MobiKwik", mark = "M", accentHex = 0xFF0876D1L),
-  INDUSPAY(id = "IndusPay", displayName = "IndusPay", mark = "i", accentHex = 0xFFD9342BL),
+  PHONEPE(id = "PhonePe", displayName = "PhonePe", mark = "पे", accentHex = 0xFF5F259FL, isBusiness = false),
+  NAVI(id = "Navi", displayName = "Navi", mark = "N", accentHex = 0xFF101044L, isBusiness = false),
+  GOOGLE_PAY(id = "Google Pay", displayName = "Google Pay", mark = "G", accentHex = 0xFF4285F4L, isBusiness = false),
+  MOBIKWIK(id = "MobiKwik", displayName = "MobiKwik", mark = "M", accentHex = 0xFF0876D1L, isBusiness = false),
+  INDUSPAY(id = "IndusPay", displayName = "IndusPay", mark = "i", accentHex = 0xFFD9342BL, isBusiness = false),
+  FREECHARGE(id = "Freecharge", displayName = "Freecharge", mark = "F", accentHex = 0xFFE36B1CL, isBusiness = false),
+  MONEY_VIEW(id = "Money View", displayName = "Money View", mark = "MV", accentHex = 0xFF15803DL, isBusiness = false),
+  PHONEPE_BUSINESS(
+    id = "PhonePe Business",
+    displayName = "PhonePe Business",
+    mark = "पे",
+    accentHex = 0xFF5F259FL,
+    isBusiness = true,
+  ),
+  PAYTM_BUSINESS(
+    id = "Paytm Business",
+    displayName = "Paytm Business",
+    mark = "P",
+    accentHex = 0xFF002970L,
+    isBusiness = true,
+  ),
+  GOOGLE_PAY_BUSINESS(
+    id = "Google Pay Business",
+    displayName = "Google Pay Business",
+    mark = "G",
+    accentHex = 0xFF1A73E8L,
+    isBusiness = true,
+  ),
 }
 
 data class UpiAccount(
@@ -1316,12 +1385,15 @@ fun buildOrderHistoryEntries(
     seenCodes.add(code)
     val hasScreenshot = !dep.screenshotUri.isNullOrBlank()
     val badge =
-      when (dep.status) {
-        TxStatus.SUCCESS -> OrderHistoryBadgeStatus.SUCCESS
-        TxStatus.FAILED -> OrderHistoryBadgeStatus.FAILED
-        TxStatus.PENDING ->
-          if (dep.isAwaitingPayment && !hasScreenshot) OrderHistoryBadgeStatus.PENDING_NO_SCREENSHOT
-          else OrderHistoryBadgeStatus.UNDER_REVIEW
+      when (dep.resolvedStage()) {
+        UsdtDepositStage.APPROVED -> OrderHistoryBadgeStatus.SUCCESS
+        UsdtDepositStage.REJECTED,
+        UsdtDepositStage.FAILED -> OrderHistoryBadgeStatus.FAILED
+        UsdtDepositStage.AWAITING_PAYMENT -> OrderHistoryBadgeStatus.PENDING_NO_SCREENSHOT
+        UsdtDepositStage.PENDING ->
+          if (hasScreenshot) OrderHistoryBadgeStatus.PENDING_NO_SCREENSHOT
+          else OrderHistoryBadgeStatus.PENDING_NO_SCREENSHOT
+        UsdtDepositStage.UNDER_REVIEW -> OrderHistoryBadgeStatus.UNDER_REVIEW
       }
     val usdtDisplayAmount = dep.verifiedAmountUsdt ?: dep.requestedAmountUsdt
     val convertedInr = convertUsdtToInr(usdtDisplayAmount)

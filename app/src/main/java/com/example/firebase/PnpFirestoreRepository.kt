@@ -13,6 +13,7 @@ import com.example.model.TransactionTab
 import com.example.model.TxStatus
 import com.example.model.UpiAccount
 import com.example.model.UsdtDepositRecord
+import com.example.model.UsdtDepositStage
 import com.example.model.UsdtNetwork
 import com.example.model.WithdrawalRecord
 import com.example.model.WithdrawalStatusStage
@@ -614,8 +615,11 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
     txHash: String?,
     screenshotUri: String?,
     verificationMessage: String,
-    reviewStartedAtEpochMs: Long?,
-    reviewExpiresAtEpochMs: Long?,
+    stage: UsdtDepositStage = UsdtDepositStage.PENDING,
+    submittedAtEpochMs: Long? = null,
+    pendingExpiresAtEpochMs: Long? = null,
+    reviewStartedAtEpochMs: Long? = null,
+    reviewExpiresAtEpochMs: Long? = null,
   ): Result<Unit> {
     var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/usdtDeposits/$depositId"
     return try {
@@ -627,11 +631,18 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
         linkedMapOf<String, Any>(
           "awaitingPayment" to false,
           "status" to TxStatus.PENDING.name,
+          "stage" to stage.name,
           "verificationMessage" to verificationMessage.take(400),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
       if (!txHash.isNullOrBlank()) updates["txHash"] = txHash.take(128)
       if (!screenshotUri.isNullOrBlank()) updates["screenshotUri"] = screenshotUri.take(512)
+      if (submittedAtEpochMs != null && submittedAtEpochMs >= 0L) {
+        updates["submittedAtEpochMs"] = submittedAtEpochMs
+      }
+      if (pendingExpiresAtEpochMs != null && pendingExpiresAtEpochMs >= 0L) {
+        updates["pendingExpiresAtEpochMs"] = pendingExpiresAtEpochMs
+      }
       if (reviewStartedAtEpochMs != null && reviewStartedAtEpochMs >= 0L) {
         updates["reviewStartedAtEpochMs"] = reviewStartedAtEpochMs
       }
@@ -648,22 +659,62 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
     }
   }
 
+  suspend fun transitionUsdtDepositToUnderReview(
+    depositId: String,
+    reviewStartedAtEpochMs: Long,
+    reviewExpiresAtEpochMs: Long,
+    verificationMessage: String,
+    targetUid: String? = null,
+  ): Result<Unit> {
+    var docPath = "users/${targetUid ?: auth.currentUser?.uid ?: "unauthenticated"}/usdtDeposits/$depositId"
+    return try {
+      val uid = targetUid?.trim()?.takeIf { it.isNotEmpty() } ?: requireUserId()
+      val docId = sanitizeFirestoreDocId(depositId)
+      val ref = usdtDepositsCol(uid).document(docId)
+      docPath = ref.path
+      ref.update(
+        mapOf(
+          "awaitingPayment" to false,
+          "status" to TxStatus.PENDING.name,
+          "stage" to UsdtDepositStage.UNDER_REVIEW.name,
+          "reviewStartedAtEpochMs" to reviewStartedAtEpochMs.coerceAtLeast(0L),
+          "reviewExpiresAtEpochMs" to reviewExpiresAtEpochMs.coerceAtLeast(0L),
+          "verificationMessage" to verificationMessage.take(400),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
+    }
+  }
+
   suspend fun completeOrFailUsdtDeposit(
     depositId: String,
     status: TxStatus,
     verifiedAmountUsdt: Double?,
     creditedToBalance: Boolean,
     verificationMessage: String,
+    stage: UsdtDepositStage =
+      if (status == TxStatus.SUCCESS) UsdtDepositStage.APPROVED else UsdtDepositStage.FAILED,
+    finalizedAtEpochMs: Long? = null,
+    adminDecision: String? = null,
+    reviewedByAdminEmail: String? = null,
+    targetUid: String? = null,
   ): Result<Unit> {
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/usdtDeposits/$depositId"
+    var docPath = "users/${targetUid ?: auth.currentUser?.uid ?: "unauthenticated"}/usdtDeposits/$depositId"
     return try {
-      val uid = requireUserId()
+      val uid = targetUid?.trim()?.takeIf { it.isNotEmpty() } ?: requireUserId()
       val docId = sanitizeFirestoreDocId(depositId)
       val ref = usdtDepositsCol(uid).document(docId)
       docPath = ref.path
       val updates =
         linkedMapOf<String, Any>(
           "status" to status.name,
+          "stage" to stage.name,
           "creditedToBalance" to creditedToBalance,
           "awaitingPayment" to false,
           "verificationMessage" to verificationMessage.take(400),
@@ -672,12 +723,132 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
       if (verifiedAmountUsdt != null && verifiedAmountUsdt >= 0.0) {
         updates["verifiedAmountUsdt"] = verifiedAmountUsdt
       }
+      if (finalizedAtEpochMs != null && finalizedAtEpochMs >= 0L) {
+        updates["finalizedAtEpochMs"] = finalizedAtEpochMs
+      }
+      if (!adminDecision.isNullOrBlank()) {
+        updates["adminDecision"] = adminDecision.trim().take(32)
+      }
+      if (!reviewedByAdminEmail.isNullOrBlank()) {
+        updates["reviewedByAdminEmail"] = reviewedByAdminEmail.trim().take(160)
+      }
       ref.update(updates).await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun adminApproveUsdtDepositForUser(
+    targetUid: String,
+    depositId: String,
+    verifiedAmountUsdt: Double,
+    creditedInrAmount: Double,
+    adminEmail: String,
+    verificationMessage: String,
+    nowEpochMs: Long = System.currentTimeMillis(),
+  ): Result<Boolean> {
+    val cleanUid = targetUid.trim()
+    val docId = sanitizeFirestoreDocId(depositId)
+    val depRef = usdtDepositsCol(cleanUid).document(docId)
+    val userRef = userDocRef(cleanUid)
+    return try {
+      requireUserId()
+      val approvedNow =
+        db.runTransaction { tx ->
+          val depSnap = tx.get(depRef)
+          val userSnap = tx.get(userRef)
+          if (!depSnap.exists() || !userSnap.exists()) return@runTransaction false
+          val dep = depSnap.toObject(FirestoreUsdtDeposit::class.java) ?: return@runTransaction false
+          if (dep.creditedToBalance || dep.status != TxStatus.PENDING.name) {
+            return@runTransaction false
+          }
+          val currentUsdt = userSnap.getDouble("balanceUsdt") ?: 0.0
+          val currentInr = userSnap.getDouble("balanceInr") ?: 0.0
+          val currentTotalDeps = userSnap.getDouble("totalDepositsInr") ?: 0.0
+          val currentLifetime = userSnap.getDouble("lifetimeAddingInr") ?: 0.0
+          val currentDaily = userSnap.getDouble("dailyAddingInr") ?: 0.0
+          tx.update(
+            depRef,
+            mapOf(
+              "status" to TxStatus.SUCCESS.name,
+              "stage" to UsdtDepositStage.APPROVED.name,
+              "verifiedAmountUsdt" to verifiedAmountUsdt,
+              "creditedToBalance" to true,
+              "awaitingPayment" to false,
+              "finalizedAtEpochMs" to nowEpochMs,
+              "adminDecision" to "APPROVED",
+              "reviewedByAdminEmail" to adminEmail.trim().take(160),
+              "verificationMessage" to verificationMessage.take(400),
+              "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+          )
+          tx.update(
+            userRef,
+            mapOf(
+              "balanceUsdt" to kotlin.math.round((currentUsdt + verifiedAmountUsdt) * 100.0) / 100.0,
+              "balanceInr" to currentInr,
+              "totalDepositsInr" to kotlin.math.round((currentTotalDeps + creditedInrAmount) * 100.0) / 100.0,
+              "lifetimeAddingInr" to kotlin.math.round((currentLifetime + creditedInrAmount) * 100.0) / 100.0,
+              "dailyAddingInr" to kotlin.math.round((currentDaily + creditedInrAmount) * 100.0) / 100.0,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+          )
+          true
+        }.await()
+      Result.success(approvedNow)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, depRef.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun adminRejectUsdtDepositForUser(
+    targetUid: String,
+    depositId: String,
+    adminEmail: String,
+    reason: String,
+    nowEpochMs: Long = System.currentTimeMillis(),
+  ): Result<Boolean> {
+    val cleanUid = targetUid.trim()
+    val docId = sanitizeFirestoreDocId(depositId)
+    val depRef = usdtDepositsCol(cleanUid).document(docId)
+    return try {
+      requireUserId()
+      val rejectedNow =
+        db.runTransaction { tx ->
+          val depSnap = tx.get(depRef)
+          if (!depSnap.exists()) return@runTransaction false
+          val dep = depSnap.toObject(FirestoreUsdtDeposit::class.java) ?: return@runTransaction false
+          if (dep.creditedToBalance || dep.status != TxStatus.PENDING.name) {
+            return@runTransaction false
+          }
+          tx.update(
+            depRef,
+            mapOf(
+              "status" to TxStatus.FAILED.name,
+              "stage" to UsdtDepositStage.REJECTED.name,
+              "creditedToBalance" to false,
+              "awaitingPayment" to false,
+              "finalizedAtEpochMs" to nowEpochMs,
+              "adminDecision" to "REJECTED",
+              "reviewedByAdminEmail" to adminEmail.trim().take(160),
+              "verificationMessage" to reason.take(400),
+              "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+          )
+          true
+        }.await()
+      Result.success(rejectedNow)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, depRef.path)
       Result.failure(e)
     }
   }

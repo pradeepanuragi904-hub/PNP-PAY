@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.example.BuildConfig
 import com.example.model.PendingReferralAttribution
 import com.example.model.REFERRAL_APK_DOWNLOAD_URL
 import com.example.model.ReferralAttributionSource
@@ -10,6 +11,44 @@ import com.example.model.normalizeReferralCode
 import java.net.URLDecoder
 
 object ReferralAttributionHelper {
+
+  private const val CLIPBOARD_REF_PREFIX = "pnppay-ref:"
+
+  fun configuredApkDownloadUrl(): String =
+    BuildConfig.PNP_APK_DOWNLOAD_URL.trim().ifEmpty { REFERRAL_APK_DOWNLOAD_URL.trim() }
+
+  fun isApkDownloadConfigured(baseUrl: String = configuredApkDownloadUrl()): Boolean {
+    val clean = baseUrl.trim()
+    if (clean.isEmpty()) return false
+    if (!clean.startsWith("https://", ignoreCase = true)) return false
+    if (clean.contains("github.com/pnppay/pnppay-android", ignoreCase = true)) return false
+    return true
+  }
+
+  fun parseClipboardReferralToken(
+    rawText: String?,
+    nowEpochMs: Long = System.currentTimeMillis(),
+  ): PendingReferralAttribution? {
+    val raw = rawText?.trim().orEmpty()
+    if (raw.isEmpty()) return null
+    if (raw.startsWith(CLIPBOARD_REF_PREFIX, ignoreCase = true)) {
+      val code = normalizeReferralCode(raw.substring(CLIPBOARD_REF_PREFIX.length))
+      if (code.length !in 3..64 || !code.all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
+        return null
+      }
+      return PendingReferralAttribution(
+        referralCode = code,
+        source = ReferralAttributionSource.INSTALL_REFERRER,
+        capturedAtEpochMs = nowEpochMs,
+        apkDownloaded = true,
+        rawUri = "pnppay://invite?ref=$code&apk=1",
+      )
+    }
+    if (raw.contains("/invite", ignoreCase = true) || raw.startsWith("pnppay://", ignoreCase = true)) {
+      return parseReferralUri(raw, sourceHint = ReferralAttributionSource.INSTALL_REFERRER, nowEpochMs = nowEpochMs)
+    }
+    return null
+  }
 
   fun parseReferralUri(
     uriString: String?,
@@ -149,14 +188,25 @@ object ReferralAttributionHelper {
     }.getOrDefault(false)
   }
 
-  fun buildApkDownloadUrl(referralCode: String): String {
+  fun buildApkDownloadUrl(
+    referralCode: String,
+    baseUrl: String = configuredApkDownloadUrl(),
+  ): String {
+    if (!isApkDownloadConfigured(baseUrl)) return ""
+    val cleanBase = baseUrl.trim()
     val clean = normalizeReferralCode(referralCode)
-    return if (clean.isEmpty()) REFERRAL_APK_DOWNLOAD_URL
-    else "$REFERRAL_APK_DOWNLOAD_URL?ref=$clean"
+    if (clean.isEmpty()) return cleanBase
+    val sep = if (cleanBase.contains('?')) '&' else '?'
+    return "$cleanBase${sep}ref=$clean"
   }
 
-  fun openApkDownload(context: Context, referralCode: String): Boolean {
-    val url = buildApkDownloadUrl(referralCode)
+  fun openApkDownload(
+    context: Context,
+    referralCode: String,
+    baseUrl: String = configuredApkDownloadUrl(),
+  ): Boolean {
+    val url = buildApkDownloadUrl(referralCode, baseUrl)
+    if (url.isBlank()) return false
     val viewIntent =
       Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

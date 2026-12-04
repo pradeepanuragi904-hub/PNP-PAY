@@ -31,6 +31,7 @@ import com.example.model.WalletTxType
 import com.example.model.WithdrawalMethodOption
 import com.example.model.WithdrawalRecord
 import com.example.model.WithdrawalStatusStage
+import com.example.model.buildReferralLink
 
 /**
  * Pure Kotlin JSON serializer/parser for multi-account database records and complete
@@ -341,6 +342,12 @@ object AccountSnapshotSerializer {
             "id" to upi.id,
             "provider" to upi.provider.name,
             "upiId" to upi.upiId,
+            "isVerified" to upi.isVerified,
+            "isEnabled" to upi.isEnabled,
+            "verifiedAtEpochMs" to upi.verifiedAtEpochMs,
+            "verificationExpiresAtEpochMs" to upi.verificationExpiresAtEpochMs,
+            "verificationProvider" to upi.verificationProvider,
+            "verificationMessage" to upi.verificationMessage,
           )
         },
       "walletTransactions" to
@@ -484,16 +491,20 @@ object AccountSnapshotSerializer {
     val userId = map["userId"] as? String ?: return null
     val mobile = map["normalizedMobile"] as? String ?: return null
     val p = (map["profile"] as? Map<String, Any?>).orEmpty()
+    val invCode = (p["invitationCode"] as? String) ?: "PNP-$userId"
+    val rawWallet = (p["payoutWallet"] as? String).orEmpty()
+    val rawPayoutAcc = (p["payoutAccount"] as? String).orEmpty()
+    val rawPayoutUpi = (p["payoutUpi"] as? String).orEmpty()
     val profile =
       UserProfile(
         userId = (p["userId"] as? String) ?: userId,
         displayName = (p["displayName"] as? String) ?: "PNP Pay Member",
         tierLabel = (p["tierLabel"] as? String) ?: "Standard Member",
-        invitationCode = (p["invitationCode"] as? String) ?: "PNP-$userId",
-        invitationLink = (p["invitationLink"] as? String) ?: "https://pnppay.example/invite/$userId",
-        payoutWallet = (p["payoutWallet"] as? String) ?: "PNP Non-Custodial Wallet",
-        payoutAccount = (p["payoutAccount"] as? String) ?: "ACCT-0087",
-        payoutUpi = (p["payoutUpi"] as? String) ?: "member@pnpupi",
+        invitationCode = invCode,
+        invitationLink = (p["invitationLink"] as? String) ?: buildReferralLink(invCode),
+        payoutWallet = if (rawWallet == "PNP Non-Custodial Wallet") "" else rawWallet,
+        payoutAccount = if (rawPayoutAcc.startsWith("ACCT-")) "" else rawPayoutAcc,
+        payoutUpi = if (rawPayoutUpi.endsWith("@pnpupi")) "" else rawPayoutUpi,
         avatarPath = p["avatarPath"] as? String,
       )
 
@@ -573,9 +584,9 @@ object AccountSnapshotSerializer {
           payeeName = m["payeeName"] as? String ?: "",
           ifscCode = m["ifscCode"] as? String ?: "",
           paymentType = m["paymentType"] as? String ?: "",
-          payoutWallet = m["payoutWallet"] as? String ?: profile.payoutWallet,
-          payoutAccount = m["payoutAccount"] as? String ?: profile.payoutAccount,
-          payoutUpi = m["payoutUpi"] as? String ?: profile.payoutUpi,
+          payoutWallet = (m["payoutWallet"] as? String).orEmpty(),
+          payoutAccount = (m["payoutAccount"] as? String).orEmpty(),
+          payoutUpi = (m["payoutUpi"] as? String).orEmpty(),
           status = ordStatus,
           voucherUri = m["voucherUri"] as? String,
           hasSampleVoucher = m["hasSampleVoucher"] as? Boolean ?: false,
@@ -682,6 +693,12 @@ object AccountSnapshotSerializer {
           id = m["id"] as? String ?: return@mapNotNull null,
           provider = enumOrDefault(m["provider"] as? String, UpiProvider.PHONEPE),
           upiId = m["upiId"] as? String ?: return@mapNotNull null,
+          isVerified = m["isVerified"] as? Boolean ?: false,
+          isEnabled = m["isEnabled"] as? Boolean ?: true,
+          verifiedAtEpochMs = (m["verifiedAtEpochMs"] as? Number)?.toLong(),
+          verificationExpiresAtEpochMs = (m["verificationExpiresAtEpochMs"] as? Number)?.toLong(),
+          verificationProvider = (m["verificationProvider"] as? String).orEmpty(),
+          verificationMessage = (m["verificationMessage"] as? String).orEmpty(),
         )
       }
 

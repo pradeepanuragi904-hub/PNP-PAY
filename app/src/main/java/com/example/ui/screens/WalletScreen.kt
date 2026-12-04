@@ -54,6 +54,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -126,6 +128,12 @@ fun WalletScreen(
   onRefreshWallet: ((Boolean, String) -> Unit) -> Unit,
   onSaveUpi: (UpiProvider, String, (Boolean, String) -> Unit) -> Unit,
   onDeleteUpi: (String, (Boolean, String) -> Unit) -> Unit,
+  onToggleUpiEnabled: (String, Boolean, (Boolean, String) -> Unit) -> Unit = { _, _, cb ->
+    cb(false, "UPI status toggle unavailable.")
+  },
+  onVerifyUpi: (String, (Boolean, String) -> Unit) -> Unit = { _, cb ->
+    cb(false, "UPI verification unavailable.")
+  },
   onSubmitDeposit: (Double, (Boolean, String) -> Unit) -> Unit,
   onSubmitPayout: (Double, String, (Boolean, String) -> Unit) -> Unit,
   onOpenNotifications: () -> Unit,
@@ -139,7 +147,10 @@ fun WalletScreen(
   var upiInput by remember { mutableStateOf("") }
   var amountInput by remember { mutableStateOf("") }
   var selectedUpiId by remember(state.upiAccounts) {
-    mutableStateOf(state.upiAccounts.firstOrNull()?.id.orEmpty())
+    mutableStateOf(
+      state.upiAccounts.firstOrNull { it.isActiveAndVerified() }?.id
+        ?: state.upiAccounts.firstOrNull()?.id.orEmpty()
+    )
   }
   var modalError by remember { mutableStateOf<String?>(null) }
   var modalLoading by remember { mutableStateOf(false) }
@@ -435,6 +446,18 @@ fun WalletScreen(
               savedAccounts = savedForProvider,
               onAddClick = { openModal(WalletModalType.UPI, provider) },
               onDeleteClick = { account -> pendingDeleteUpi = account },
+              onToggleEnabled = { account, enabled ->
+                onToggleUpiEnabled(account.id, enabled) { ok, msg ->
+                  statusIsError = !ok
+                  statusMessage = msg
+                }
+              },
+              onVerifyClick = { account ->
+                onVerifyUpi(account.id) { ok, msg ->
+                  statusIsError = !ok
+                  statusMessage = msg
+                }
+              },
             )
           }
         }
@@ -934,8 +957,21 @@ fun WalletScreen(
                 modalError = MINIMUM_WITHDRAWAL_ERROR
                 return@Button
               }
-              if (selectedUpiId.isBlank() || state.upiAccounts.none { it.id == selectedUpiId }) {
+              val selectedTarget = state.upiAccounts.firstOrNull { it.id == selectedUpiId }
+              if (selectedTarget == null) {
                 modalError = "Please select a saved UPI ID first."
+                return@Button
+              }
+              if (!selectedTarget.isEnabled) {
+                modalError = "Selected UPI ID is disabled. Enable it before withdrawing."
+                return@Button
+              }
+              if (selectedTarget.isExpired()) {
+                modalError = "UPI verification has expired. Please re-verify before withdrawing."
+                return@Button
+              }
+              if (!selectedTarget.isVerified) {
+                modalError = "Selected UPI ID must be verified before withdrawing."
                 return@Button
               }
               modalLoading = true
@@ -1005,6 +1041,8 @@ private fun UpiProviderRow(
   savedAccounts: List<UpiAccount>,
   onAddClick: () -> Unit,
   onDeleteClick: (UpiAccount) -> Unit,
+  onToggleEnabled: (UpiAccount, Boolean) -> Unit,
+  onVerifyClick: (UpiAccount) -> Unit,
 ) {
   Row(
     modifier = Modifier.fillMaxWidth().testTag("wallet_provider_row_${provider.id}"),
@@ -1015,7 +1053,7 @@ private fun UpiProviderRow(
 
     Column(
       modifier = Modifier.weight(1f),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       Text(
         text = provider.displayName,
@@ -1024,34 +1062,121 @@ private fun UpiProviderRow(
       )
 
       savedAccounts.forEach { account ->
-        Row(
+        val expired = account.isExpired()
+        val verifiedAndActive = account.isActiveAndVerified()
+        val statusLabel =
+          when {
+            !account.isEnabled -> "Disabled"
+            expired -> "Expired"
+            account.isVerified -> "Verified"
+            else -> "Unverified"
+          }
+        val statusColor =
+          when {
+            verifiedAndActive -> TurqSuccess
+            !account.isEnabled -> TurqTextSecondary
+            expired -> PnpError
+            else -> Color(0xFFB45309)
+          }
+        val statusBg =
+          when {
+            verifiedAndActive -> TurqSuccessBg
+            !account.isEnabled -> TurqBackgroundSecondary
+            expired -> PnpErrorBg
+            else -> Color(0xFFFEF3C7)
+          }
+
+        Column(
           modifier =
             Modifier
               .fillMaxWidth()
               .clip(RoundedCornerShape(8.dp))
               .background(TurqSoft)
               .border(1.dp, TurqBorder, RoundedCornerShape(8.dp))
-              .padding(horizontal = 8.dp, vertical = 4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+              .padding(horizontal = 8.dp, vertical = 6.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          Text(
-            text = account.upiId,
-            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
-            color = TurqTextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-          )
-          IconButton(
-            onClick = { onDeleteClick(account) },
-            modifier = Modifier.size(32.dp).testTag("wallet_delete_upi_${account.id}"),
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            Icon(
-              imageVector = Icons.Default.DeleteOutline,
-              contentDescription = "Delete ${account.upiId}",
-              tint = PnpError,
-              modifier = Modifier.size(18.dp),
+            Text(
+              text = account.upiId,
+              style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+              color = TurqTextPrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Surface(shape = RoundedCornerShape(50), color = statusBg) {
+              Text(
+                text = statusLabel,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = statusColor,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              )
+            }
+            IconButton(
+              onClick = { onDeleteClick(account) },
+              modifier = Modifier.size(32.dp).testTag("wallet_delete_upi_${account.id}"),
+            ) {
+              Icon(
+                imageVector = Icons.Default.DeleteOutline,
+                contentDescription = "Delete ${account.upiId}",
+                tint = PnpError,
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Text(
+                text = if (account.isEnabled) "Enabled" else "Disabled",
+                style = MaterialTheme.typography.labelSmall,
+                color = TurqTextSecondary,
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Switch(
+                checked = account.isEnabled,
+                onCheckedChange = { checked -> onToggleEnabled(account, checked) },
+                colors =
+                  SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = TurqPrimary,
+                  ),
+                modifier = Modifier.testTag("wallet_toggle_upi_${account.id}"),
+              )
+            }
+            if (!account.isVerified || expired) {
+              OutlinedButton(
+                onClick = { onVerifyClick(account) },
+                border = BorderStroke(1.dp, TurqPrimary),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.heightIn(min = 34.dp).testTag("wallet_verify_upi_${account.id}"),
+              ) {
+                Text(
+                  text = if (expired) "Re-verify" else "Verify",
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                )
+              }
+            }
+          }
+
+          if (account.verificationMessage.isNotBlank() && (!account.isVerified || expired)) {
+            Text(
+              text = account.verificationMessage,
+              style = MaterialTheme.typography.labelSmall,
+              color = if (expired) PnpError else TurqTextSecondary,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }

@@ -100,9 +100,9 @@ class PaymentAndOrderRobolectricTest {
         payeeName = "Pragesh Anuragi",
         ifscCode = "PUNB0479700",
         paymentType = "IMPS",
-        payoutWallet = "Mobikwik",
-        payoutAccount = "ACCT-0087",
-        payoutUpi = "arjun@pnpupi",
+        payoutWallet = "SBI Verified",
+        payoutAccount = "••••5506 (SBIN0001234)",
+        payoutUpi = "priya@okicici",
         status = OrderStatus.AWAITING_PAYMENT,
         createdAt = "2026-11-26 07:25",
       )
@@ -117,12 +117,6 @@ class PaymentAndOrderRobolectricTest {
           onAttachReceipt = { _, _, _ -> },
           onCancelOrder = {},
           onContinueOrder = {},
-          onUpdateOrderPaymentDetails = { _, _, _, wallet, _, _ ->
-            uiState =
-              uiState.copy(
-                orders = listOf(uiState.orders.first().copy(payoutWallet = wallet))
-              )
-          },
           onShowMessage = {},
           onBack = {},
         )
@@ -132,6 +126,7 @@ class PaymentAndOrderRobolectricTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithText("Order").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("order_edit_details_button").assertDoesNotExist()
     scrollToText("INR 200.00")
     composeTestRule.onNodeWithText("INR 200.00").assertIsDisplayed()
     composeTestRule.onNodeWithText("Expire: 15:00").assertIsDisplayed()
@@ -143,7 +138,7 @@ class PaymentAndOrderRobolectricTest {
     composeTestRule.onNodeWithText("PUNB0479700").assertIsDisplayed()
     scrollToText("Payout Wallet:")
     composeTestRule.onNodeWithText("Payout Wallet:").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Mobikwik").assertIsDisplayed()
+    composeTestRule.onNodeWithText("SBI Verified").assertIsDisplayed()
 
     scrollToTag("order_upload_voucher_button")
     composeTestRule.onNodeWithTag("order_upload_voucher_button").assertIsDisplayed()
@@ -165,9 +160,9 @@ class PaymentAndOrderRobolectricTest {
         payeeName = "Pragesh Anuragi",
         ifscCode = "PUNB0479700",
         paymentType = "IMPS",
-        payoutWallet = "Mobikwik",
-        payoutAccount = "ACCT-0087",
-        payoutUpi = "arjun@pnpupi",
+        payoutWallet = "SBI Verified",
+        payoutAccount = "••••5506 (SBIN0001234)",
+        payoutUpi = "priya@okicici",
         status = OrderStatus.AWAITING_PAYMENT,
         createdAt = "2026-11-28 00:00",
       )

@@ -21,6 +21,7 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("String", "AUTH_API_BASE_URL", "\"\"")
+    buildConfigField("String", "PNP_APK_DOWNLOAD_URL", "\"\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

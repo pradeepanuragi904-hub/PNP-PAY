@@ -94,6 +94,7 @@ class CoreOperationsEngine {
     ifscCode: String,
     bankName: String,
     securityVerified: Boolean,
+    allowModifyByAdmin: Boolean = false,
     nowMs: Long = System.currentTimeMillis(),
   ): EngineResult =
     synchronized(lock) {
@@ -101,6 +102,11 @@ class CoreOperationsEngine {
         return EngineResult.Error("Account is frozen. Contact administrator.")
       }
       val hasExisting = state.bankAccounts.any { it.userId == userId }
+      if (hasExisting && !allowModifyByAdmin) {
+        return EngineResult.Error(
+          "Linked bank account details are locked. Only an authorized administrator can update bank details."
+        )
+      }
       if (hasExisting && !securityVerified) {
         return EngineResult.Error("Security verification is required before modifying saved bank details.")
       }
@@ -167,6 +173,12 @@ class CoreOperationsEngine {
     userId: String,
     upiId: String,
     providerName: String = "UPI",
+    verificationStatus: BankAccountVerificationStatus = BankAccountVerificationStatus.PENDING_VERIFICATION,
+    isEnabled: Boolean = true,
+    verifiedAtEpochMs: Long? = null,
+    verificationExpiresAtEpochMs: Long? = null,
+    verificationProvider: String = "",
+    verificationMessage: String = "",
     nowMs: Long = System.currentTimeMillis(),
   ): EngineResult =
     synchronized(lock) {
@@ -176,7 +188,22 @@ class CoreOperationsEngine {
       }
       val existing = state.upiDetails.firstOrNull { it.userId == userId && it.upiId.equals(cleanUpi, true) }
       if (existing != null) {
-        return EngineResult.Success("UPI detail already saved.", existing.id)
+        val updated =
+          existing.copy(
+            providerName = providerName.trim().ifBlank { existing.providerName },
+            verificationStatus = verificationStatus,
+            isEnabled = isEnabled,
+            verifiedAtEpochMs = verifiedAtEpochMs ?: existing.verifiedAtEpochMs,
+            verificationExpiresAtEpochMs =
+              verificationExpiresAtEpochMs ?: existing.verificationExpiresAtEpochMs,
+            verificationProvider = verificationProvider.ifBlank { existing.verificationProvider },
+            verificationMessage = verificationMessage.ifBlank { existing.verificationMessage },
+          )
+        state =
+          state.copy(
+            upiDetails = state.upiDetails.map { if (it.id == existing.id) updated else it }
+          )
+        return EngineResult.Success("UPI detail updated.", existing.id)
       }
       val rec =
         UserUpiDetail(
@@ -184,8 +211,13 @@ class CoreOperationsEngine {
           userId = userId,
           upiId = cleanUpi,
           providerName = providerName.trim().ifBlank { "UPI" },
-          verificationStatus = BankAccountVerificationStatus.VERIFIED,
+          verificationStatus = verificationStatus,
           isPrimary = state.upiDetails.none { it.userId == userId },
+          isEnabled = isEnabled,
+          verifiedAtEpochMs = verifiedAtEpochMs,
+          verificationExpiresAtEpochMs = verificationExpiresAtEpochMs,
+          verificationProvider = verificationProvider,
+          verificationMessage = verificationMessage,
           createdAt = formatTs(nowMs),
           createdAtEpochMs = nowMs,
         )
@@ -653,10 +685,37 @@ class CoreOperationsEngine {
           if (!isValidUpiId(upiId)) {
             return EngineResult.Error("Enter a valid UPI ID.")
           }
+          val matched =
+            state.upiDetails.firstOrNull {
+              it.userId == userId && it.upiId.equals(upiId.trim(), ignoreCase = true)
+            }
+          if (matched == null) {
+            return EngineResult.Error("Verify and save your UPI ID (${upiId.trim()}) before withdrawing.")
+          }
+          if (!matched.isEnabled) {
+            return EngineResult.Error("UPI ID (${matched.upiId}) is disabled. Enable it before withdrawing.")
+          }
+          if (matched.isExpired(nowMs)) {
+            return EngineResult.Error("UPI ID (${matched.upiId}) verification has expired. Re-verify it before withdrawing.")
+          }
+          if (matched.verificationStatus != BankAccountVerificationStatus.VERIFIED) {
+            return EngineResult.Error("UPI ID (${matched.upiId}) must be verified before withdrawing.")
+          }
         }
         ManualWithdrawalMethod.UPI_QR -> {
           if (!isValidUpiId(upiId) && qrPayload.trim().length < 6) {
             return EngineResult.Error("Valid UPI ID or QR payload required for UPI QR withdrawal.")
+          }
+          if (upiId.isNotBlank()) {
+            val matched =
+              state.upiDetails.firstOrNull {
+                it.userId == userId && it.upiId.equals(upiId.trim(), ignoreCase = true)
+              }
+            if (matched == null || !matched.isEnabled || matched.isExpired(nowMs) ||
+              matched.verificationStatus != BankAccountVerificationStatus.VERIFIED
+            ) {
+              return EngineResult.Error("UPI ID (${upiId.trim()}) must be enabled and verified before withdrawing.")
+            }
           }
         }
       }

@@ -28,9 +28,12 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() && (
-        (request.auth.token.email == 'elonemqx01@gmail.com' &&
+        ('email' in request.auth.token &&
+         request.auth.token.email == 'elonemqx01@gmail.com' &&
+         'email_verified' in request.auth.token &&
          request.auth.token.email_verified == true) ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        exists(/databases/$(database)/documents/adminUsers/$(request.auth.uid))
       );
     }
 
@@ -87,6 +90,12 @@ service cloud.firestore {
              isOptionalNonNegativeNumber(data, 'dailyAddingInr') &&
              (!('claimedDailyReward' in data) || data.claimedDailyReward is bool) &&
              (!('registrationCashbackCredited' in data) || data.registrationCashbackCredited is bool) &&
+             isOptionalString(data, 'referredByUserId', 128) &&
+             isOptionalString(data, 'referredByCode', 64) &&
+             (!('role' in data) || data.role in ['USER', 'ADMIN', 'OWNER']) &&
+             (!('accountFrozen' in data) || data.accountFrozen is bool) &&
+             isOptionalNonNegativeNumber(data, 'reservedWithdrawalInr') &&
+             isOptionalString(data, 'lastReferralBonusId', 128) &&
              (!('claimedLifetimeRewards' in data) || (
                data.claimedLifetimeRewards is list &&
                data.claimedLifetimeRewards.size() <= 20 &&
@@ -167,13 +176,19 @@ service cloud.firestore {
     function isValidSavedUpiAccount(data, userId) {
       return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
              data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 40 &&
-             data.upiId is string && data.upiId.size() >= 3 && data.upiId.size() <= 100;
+             data.upiId is string && data.upiId.size() >= 3 && data.upiId.size() <= 100 &&
+             (!('verified' in data) || data.verified is bool) &&
+             (!('enabled' in data) || data.enabled is bool) &&
+             isOptionalNonNegativeInt(data, 'verifiedAtEpochMs') &&
+             isOptionalNonNegativeInt(data, 'verificationExpiresAtEpochMs') &&
+             isOptionalString(data, 'verificationProvider', 64) &&
+             isOptionalString(data, 'verificationMessage', 240);
     }
 
     // 1. User Account Document (/users/{userId})
     match /users/{userId} {
       allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
-      allow list: if false; // Never allow scraping or listing all user documents
+      allow list: if isAdmin();
 
       allow create: if isOwner(userId) &&
                        isValidId(userId) &&
@@ -191,8 +206,13 @@ service cloud.firestore {
                          'redeemedCoins', 'totalDepositsInr', 'totalRedemptionsInr',
                          'totalPurchasesInr', 'lifetimeAddingInr', 'dailyAddingInr',
                          'claimedDailyReward', 'claimedLifetimeRewards',
-                         'registrationCashbackCredited', 'createdAt', 'updatedAt'
+                         'registrationCashbackCredited', 'referredByUserId', 'referredByCode',
+                         'role', 'accountFrozen', 'reservedWithdrawalInr', 'lastReferralBonusId',
+                         'createdAt', 'updatedAt'
                        ]) &&
+                       (!('role' in incoming()) || incoming().role == 'USER') &&
+                       (!('accountFrozen' in incoming()) || incoming().accountFrozen == false) &&
+                       (!('reservedWithdrawalInr' in incoming()) || incoming().reservedWithdrawalInr == 0) &&
                        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        isValidUserAccount(incoming(), userId) &&
@@ -210,7 +230,6 @@ service cloud.firestore {
                        );
 
       allow update: if isValidId(userId) &&
-                       isValidUserAccount(incoming(), userId) &&
                        incoming().uid == existing().uid &&
                        incoming().pnpAccountId == existing().pnpAccountId &&
                        incoming().createdAt == existing().createdAt &&
@@ -222,35 +241,64 @@ service cloud.firestore {
                        ) &&
                        (
                          (isOwner(userId) && (
-                           // Action: Update Preferences & Profile Metadata
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'displayName', 'mobileNumber', 'payoutWallet', 'payoutAccount',
-                             'payoutUpi', 'avatarPath', 'preferredCurrency', 'selectedUsdtNetwork',
-                             'scoreTier', 'scoreConversionRate', 'updatedAt'
-                           ]) ||
-                           // Action: Sync Wallet/Reward Ledger Counters
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'balanceInr', 'balanceUsdt', 'previewRewardInr', 'actualPayableRewardInr',
-                             'previewPendingInr', 'currentScore', 'redeemedPoints', 'coins',
-                             'redeemedCoins', 'totalDepositsInr', 'totalRedemptionsInr',
-                             'totalPurchasesInr', 'lifetimeAddingInr', 'dailyAddingInr',
-                             'claimedDailyReward', 'claimedLifetimeRewards', 'preferredCurrency',
-                             'selectedUsdtNetwork', 'updatedAt'
-                           ])
+                           // Action 1: Update Preferences & Avatar ONLY (payoutWallet/payoutAccount/payoutUpi are LOCKED)
+                           (incoming().diff(existing()).affectedKeys().hasOnly([
+                              'avatarPath', 'preferredCurrency', 'selectedUsdtNetwork',
+                              'scoreTier', 'scoreConversionRate', 'updatedAt'
+                            ]) &&
+                            isValidCurrency(incoming().preferredCurrency) &&
+                            isValidUsdtNetwork(incoming().selectedUsdtNetwork) &&
+                            isOptionalString(incoming(), 'avatarPath', 512) &&
+                            isOptionalString(incoming(), 'scoreTier', 64) &&
+                            (!('scoreConversionRate' in incoming()) || (incoming().scoreConversionRate is number && incoming().scoreConversionRate > 0))) ||
+                           // Action 2: One-time referral attribution binding
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['referredByUserId', 'referredByCode', 'updatedAt']) &&
+                            (!('referredByUserId' in existing()) || existing().referredByUserId == '') &&
+                            incoming().referredByUserId is string && incoming().referredByUserId.size() > 0 &&
+                            incoming().referredByUserId.size() <= 128 &&
+                            incoming().referredByUserId != userId &&
+                            isOptionalString(incoming(), 'referredByCode', 64)) ||
+                           // Action 3: Reserve funds for manual withdrawal (total available + reserved cannot increase)
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['balanceInr', 'balanceUsdt', 'reservedWithdrawalInr', 'updatedAt']) &&
+                            incoming().balanceInr is number && incoming().balanceInr >= 0 &&
+                            incoming().balanceUsdt is number && incoming().balanceUsdt >= 0 &&
+                            incoming().reservedWithdrawalInr is number && incoming().reservedWithdrawalInr >= 0 &&
+                            incoming().balanceInr < existing().balanceInr &&
+                            (
+                              (!('reservedWithdrawalInr' in existing()) &&
+                               incoming().reservedWithdrawalInr > 0 &&
+                               (incoming().balanceInr + incoming().reservedWithdrawalInr) <= (existing().balanceInr + 0.01)) ||
+                              (('reservedWithdrawalInr' in existing()) &&
+                               incoming().reservedWithdrawalInr > existing().reservedWithdrawalInr &&
+                               (incoming().balanceInr + incoming().reservedWithdrawalInr) <= (existing().balanceInr + existing().reservedWithdrawalInr + 0.01))
+                            )) ||
+                           // Action 4: Atomic ₹400 referral bonus settlement paired with new ledger entry
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['balanceInr', 'balanceUsdt', 'lastReferralBonusId', 'updatedAt']) &&
+                            incoming().balanceInr is number && incoming().balanceInr >= 0 &&
+                            incoming().balanceUsdt is number && incoming().balanceUsdt >= 0 &&
+                            incoming().lastReferralBonusId is string && incoming().lastReferralBonusId.size() > 0 &&
+                            incoming().lastReferralBonusId.size() <= 128 &&
+                            (!('lastReferralBonusId' in existing()) || existing().lastReferralBonusId != incoming().lastReferralBonusId) &&
+                            incoming().balanceInr >= existing().balanceInr + 399.99 &&
+                            incoming().balanceInr <= existing().balanceInr + 400.01 &&
+                            existsAfter(/databases/$(database)/documents/referralBonusLedger/$(incoming().lastReferralBonusId)))
                          )) ||
-                         // Action: Admin settling exact ₹400 referral bonus onto referrer's existing wallet
+                         // Action 5: Admin balance, freeze, or ₹400 referral settlement updates
                          (isAdmin() &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['balanceInr', 'balanceUsdt', 'updatedAt']) &&
-                          incoming().balanceInr >= existing().balanceInr + 399.99 &&
-                          incoming().balanceInr <= existing().balanceInr + 400.01)
+                          incoming().balanceInr is number && incoming().balanceInr >= 0 &&
+                          incoming().balanceUsdt is number && incoming().balanceUsdt >= 0 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'balanceInr', 'balanceUsdt', 'reservedWithdrawalInr',
+                            'accountFrozen', 'lastReferralBonusId', 'role', 'updatedAt'
+                          ]))
                        );
 
       allow delete: if false;
 
       // 2. Orders Subcollection (/users/{userId}/orders/{orderId})
       match /orders/{orderId} {
-        allow get: if isOwner(userId) && isValidId(orderId);
-        allow list: if isOwner(userId);
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(orderId);
+        allow list: if isOwner(userId) || isAdmin();
 
         allow create: if isOwner(userId) &&
                          isValidId(orderId) &&
@@ -270,9 +318,7 @@ service cloud.firestore {
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          isValidPnpOrder(incoming(), userId);
 
-        allow update: if isOwner(userId) &&
-                         isValidId(orderId) &&
-                         isValidPnpOrder(incoming(), userId) &&
+        allow update: if isValidId(orderId) &&
                          incoming().userId == existing().userId &&
                          incoming().orderCode == existing().orderCode &&
                          incoming().inrAmount == existing().inrAmount &&
@@ -280,12 +326,17 @@ service cloud.firestore {
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          !(existing().status in ['COMPLETED', 'CANCELLED']) &&
                          (
-                           // Action: Attach Receipt / Submit for Review
-                           (incoming().diff(existing()).affectedKeys().hasOnly(['voucherUri', 'hasSampleVoucher', 'status', 'expirySecondsRemaining', 'updatedAt'])) ||
-                           // Action: Update Order Payment Details
-                           (incoming().diff(existing()).affectedKeys().hasOnly(['payeeAccount', 'payeeName', 'ifscCode', 'payoutWallet', 'payoutAccount', 'payoutUpi', 'updatedAt'])) ||
-                           // Action: Cancel or Expire Order
-                           (incoming().status == 'CANCELLED' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'expirySecondsRemaining', 'updatedAt']))
+                           (isOwner(userId) &&
+                            isValidPnpOrder(incoming(), userId) &&
+                            (
+                              // Action: Attach Receipt / Submit for Review
+                              (incoming().diff(existing()).affectedKeys().hasOnly(['voucherUri', 'hasSampleVoucher', 'status', 'expirySecondsRemaining', 'updatedAt'])) ||
+                              // Action: Cancel or Expire Order
+                              (incoming().status == 'CANCELLED' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'expirySecondsRemaining', 'updatedAt']))
+                            )) ||
+                           // Action: Admin ONLY may update order bank/payout details
+                           (isAdmin() &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['payeeAccount', 'payeeName', 'ifscCode', 'payoutWallet', 'payoutAccount', 'payoutUpi', 'updatedAt']))
                          );
 
         allow delete: if isOwner(userId) && isValidId(orderId);
@@ -422,19 +473,43 @@ service cloud.firestore {
                            'userId', 'provider', 'upiId', 'createdAt', 'updatedAt'
                          ]) &&
                          incoming().keys().hasOnly([
-                           'userId', 'provider', 'upiId', 'createdAt', 'updatedAt'
+                           'userId', 'provider', 'upiId', 'verified', 'enabled',
+                           'verifiedAtEpochMs', 'verificationExpiresAtEpochMs',
+                           'verificationProvider', 'verificationMessage', 'createdAt', 'updatedAt'
                          ]) &&
+                         (!('verified' in incoming()) || incoming().verified == false) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          isValidSavedUpiAccount(incoming(), userId);
 
-        allow update: if isOwner(userId) &&
-                         isValidId(upiAccountId) &&
-                         isValidSavedUpiAccount(incoming(), userId) &&
+        allow update: if isValidId(upiAccountId) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['provider', 'upiId', 'updatedAt']);
+                         (
+                           (isOwner(userId) &&
+                            isValidSavedUpiAccount(incoming(), userId) &&
+                            (
+                              // Action 1: Toggle enabled flag only (verification state untouched)
+                              (incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'updatedAt'])) ||
+                              // Action 2: Edit provider or UPI ID (always resets verified to false)
+                              (incoming().diff(existing()).affectedKeys().hasOnly(['provider', 'upiId', 'verified', 'updatedAt']) &&
+                               incoming().verified == false) ||
+                              // Action 3: Apply backend verification outcome with provider & expiry metadata
+                              (incoming().diff(existing()).affectedKeys().hasOnly([
+                                'verified', 'enabled', 'verifiedAtEpochMs', 'verificationExpiresAtEpochMs',
+                                'verificationProvider', 'verificationMessage', 'updatedAt'
+                              ]) &&
+                               incoming().verified is bool &&
+                               'verificationProvider' in incoming() && incoming().verificationProvider is string && incoming().verificationProvider.size() > 0 &&
+                               (!incoming().verified || (
+                                 'verifiedAtEpochMs' in incoming() && incoming().verifiedAtEpochMs is int &&
+                                 'verificationExpiresAtEpochMs' in incoming() && incoming().verificationExpiresAtEpochMs is int &&
+                                 incoming().verificationExpiresAtEpochMs > incoming().verifiedAtEpochMs
+                               )))
+                            )) ||
+                           isAdmin()
+                         );
 
         allow delete: if isOwner(userId) && isValidId(upiAccountId);
       }
@@ -549,7 +624,7 @@ service cloud.firestore {
                             (incoming().verifiedCumulativeDepositInr >= 10000 && incoming().status == 'QUALIFIED')
                           )) ||
                          // Action 2: Referrer or Admin atomically settles ₹400 bonus once qualified
-                         ((isAdmin() || (isSignedIn() && existing().referrerUid == request.auth.uid)) &&
+                         (((isSignedIn() && existing().referrerUid == request.auth.uid) || isAdmin()) &&
                           existing().bonusCredited == false &&
                           existing().status != 'REJECTED' &&
                           existing().verifiedCumulativeDepositInr >= 10000 &&
@@ -595,7 +670,7 @@ service cloud.firestore {
                        ]) &&
                        bonusId == ('refbonus_' + incoming().referralId) &&
                        !exists(/databases/$(database)/documents/referralBonusLedger/$(bonusId)) &&
-                       (isAdmin() || incoming().referrerUid == request.auth.uid) &&
+                       (incoming().referrerUid == request.auth.uid || isAdmin()) &&
                        incoming().amountInr == 400 &&
                        incoming().status == 'SUCCESS' &&
                        get(/databases/$(database)/documents/referrals/$(incoming().referralId)).data.referrerUid == incoming().referrerUid &&
@@ -650,6 +725,196 @@ service cloud.firestore {
                        getAfter(/databases/$(database)/documents/users/$(userId)/transactions/$(incoming().transactionId)).data.tab == 'RECEIVE' &&
                        getAfter(/databases/$(database)/documents/users/$(userId)/transactions/$(incoming().transactionId)).data.currency == 'INR';
 
+      allow update, delete: if false;
+    }
+
+    // 12. Admin Users Registry (/adminUsers/{adminUid})
+    match /adminUsers/{adminUid} {
+      allow get: if isOwner(adminUid) || isAdmin();
+      allow list, write: if false;
+    }
+
+    // 13. Global App Configuration (/appConfiguration/{configId})
+    match /appConfiguration/{configId} {
+      allow get, list: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // 14. User Linked Bank Accounts (/userBankAccounts/{bankId})
+    // Users may link their initial bank account once; all subsequent updates or deletions are Admin-only.
+    match /userBankAccounts/{bankId} {
+      allow get, list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(bankId) &&
+                       incoming().keys().hasAll([
+                         'id', 'userId', 'accountHolderName', 'accountNumber',
+                         'ifscCode', 'bankName', 'verificationStatus', 'isPrimary'
+                       ]) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().accountHolderName is string && incoming().accountHolderName.size() >= 2 && incoming().accountHolderName.size() <= 80 &&
+                       incoming().accountNumber is string && incoming().accountNumber.matches('^[0-9]{9,18}$') &&
+                       incoming().ifscCode is string && incoming().ifscCode.matches('^[A-Z]{4}0[A-Z0-9]{6}$') &&
+                       incoming().bankName is string && incoming().bankName.size() >= 2 && incoming().bankName.size() <= 80;
+
+      allow update, delete: if isAdmin();
+    }
+
+    // 15. Marketplace User UPI Details (/userUpiDetails/{upiId})
+    match /userUpiDetails/{upiId} {
+      allow get, list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(upiId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().upiId is string && incoming().upiId.size() >= 3 && incoming().upiId.size() <= 100 &&
+                       incoming().verificationStatus == 'PENDING_VERIFICATION' &&
+                       (!('enabled' in incoming()) || incoming().enabled is bool);
+
+      allow update: if isAdmin() || (
+                       isSignedIn() &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().upiId == existing().upiId &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['enabled']) ||
+                         (
+                           incoming().verificationStatus in ['PENDING_VERIFICATION', 'VERIFIED'] &&
+                           'verificationProvider' in incoming() && incoming().verificationProvider is string && incoming().verificationProvider.size() > 0 &&
+                           (incoming().verificationStatus != 'VERIFIED' || (
+                             'verifiedAtEpochMs' in incoming() && incoming().verifiedAtEpochMs is int &&
+                             'verificationExpiresAtEpochMs' in incoming() && incoming().verificationExpiresAtEpochMs is int &&
+                             incoming().verificationExpiresAtEpochMs > incoming().verifiedAtEpochMs
+                           ))
+                         )
+                       )
+                     );
+
+      allow delete: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+    }
+
+    // 16. Deposit Requests (/deposits/{depositId})
+    match /deposits/{depositId} {
+      allow get, list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(depositId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().amountInr is number && incoming().amountInr >= 100 && incoming().amountInr <= 100000;
+
+      allow update, delete: if isAdmin();
+    }
+
+    // 17. Managed Withdrawal Requests (/withdrawals/{withdrawalId})
+    match /withdrawals/{withdrawalId} {
+      allow get, list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(withdrawalId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().isAutomatic == false &&
+                       incoming().status == 'PENDING' &&
+                       incoming().amountInr is number && incoming().amountInr > 0;
+
+      allow update: if isAdmin() || (
+                       isSignedIn() &&
+                       existing().userId != request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().amountInr == existing().amountInr &&
+                       incoming().bankAccountNumber == existing().bankAccountNumber &&
+                       incoming().ifscCode == existing().ifscCode &&
+                       incoming().accountHolderName == existing().accountHolderName &&
+                       incoming().upiId == existing().upiId &&
+                       existing().status in ['AVAILABLE', 'CLAIMED'] &&
+                       incoming().status in ['CLAIMED', 'PAID_PENDING_ADMIN_APPROVAL']
+                     );
+
+      allow delete: if false;
+    }
+
+    // 18. Public Order List (/publicOrders/{orderId})
+    match /publicOrders/{orderId} {
+      allow get, list: if isSignedIn();
+      allow create, delete: if isAdmin();
+
+      allow update: if isAdmin() || (
+                       isSignedIn() &&
+                       existing().ownerUserId != request.auth.uid &&
+                       incoming().ownerUserId == existing().ownerUserId &&
+                       incoming().withdrawalId == existing().withdrawalId &&
+                       incoming().amountInr == existing().amountInr &&
+                       incoming().bankAccountNumber == existing().bankAccountNumber &&
+                       incoming().ifscCode == existing().ifscCode &&
+                       incoming().accountHolderName == existing().accountHolderName &&
+                       incoming().upiId == existing().upiId &&
+                       (
+                         (existing().status == 'AVAILABLE' &&
+                          incoming().status == 'CLAIMED' &&
+                          incoming().claimedByUserId == request.auth.uid) ||
+                         (existing().status == 'CLAIMED' &&
+                          existing().claimedByUserId == request.auth.uid &&
+                          incoming().status == 'PAID_PENDING_ADMIN_APPROVAL' &&
+                          incoming().claimedByUserId == request.auth.uid)
+                       )
+                     );
+    }
+
+    // 19. Order Payment Proof Transactions (/paymentTransactions/{paymentTxId})
+    match /paymentTransactions/{paymentTxId} {
+      allow get, list: if isAdmin() || (
+        isSignedIn() && (
+          existing().payerUserId == request.auth.uid ||
+          existing().receiverUserId == request.auth.uid
+        )
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(paymentTxId) &&
+                       incoming().payerUserId == request.auth.uid &&
+                       incoming().receiverUserId != request.auth.uid &&
+                       incoming().status == 'PAYMENT_PENDING' &&
+                       incoming().amountInr is number && incoming().amountInr > 0;
+
+      allow update, delete: if isAdmin();
+    }
+
+    // 20. Immutable Wallet Ledger (/walletLedger/{ledgerId})
+    match /walletLedger/{ledgerId} {
+      allow get, list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isAdmin() || (
+                       isSignedIn() &&
+                       isValidId(ledgerId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().entryType == 'WITHDRAWAL_RESERVE' &&
+                       incoming().direction == 'DEBIT' &&
+                       incoming().amountInr is number && incoming().amountInr > 0
+                     );
+
+      allow update, delete: if false;
+    }
+
+    // 21. Admin Approvals (/adminApprovals/{approvalId})
+    match /adminApprovals/{approvalId} {
+      allow get, list, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // 22. Admin Audit Logs (/auditLogs/{auditId})
+    match /auditLogs/{auditId} {
+      allow get, list, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // 23. Payment Provider Events (/paymentProviderEvents/{eventId})
+    match /paymentProviderEvents/{eventId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() || (
+                       isSignedIn() &&
+                       isValidId(eventId) &&
+                       incoming().eventType in ['DEPOSIT_SUBMITTED', 'DEPOSIT_DUPLICATE_BLOCKED']
+                     );
       allow update, delete: if false;
     }
   }

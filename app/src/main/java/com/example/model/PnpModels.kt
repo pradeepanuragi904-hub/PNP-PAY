@@ -23,7 +23,7 @@ const val CURRENT_STATS_BASELINE_VERSION = 2
 const val DEPOSIT_POINTS_MULTIPLIER = 0.20
 const val NEW_USER_REGISTRATION_POINTS = 1000.0
 const val NEW_USER_REGISTRATION_CASHBACK_INR = 200.00
-const val REGISTRATION_CASHBACK_TITLE = "New User Registration Cashback"
+const val REGISTRATION_CASHBACK_TITLE = "Welcome Registration Bonus"
 const val REGISTRATION_CASHBACK_TX_PREFIX = "tx_reg_cb_"
 const val REGISTRATION_CASHBACK_WALLET_TX_PREFIX = "wtx_reg_cb_"
 
@@ -394,9 +394,9 @@ data class UserProfile(
   val tierLabel: String = "Standard Member",
   val invitationCode: String = "PNP-8492-INV",
   val invitationLink: String = "https://pnppay.example/invite/PNP849201",
-  val payoutWallet: String = "PNP Non-Custodial Wallet",
-  val payoutAccount: String = "ACCT-0087",
-  val payoutUpi: String = "arjun@pnpupi",
+  val payoutWallet: String = "",
+  val payoutAccount: String = "",
+  val payoutUpi: String = "",
   val avatarPath: String? = null,
 )
 
@@ -617,7 +617,19 @@ data class UpiAccount(
   val id: String,
   val provider: UpiProvider,
   val upiId: String,
-)
+  val isVerified: Boolean = false,
+  val isEnabled: Boolean = true,
+  val verifiedAtEpochMs: Long? = null,
+  val verificationExpiresAtEpochMs: Long? = null,
+  val verificationProvider: String = "",
+  val verificationMessage: String = "",
+) {
+  fun isExpired(nowEpochMs: Long = System.currentTimeMillis()): Boolean =
+    verificationExpiresAtEpochMs != null && verificationExpiresAtEpochMs <= nowEpochMs
+
+  fun isActiveAndVerified(nowEpochMs: Long = System.currentTimeMillis()): Boolean =
+    isEnabled && isVerified && !isExpired(nowEpochMs)
+}
 
 enum class WalletTxType(val label: String) {
   DEPOSIT("Pay In"),
@@ -1001,8 +1013,7 @@ const val REFERRAL_BONUS_INR = 400.0
 const val REFERRAL_DEPOSIT_TARGET_INR = 10000.0
 const val REFERRAL_INVITE_BASE_URL = "https://pnppay.example/invite"
 const val REFERRAL_CUSTOM_SCHEME_BASE = "pnppay://invite"
-const val REFERRAL_APK_DOWNLOAD_URL =
-  "https://github.com/pnppay/pnppay-android/releases/latest/download/app-debug.apk"
+const val REFERRAL_APK_DOWNLOAD_URL = ""
 const val PRIMARY_ADMIN_EMAIL = "elonemqx01@gmail.com"
 
 enum class ReferralStatus(val label: String) {
@@ -1423,3 +1434,53 @@ fun buildOrderHistoryEntries(
 
   return entries.sortedByDescending { it.createdAtEpochMs }
 }
+
+fun resolveVerifiedUserPayoutDetails(
+  state: PnpUiState,
+  nowMs: Long = System.currentTimeMillis(),
+): Triple<String, String, String> {
+  val activeUid = state.activeUserId.ifBlank { state.profile.userId }
+  val ownVerifiedBanks =
+    state.bankAccounts.filter {
+      activeUid.isNotBlank() &&
+        it.userId == activeUid &&
+        it.verificationStatus == BankAccountVerificationStatus.VERIFIED
+    }
+  val primaryBank = ownVerifiedBanks.firstOrNull { it.isPrimary } ?: ownVerifiedBanks.firstOrNull()
+  val cleanProfileAccount =
+    state.profile.payoutAccount.trim().takeIf { acc ->
+      acc.isNotBlank() && !acc.startsWith("ACCT-", ignoreCase = true)
+    }.orEmpty()
+  val resolvedPayoutAccount =
+    primaryBank?.accountNumber?.trim()?.takeIf { it.isNotEmpty() } ?: cleanProfileAccount
+
+  val activeUpiAccount = state.upiAccounts.firstOrNull { it.isActiveAndVerified(nowMs) }
+  val activeUpiDetail =
+    state.upiDetails.firstOrNull {
+      activeUid.isNotBlank() && it.userId == activeUid && it.isActiveAndVerified(nowMs)
+    }
+  val hasAnyUpiRecords =
+    state.upiAccounts.isNotEmpty() ||
+      (activeUid.isNotBlank() && state.upiDetails.any { it.userId == activeUid })
+  val cleanProfileUpi =
+    state.profile.payoutUpi.trim().takeIf { upi ->
+      upi.isNotBlank() && !upi.endsWith("@pnpupi", ignoreCase = true)
+    }.orEmpty()
+  val resolvedPayoutUpi =
+    activeUpiAccount?.upiId
+      ?: activeUpiDetail?.upiId
+      ?: if (!hasAnyUpiRecords) cleanProfileUpi else ""
+
+  val cleanProfileWallet =
+    state.profile.payoutWallet.trim().takeIf { w ->
+      w.isNotBlank() && !w.equals("PNP Non-Custodial Wallet", ignoreCase = true)
+    }.orEmpty()
+  val resolvedPayoutWallet =
+    activeUpiAccount?.provider?.displayName
+      ?: activeUpiDetail?.providerName?.takeIf { it.isNotBlank() }
+      ?: primaryBank?.bankName?.takeIf { it.isNotBlank() }
+      ?: cleanProfileWallet
+
+  return Triple(resolvedPayoutWallet, resolvedPayoutAccount, resolvedPayoutUpi)
+}
+

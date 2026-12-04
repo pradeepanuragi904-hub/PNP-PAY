@@ -791,6 +791,55 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
     }
   }
 
+  suspend fun updateUpiAccountEnabled(upiAccountId: String, enabled: Boolean): Result<Unit> {
+    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/upiAccounts/$upiAccountId"
+    return try {
+      val uid = requireUserId()
+      val docId = sanitizeFirestoreDocId(upiAccountId)
+      val ref = upiAccountsCol(uid).document(docId)
+      docPath = ref.path
+      ref.update(
+        mapOf(
+          "enabled" to enabled,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun updateUpiAccountVerification(account: UpiAccount): Result<Unit> {
+    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/upiAccounts/${account.id}"
+    return try {
+      val uid = requireUserId()
+      val docId = sanitizeFirestoreDocId(account.id.ifBlank { account.upiId })
+      val ref = upiAccountsCol(uid).document(docId)
+      docPath = ref.path
+      val updates =
+        linkedMapOf<String, Any?>(
+          "verified" to account.isVerified,
+          "enabled" to account.isEnabled,
+          "verifiedAtEpochMs" to account.verifiedAtEpochMs,
+          "verificationExpiresAtEpochMs" to account.verificationExpiresAtEpochMs,
+          "verificationProvider" to account.verificationProvider.take(64),
+          "verificationMessage" to account.verificationMessage.take(240),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        ).filterValues { it != null }.mapValues { it.value!! }
+      ref.update(updates).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
+    }
+  }
+
   suspend fun deleteUpiAccount(upiAccountId: String): Result<Unit> {
     var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/upiAccounts/$upiAccountId"
     return try {
@@ -926,45 +975,96 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
     }
   }
 
+  suspend fun markUserReferredBy(
+    referrerUid: String,
+    referrerCode: String,
+  ): Result<Unit> {
+    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+    return try {
+      val uid = requireUserId()
+      val cleanReferrerUid = referrerUid.trim()
+      val cleanCode = com.example.model.normalizeReferralCode(referrerCode)
+      require(cleanReferrerUid.isNotEmpty() && cleanReferrerUid != uid) {
+        "Invalid referrer UID."
+      }
+      val ref = userDocRef(uid)
+      docPath = ref.path
+      ref.update(
+        mapOf(
+          "referredByUserId" to cleanReferrerUid.take(128),
+          "referredByCode" to cleanCode.take(64),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
+    }
+  }
+
   suspend fun recordVerifiedDepositOnReferral(
     depositTxId: String,
     verifiedAmountInr: Double,
   ): Result<Unit> {
     val referredUid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-    if (depositTxId.isBlank() || !verifiedAmountInr.isFinite() || verifiedAmountInr <= 0.0) {
+    return recordVerifiedDepositOnReferralForUser(referredUid, depositTxId, verifiedAmountInr)
+  }
+
+  suspend fun recordVerifiedDepositOnReferralForUser(
+    referredUserId: String,
+    depositTxId: String,
+    depositAmountInr: Double,
+    createdAtLabel: String = "",
+    txStatus: TxStatus = TxStatus.SUCCESS,
+  ): Result<Unit> {
+    if (txStatus != TxStatus.SUCCESS) return Result.success(Unit)
+    val cleanReferredUid = referredUserId.trim()
+    if (cleanReferredUid.isEmpty() || depositTxId.isBlank() || !depositAmountInr.isFinite() || depositAmountInr <= 0.0) {
       return Result.success(Unit)
     }
-    val refId = sanitizeFirestoreDocId("ref_$referredUid")
+    val refId = sanitizeFirestoreDocId("ref_$cleanReferredUid")
     val refDoc = referralsCol().document(refId)
     return try {
-      db.runTransaction { tx ->
-        val snap = tx.get(refDoc)
-        if (!snap.exists()) return@runTransaction
-        val rec = snap.toObject(FirestoreReferral::class.java) ?: return@runTransaction
-        if (rec.status == com.example.model.ReferralStatus.REJECTED.name || rec.bonusCredited) {
-          return@runTransaction
-        }
-        val cleanTx = depositTxId.trim()
-        if (cleanTx in rec.creditedDepositTxIds) return@runTransaction
-
-        val nextCum = kotlin.math.round((rec.verifiedCumulativeDepositInr + verifiedAmountInr) * 100.0) / 100.0
-        val nextIds = rec.creditedDepositTxIds + cleanTx
-        val nextStatus =
-          if (nextCum + 1e-6 >= rec.targetDepositInr) {
-            com.example.model.ReferralStatus.QUALIFIED.name
-          } else {
-            com.example.model.ReferralStatus.PENDING_QUALIFICATION.name
+      val qualifiedNow =
+        db.runTransaction { tx ->
+          val snap = tx.get(refDoc)
+          if (!snap.exists()) return@runTransaction false
+          val rec = snap.toObject(FirestoreReferral::class.java) ?: return@runTransaction false
+          if (rec.status == com.example.model.ReferralStatus.REJECTED.name || rec.bonusCredited) {
+            return@runTransaction false
           }
-        tx.update(
-          refDoc,
-          mapOf(
-            "verifiedCumulativeDepositInr" to nextCum,
-            "creditedDepositTxIds" to nextIds,
-            "status" to nextStatus,
-            "updatedAt" to FieldValue.serverTimestamp(),
-          ),
-        )
-      }.await()
+          val cleanTx = depositTxId.trim()
+          if (cleanTx in rec.creditedDepositTxIds) return@runTransaction false
+
+          val nextCum = kotlin.math.round((rec.verifiedCumulativeDepositInr + depositAmountInr) * 100.0) / 100.0
+          val nextIds = rec.creditedDepositTxIds + cleanTx
+          val reachedGoal = nextCum + 1e-6 >= rec.targetDepositInr
+          val nextStatus =
+            if (reachedGoal) {
+              com.example.model.ReferralStatus.QUALIFIED.name
+            } else {
+              com.example.model.ReferralStatus.PENDING_QUALIFICATION.name
+            }
+          tx.update(
+            refDoc,
+            mapOf(
+              "verifiedCumulativeDepositInr" to nextCum,
+              "creditedDepositTxIds" to nextIds,
+              "status" to nextStatus,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+          )
+          reachedGoal && rec.complianceVerified && !rec.suspiciousFlag
+        }.await()
+      if (qualifiedNow && createdAtLabel.isNotBlank()) {
+        // Attempt atomic bonus settlement if current caller is Admin or Referrer; rules safely guard if called by referred user.
+        runCatching {
+          settleQualifiedReferralBonusAtomically(refId, createdAtLabel)
+        }
+      }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -1031,6 +1131,7 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
             mapOf(
               "balanceInr" to nextInr,
               "balanceUsdt" to nextUsdt,
+              "lastReferralBonusId" to bonusDocId,
               "updatedAt" to FieldValue.serverTimestamp(),
             ),
           )
@@ -1078,6 +1179,31 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
         )
       ).await()
       settleQualifiedReferralBonusAtomically(referralId, createdAtLabel)
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, refDoc.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun flagReferralSuspicious(
+    referralId: String,
+    reason: String,
+  ): Result<Unit> {
+    val adminUid = requireUserId()
+    val refDoc = referralsCol().document(sanitizeFirestoreDocId(referralId))
+    return try {
+      refDoc.update(
+        mapOf(
+          "suspiciousFlag" to true,
+          "suspiciousReason" to reason.trim().take(240).ifBlank { "Flagged for admin compliance review" },
+          "complianceVerified" to false,
+          "reviewedByAdminId" to adminUid,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      ).await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e

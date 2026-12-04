@@ -41,7 +41,7 @@ data class FirestoreUserAccount(
   val tierLabel: String = "Standard Member",
   val invitationCode: String = "",
   val invitationLink: String = "",
-  val payoutWallet: String = "PNP Non-Custodial Wallet",
+  val payoutWallet: String = "",
   val payoutAccount: String = "",
   val payoutUpi: String = "",
   val avatarPath: String? = null,
@@ -66,6 +66,12 @@ data class FirestoreUserAccount(
   val claimedDailyReward: Boolean = false,
   val claimedLifetimeRewards: List<String> = emptyList(),
   val registrationCashbackCredited: Boolean = false,
+  val referredByUserId: String = "",
+  val referredByCode: String = "",
+  val role: String = "USER",
+  val accountFrozen: Boolean = false,
+  val reservedWithdrawalInr: Double = 0.0,
+  val lastReferralBonusId: String? = null,
   val createdAt: Timestamp? = null,
   val updatedAt: Timestamp? = null,
 ) {
@@ -396,6 +402,12 @@ data class FirestoreUpiAccount(
   val userId: String = "",
   val provider: String = UpiProvider.PHONEPE.displayName,
   val upiId: String = "",
+  val verified: Boolean = false,
+  val enabled: Boolean = true,
+  val verifiedAtEpochMs: Long? = null,
+  val verificationExpiresAtEpochMs: Long? = null,
+  val verificationProvider: String = "",
+  val verificationMessage: String = "",
   val createdAt: Timestamp? = null,
   val updatedAt: Timestamp? = null,
 ) {
@@ -410,18 +422,30 @@ data class FirestoreUpiAccount(
       id = id,
       provider = matchedProvider,
       upiId = upiId,
+      isVerified = verified,
+      isEnabled = enabled,
+      verifiedAtEpochMs = verifiedAtEpochMs,
+      verificationExpiresAtEpochMs = verificationExpiresAtEpochMs,
+      verificationProvider = verificationProvider,
+      verificationMessage = verificationMessage,
     )
   }
 
   companion object {
     fun toCreateMap(uid: String, account: UpiAccount): Map<String, Any> =
-      linkedMapOf<String, Any>(
+      linkedMapOf<String, Any?>(
         "userId" to uid,
         "provider" to account.provider.displayName.take(40),
         "upiId" to account.upiId.trim().take(100),
+        "verified" to account.isVerified,
+        "enabled" to account.isEnabled,
+        "verifiedAtEpochMs" to account.verifiedAtEpochMs,
+        "verificationExpiresAtEpochMs" to account.verificationExpiresAtEpochMs,
+        "verificationProvider" to account.verificationProvider.take(64),
+        "verificationMessage" to account.verificationMessage.take(240),
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp(),
-      )
+      ).filterValues { it != null }.mapValues { it.value!! }
   }
 }
 

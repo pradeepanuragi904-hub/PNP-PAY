@@ -435,16 +435,21 @@ class PnpMarketplaceFirestoreRepository(private val db: FirebaseFirestore) {
     )
 
   private fun encodeUpiDetail(u: UserUpiDetail): Map<String, Any> =
-    mapOf(
-      "id" to u.id,
-      "userId" to u.userId,
-      "upiId" to u.upiId,
-      "providerName" to u.providerName,
-      "verificationStatus" to u.verificationStatus.name,
-      "isPrimary" to u.isPrimary,
-      "createdAt" to u.createdAt,
-      "createdAtEpochMs" to u.createdAtEpochMs,
-    )
+    buildMap {
+      put("id", u.id)
+      put("userId", u.userId)
+      put("upiId", u.upiId)
+      put("providerName", u.providerName)
+      put("verificationStatus", u.verificationStatus.name)
+      put("isPrimary", u.isPrimary)
+      put("enabled", u.isEnabled)
+      u.verifiedAtEpochMs?.let { put("verifiedAtEpochMs", it) }
+      u.verificationExpiresAtEpochMs?.let { put("verificationExpiresAtEpochMs", it) }
+      put("verificationProvider", u.verificationProvider)
+      put("verificationMessage", u.verificationMessage)
+      put("createdAt", u.createdAt)
+      put("createdAtEpochMs", u.createdAtEpochMs)
+    }
 
   private fun decodeUpiDetail(d: DocumentSnapshot): UserUpiDetail? =
     UserUpiDetail(
@@ -453,8 +458,13 @@ class PnpMarketplaceFirestoreRepository(private val db: FirebaseFirestore) {
       upiId = d.getString("upiId") ?: return null,
       providerName = d.getString("providerName") ?: "UPI",
       verificationStatus =
-        enumOr(d.getString("verificationStatus"), BankAccountVerificationStatus.VERIFIED),
+        enumOr(d.getString("verificationStatus"), BankAccountVerificationStatus.PENDING_VERIFICATION),
       isPrimary = d.getBoolean("isPrimary") ?: false,
+      isEnabled = d.getBoolean("enabled") ?: true,
+      verifiedAtEpochMs = d.getLong("verifiedAtEpochMs"),
+      verificationExpiresAtEpochMs = d.getLong("verificationExpiresAtEpochMs"),
+      verificationProvider = d.getString("verificationProvider").orEmpty(),
+      verificationMessage = d.getString("verificationMessage").orEmpty(),
       createdAt = d.getString("createdAt").orEmpty(),
       createdAtEpochMs = d.getLong("createdAtEpochMs") ?: 0L,
     )

@@ -33,7 +33,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -101,9 +100,6 @@ private val OrderIfscBg = Color(0xFFFFF8DC)
 private val OrderIfscText = Color(0xFFB37A00)
 private val OrderMintPillBg = Color(0xFFDBEAFE)
 
-private val SUPPORTED_PAYOUT_WALLETS =
-  listOf("Mobikwik", "PhonePe", "Freecharge", "Paytm", "MoneyView")
-
 @Composable
 fun OrderScreen(
   state: PnpUiState,
@@ -112,7 +108,6 @@ fun OrderScreen(
   onAttachReceipt: (String, String?, Boolean) -> Unit,
   onCancelOrder: (String) -> Unit,
   onContinueOrder: (String) -> Unit,
-  onUpdateOrderPaymentDetails: (String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _ -> },
   onShowMessage: (String) -> Unit,
   onBack: (() -> Unit)? = null,
 ) {
@@ -124,8 +119,6 @@ fun OrderScreen(
   var showCancelDialog by remember { mutableStateOf(false) }
   var showContinueDialog by remember { mutableStateOf(false) }
   var showReceiptChooser by remember { mutableStateOf(false) }
-  var showWalletPicker by remember { mutableStateOf(false) }
-  var showPaymentSettingsDialog by remember { mutableStateOf(false) }
 
   val photoPickerLauncher =
     rememberLauncherForActivityResult(
@@ -183,19 +176,6 @@ fun OrderScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          if (order != null) {
-            IconButton(
-              onClick = { showPaymentSettingsDialog = true },
-              modifier = Modifier.size(40.dp).testTag("order_edit_details_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Default.Edit,
-                contentDescription = "Configure Payment Details",
-                tint = OrderEmerald,
-                modifier = Modifier.size(20.dp),
-              )
-            }
-          }
           OutlinedButton(
             onClick = { showCreateOrderDialog = true },
             shape = RoundedCornerShape(10.dp),
@@ -407,7 +387,7 @@ fun OrderScreen(
               )
               HorizontalDivider(color = OrderDivider)
 
-              // Payout Wallet row with wallet badge + Change button
+              // Payout Wallet row (read-only, resolved from user's verified payout profile)
               Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -422,41 +402,32 @@ fun OrderScreen(
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                  Box(
-                    modifier =
-                      Modifier
-                        .size(24.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF1D4ED8)),
-                    contentAlignment = Alignment.Center,
-                  ) {
-                    Text(
-                      text = order.payoutWallet.take(1).uppercase().ifBlank { "M" },
-                      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                      color = Color.White,
-                    )
+                  val walletLabel = order.payoutWallet.trim()
+                  if (walletLabel.isNotBlank()) {
+                    Box(
+                      modifier =
+                        Modifier
+                          .size(24.dp)
+                          .clip(RoundedCornerShape(6.dp))
+                          .background(Color(0xFF1D4ED8)),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Text(
+                        text = walletLabel.take(1).uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                      )
+                    }
                   }
                   Text(
-                    text = order.payoutWallet.ifBlank { "Mobikwik" },
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color(0xFF202532),
+                    text = walletLabel.ifBlank { "Not configured" },
+                    style =
+                      MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (walletLabel.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
+                        fontStyle = if (walletLabel.isBlank()) FontStyle.Italic else FontStyle.Normal,
+                      ),
+                    color = if (walletLabel.isBlank()) Color(0xFFAAB3B8) else Color(0xFF202532),
                   )
-                  Surface(
-                    shape = RoundedCornerShape(50),
-                    color = OrderMintPillBg,
-                    modifier =
-                      Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable { showWalletPicker = true }
-                        .testTag("copy_payout_wallet"),
-                  ) {
-                    Text(
-                      text = "Change",
-                      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                      color = OrderEmerald,
-                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                    )
-                  }
                 }
               }
               HorizontalDivider(color = OrderDivider)
@@ -656,7 +627,7 @@ fun OrderScreen(
                 onClick = {
                   val upi = order.payoutUpi.trim()
                   if (upi.isEmpty()) {
-                    onShowMessage("UPI ID has not been configured yet. Tap Edit to configure.")
+                    onShowMessage("No enabled and verified payout UPI configured. Add and verify one in My Wallet.")
                   } else {
                     val upiUri =
                       "upi://pay?pa=${Uri.encode(upi)}" +
@@ -712,164 +683,6 @@ fun OrderScreen(
         }
       }
     }
-  }
-
-  // Payout Wallet Picker Dialog
-  if (showWalletPicker && order != null) {
-    AlertDialog(
-      onDismissRequest = { showWalletPicker = false },
-      containerColor = PnpCardWhite,
-      titleContentColor = PnpTextPrimary,
-      title = { Text("Select Payout Wallet") },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          SUPPORTED_PAYOUT_WALLETS.forEach { walletName ->
-            val selected = order.payoutWallet.equals(walletName, ignoreCase = true)
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = if (selected) OrderMintBg else PnpBackgroundSecondary,
-              border = BorderStroke(1.dp, if (selected) OrderEmerald else OrderDivider),
-              modifier =
-                Modifier
-                  .fillMaxWidth()
-                  .clip(RoundedCornerShape(12.dp))
-                  .clickable {
-                    showWalletPicker = false
-                    onUpdateOrderPaymentDetails(
-                      order.payeeAccount,
-                      order.payeeName,
-                      order.ifscCode,
-                      walletName,
-                      order.payoutAccount,
-                      order.payoutUpi,
-                    )
-                    onShowMessage("Payout wallet updated to $walletName")
-                  },
-            ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Text(
-                  text = walletName,
-                  style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                  color = PnpTextPrimary,
-                )
-                if (selected) {
-                  Icon(
-                    imageVector = Icons.Default.CheckCircle,
-                    contentDescription = "Selected",
-                    tint = OrderEmerald,
-                    modifier = Modifier.size(18.dp),
-                  )
-                }
-              }
-            }
-          }
-        }
-      },
-      confirmButton = {
-        OutlinedButton(
-          onClick = { showWalletPicker = false },
-          border = BorderStroke(1.dp, OrderEmerald),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = OrderEmerald),
-        ) {
-          Text("Close")
-        }
-      },
-    )
-  }
-
-  // Payment Details Settings Dialog (PayeeAccount, PayeeName, IFSC, Payout Wallet, Account, UPI)
-  if (showPaymentSettingsDialog && order != null) {
-    var payeeAccount by remember(order.orderCode) { mutableStateOf(order.payeeAccount) }
-    var payeeName by remember(order.orderCode) { mutableStateOf(order.payeeName) }
-    var ifsc by remember(order.orderCode) { mutableStateOf(order.ifscCode) }
-    var wallet by remember(order.orderCode) { mutableStateOf(order.payoutWallet) }
-    var payoutAccount by remember(order.orderCode) { mutableStateOf(order.payoutAccount) }
-    var payoutUpi by remember(order.orderCode) { mutableStateOf(order.payoutUpi) }
-
-    AlertDialog(
-      onDismissRequest = { showPaymentSettingsDialog = false },
-      containerColor = PnpCardWhite,
-      titleContentColor = PnpTextPrimary,
-      title = { Text("Payment & Payout Details") },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedTextField(
-            value = payeeAccount,
-            onValueChange = { payeeAccount = it },
-            label = { Text("Payee Account") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-          OutlinedTextField(
-            value = payeeName,
-            onValueChange = { payeeName = it },
-            label = { Text("Payee Name") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-          OutlinedTextField(
-            value = ifsc,
-            onValueChange = { ifsc = it },
-            label = { Text("IFSC") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-          OutlinedTextField(
-            value = wallet,
-            onValueChange = { wallet = it },
-            label = { Text("Payout Wallet") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-          OutlinedTextField(
-            value = payoutAccount,
-            onValueChange = { payoutAccount = it },
-            label = { Text("Payout Account") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-          OutlinedTextField(
-            value = payoutUpi,
-            onValueChange = { payoutUpi = it },
-            label = { Text("Payout UPI ID") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-        }
-      },
-      confirmButton = {
-        Button(
-          onClick = {
-            showPaymentSettingsDialog = false
-            onUpdateOrderPaymentDetails(
-              payeeAccount,
-              payeeName,
-              ifsc,
-              wallet,
-              payoutAccount,
-              payoutUpi,
-            )
-            onShowMessage("Payment details saved")
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = OrderEmerald, contentColor = Color.White),
-        ) {
-          Text("Save")
-        }
-      },
-      dismissButton = {
-        OutlinedButton(
-          onClick = { showPaymentSettingsDialog = false },
-          border = BorderStroke(1.dp, OrderEmerald),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = OrderEmerald),
-        ) {
-          Text("Cancel")
-        }
-      },
-    )
   }
 
   if (showReceiptChooser && order != null) {

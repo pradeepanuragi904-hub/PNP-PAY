@@ -35,6 +35,11 @@ object MarketplaceSerializer {
             "providerName" to u.providerName,
             "verificationStatus" to u.verificationStatus.name,
             "isPrimary" to u.isPrimary,
+            "isEnabled" to u.isEnabled,
+            "verifiedAtEpochMs" to u.verifiedAtEpochMs,
+            "verificationExpiresAtEpochMs" to u.verificationExpiresAtEpochMs,
+            "verificationProvider" to u.verificationProvider,
+            "verificationMessage" to u.verificationMessage,
             "createdAt" to u.createdAt,
             "createdAtEpochMs" to u.createdAtEpochMs,
           )
@@ -257,8 +262,16 @@ object MarketplaceSerializer {
           upiId = m["upiId"] as? String ?: return@mapNotNull null,
           providerName = m["providerName"] as? String ?: "UPI",
           verificationStatus =
-            enumOrDefault(m["verificationStatus"] as? String, BankAccountVerificationStatus.VERIFIED),
+            enumOrDefault(
+              m["verificationStatus"] as? String,
+              BankAccountVerificationStatus.PENDING_VERIFICATION,
+            ),
           isPrimary = m["isPrimary"] as? Boolean ?: false,
+          isEnabled = m["isEnabled"] as? Boolean ?: true,
+          verifiedAtEpochMs = (m["verifiedAtEpochMs"] as? Number)?.toLong(),
+          verificationExpiresAtEpochMs = (m["verificationExpiresAtEpochMs"] as? Number)?.toLong(),
+          verificationProvider = (m["verificationProvider"] as? String).orEmpty(),
+          verificationMessage = (m["verificationMessage"] as? String).orEmpty(),
           createdAt = m["createdAt"] as? String ?: "",
           createdAtEpochMs = (m["createdAtEpochMs"] as? Number)?.toLong() ?: 0L,
         )

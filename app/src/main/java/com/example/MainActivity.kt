@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.graphics.Color
@@ -49,7 +51,10 @@ import androidx.navigation.compose.rememberNavController
 import com.example.data.OtpPurpose
 import com.example.data.PnpPreferencesRepository
 import com.example.data.ProfilePhotoStorage
+import com.example.data.ProofImageStorage
+import com.example.data.ReferralAttributionHelper
 import com.example.firebase.PnpFirestoreRepository
+import com.example.firebase.PnpMarketplaceFirestoreRepository
 import com.example.firebase.attemptAutoSignIn
 import com.example.firebase.isFirebaseConfigured
 import com.example.firebase.signOutFromFirebase
@@ -86,25 +91,36 @@ import com.example.ui.screens.WithdrawalScreen
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpPayTheme
 import com.example.viewmodel.PnpPayViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+  private val latestIntentFlow = MutableStateFlow<Intent?>(null)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    latestIntentFlow.value = intent
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
     )
     setContent {
       PnpPayTheme {
-        PnpPayApp()
+        PnpPayApp(latestIntentFlow = latestIntentFlow)
       }
     }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    latestIntentFlow.value = intent
   }
 }
 
 @Composable
-fun PnpPayApp() {
+fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
   val activityContext = LocalContext.current
   val context = activityContext.applicationContext
   val prefsRepo = remember { PnpPreferencesRepository(context) }
@@ -112,11 +128,25 @@ fun PnpPayApp() {
     remember(context) {
       if (isFirebaseConfigured(context)) PnpFirestoreRepository(context) else null
     }
+  val marketplaceRepo =
+    remember(context) {
+      if (isFirebaseConfigured(context)) PnpMarketplaceFirestoreRepository(context) else null
+    }
+  val proofImageStorage = remember(context) { ProofImageStorage(context) }
   val photoStorage = remember(context) { ProfilePhotoStorage(context) }
   val viewModel: PnpPayViewModel =
-    viewModel(factory = PnpPayViewModel.Factory(prefsRepo, firestoreRepo))
+    viewModel(
+      factory =
+        PnpPayViewModel.Factory(
+          repo = prefsRepo,
+          firestoreRepo = firestoreRepo,
+          marketplaceRepo = marketplaceRepo,
+          proofImageStorage = proofImageStorage,
+        )
+    )
 
   val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val latestIntent by latestIntentFlow.collectAsStateWithLifecycle()
   val navController = rememberNavController()
   val backStackEntry by navController.currentBackStackEntryAsState()
   val currentRoute = backStackEntry?.destination?.route
@@ -147,8 +177,31 @@ fun PnpPayApp() {
     }
   }
 
+  LaunchedEffect(latestIntent) {
+    val attrFromIntent = ReferralAttributionHelper.extractReferralFromIntent(latestIntent)
+    if (attrFromIntent != null) {
+      viewModel.captureReferralAttribution(
+        referralCode = attrFromIntent.referralCode,
+        source = attrFromIntent.source,
+        apkDownloaded = attrFromIntent.apkDownloaded,
+      )
+    }
+  }
+
   LaunchedEffect(Unit) {
     appContentVisible = true
+    if (!state.isAuthenticated && state.pendingReferralAttribution == null) {
+      val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+      val clipText = runCatching { cm?.primaryClip?.getItemAt(0)?.text?.toString() }.getOrNull()
+      val clipAttr = ReferralAttributionHelper.parseClipboardReferralToken(clipText)
+      if (clipAttr != null) {
+        viewModel.captureReferralAttribution(
+          referralCode = clipAttr.referralCode,
+          source = clipAttr.source,
+          apkDownloaded = clipAttr.apkDownloaded,
+        )
+      }
+    }
     if (isFirebaseConfigured(context)) {
       attemptAutoSignIn(
         context = activityContext,
@@ -462,17 +515,6 @@ fun PnpPayApp() {
                 onContinueOrder = { code ->
                   viewModel.continueOrderPreview(code, ::showToastMessage)
                 },
-                onUpdateOrderPaymentDetails = { payeeAcc, payeeName, ifsc, wallet, payoutAcc, upi ->
-                  viewModel.updateOrderPaymentDetails(
-                    payeeAcc,
-                    payeeName,
-                    ifsc,
-                    wallet,
-                    payoutAcc,
-                    upi,
-                    ::showToastMessage,
-                  )
-                },
                 onShowMessage = ::showToastMessage,
                 onBack = { navController.popBackStack() },
               )
@@ -651,6 +693,18 @@ fun PnpPayApp() {
                 },
                 onDeleteUpi = { id, onDone ->
                   viewModel.deleteUpiAccount(id) { ok, msg ->
+                    showToastMessage(msg)
+                    onDone(ok, msg)
+                  }
+                },
+                onToggleUpiEnabled = { id, enabled, onDone ->
+                  viewModel.toggleUpiAccountEnabled(id, enabled) { ok, msg ->
+                    showToastMessage(msg)
+                    onDone(ok, msg)
+                  }
+                },
+                onVerifyUpi = { id, onDone ->
+                  viewModel.verifyUpiAccount(id) { ok, msg ->
                     showToastMessage(msg)
                     onDone(ok, msg)
                   }

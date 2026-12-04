@@ -206,7 +206,7 @@ fun MyAccountScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                  text = "UPI: ${state.profile.payoutUpi}",
+                  text = "UPI: ${state.profile.payoutUpi.ifBlank { "Not configured" }}",
                   style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
                   color = Color.White.copy(alpha = 0.90f),
                 )
@@ -347,7 +347,7 @@ fun MyAccountScreen(
           AccountMenuRow(
             icon = Icons.Default.Groups,
             title = "Team",
-            subtitle = "Invitation link, Level B & C commission details",
+            subtitle = "Invite & Earn ₹400, Level B & C commission details",
             tag = "account_menu_team",
             onClick = { onNavigate(PnpRoutes.TEAM) },
           )

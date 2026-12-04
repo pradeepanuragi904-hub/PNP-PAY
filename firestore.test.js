@@ -153,6 +153,10 @@ function validUpiPayload(uid = ALICE_UID, overrides = {}) {
     userId: uid,
     provider: "PhonePe",
     upiId: "arjun@ybl",
+    verified: false,
+    enabled: true,
+    verificationProvider: "",
+    verificationMessage: "",
     createdAt: ts,
     updatedAt: ts,
     ...overrides,
@@ -251,7 +255,28 @@ test("UserAccount: owner can create/read/update preferences; cross-user & ghost 
     })
   );
 
-  // Valid partial update succeeds
+  // Owner cannot overwrite locked payout fields or arbitrarily boost wallet balance
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      payoutAccount: "HACKED-ACCT",
+      updatedAt: pastTimestamp(500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      payoutUpi: "hacker@upi",
+      updatedAt: pastTimestamp(500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      balanceInr: 99999.0,
+      balanceUsdt: 1100.0,
+      updatedAt: pastTimestamp(500),
+    })
+  );
+
+  // Valid partial preference update succeeds
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       preferredCurrency: "USDT",
@@ -278,6 +303,35 @@ test("Orders subcollection: owner CRUD, action updates, terminal lock, and @Docu
   // Reject extra @DocumentId `id` field
   await assertFails(
     ordersRef.doc("ORD_WITH_ID").set(validOrderPayload(ALICE_UID, { id: "ORD_WITH_ID" }))
+  );
+
+  // Owner CANNOT edit locked bank/payout details on an order
+  await assertFails(
+    ordersRef.doc("ORD_2026_884120").update({
+      payeeAccount: "TAMPERED-123",
+      payeeName: "Tampered",
+      ifscCode: "SBIN0000001",
+      payoutWallet: "Tampered",
+      payoutAccount: "TAMPERED",
+      payoutUpi: "tampered@upi",
+      updatedAt: pastTimestamp(600),
+    })
+  );
+
+  // Admin CAN update order bank/payout details
+  const adminOrdersDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: "elonemqx01@gmail.com", email_verified: true })
+    .firestore();
+  await assertSucceeds(
+    adminOrdersDb.collection("users").doc(ALICE_UID).collection("orders").doc("ORD_2026_884120").update({
+      payeeAccount: "4797000100100506",
+      payeeName: "Pragesh Anuragi",
+      ifscCode: "PUNB0479700",
+      payoutWallet: "SBI Verified",
+      payoutAccount: "SBI ••••5506",
+      payoutUpi: "arjun@ybl",
+      updatedAt: pastTimestamp(550),
+    })
   );
 
   // Valid update: move to PENDING_REVIEW with voucherUri
@@ -348,6 +402,27 @@ test("Withdrawals, Transactions, and UPI Accounts subcollections enforce schema 
   await assertSucceeds(wdrRef.doc("wdr_1").set(validWithdrawalPayload(ALICE_UID)));
   await assertSucceeds(txRef.doc("tx_1").set(validTransactionPayload(ALICE_UID)));
   await assertSucceeds(upiRef.doc("upi_1").set(validUpiPayload(ALICE_UID)));
+
+  // Client cannot create a pre-verified UPI account
+  await assertFails(
+    upiRef.doc("upi_spoof").set(validUpiPayload(ALICE_UID, { verified: true }))
+  );
+
+  // Client cannot flip verified=true without verification provider & expiry metadata
+  await assertFails(
+    upiRef.doc("upi_1").update({
+      verified: true,
+      updatedAt: pastTimestamp(500),
+    })
+  );
+
+  // Owner can toggle enabled flag
+  await assertSucceeds(
+    upiRef.doc("upi_1").update({
+      enabled: false,
+      updatedAt: pastTimestamp(400),
+    })
+  );
 
   await assertSucceeds(wdrRef.get());
   await assertSucceeds(txRef.get());
@@ -435,12 +510,12 @@ test("Referrals & Bonus Ledger: cumulative ₹10,000 qualification, atomic ₹40
     .authenticatedContext(ADMIN_UID, { email: "elonemqx01@gmail.com", email_verified: true })
     .firestore();
 
-  // Seed referrer account for Alice at ₹0 (existing user) and update balance to ₹200 for referral test
+  // Seed referrer account for Alice at ₹0 and credit ₹200 via authorized Admin
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set(validUserAccountPayload(ALICE_UID))
   );
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).update({
+    adminDb.collection("users").doc(ALICE_UID).update({
       balanceInr: 200.0,
       balanceUsdt: 2.35,
       updatedAt: pastTimestamp(500),
@@ -566,6 +641,7 @@ test("Referrals & Bonus Ledger: cumulative ₹10,000 qualification, atomic ₹40
   batch.update(aliceDb.collection("users").doc(ALICE_UID), {
     balanceInr: 600.0,
     balanceUsdt: 7.06,
+    lastReferralBonusId: bonusDocId,
     updatedAt: pastTimestamp(200),
   });
   await assertSucceeds(batch.commit());
@@ -775,5 +851,98 @@ test("Registration Cashback: atomic ₹200 credit once for new users; blocked fo
   await assertFails(charlieDb.collection("registrationCashbacks").get());
   await assertSucceeds(aliceDb.collection("registrationCashbacks").doc(ALICE_UID).get());
 });
+
+test("UserBankAccounts & Marketplace: initial bank link succeeds once, user edits/deletes denied, admin allowed; publicOrders admin-created only", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: "elonemqx01@gmail.com", email_verified: true })
+    .firestore();
+
+  const bankPayload = {
+    id: `bank_${ALICE_UID}_100`,
+    userId: ALICE_UID,
+    accountHolderName: "Arjun Sharma",
+    accountNumber: "123456789012",
+    ifscCode: "SBIN0001234",
+    bankName: "State Bank of India",
+    verificationStatus: "VERIFIED",
+    isPrimary: true,
+    createdAt: "2026-12-01 10:00",
+    createdAtEpochMs: Date.now(),
+    updatedAtEpochMs: Date.now(),
+  };
+
+  await assertSucceeds(aliceDb.collection("userBankAccounts").doc(bankPayload.id).set(bankPayload));
+  await assertSucceeds(aliceDb.collection("userBankAccounts").where("userId", "==", ALICE_UID).get());
+  await assertFails(bobDb.collection("userBankAccounts").where("userId", "==", ALICE_UID).get());
+
+  // User CANNOT modify or delete their linked bank account once saved
+  await assertFails(
+    aliceDb.collection("userBankAccounts").doc(bankPayload.id).update({
+      accountNumber: "999988887777",
+      ifscCode: "HDFC0001234",
+    })
+  );
+  await assertFails(aliceDb.collection("userBankAccounts").doc(bankPayload.id).delete());
+
+  // Admin CAN update linked bank account
+  await assertSucceeds(
+    adminDb.collection("userBankAccounts").doc(bankPayload.id).update({
+      bankName: "SBI Verified",
+    })
+  );
+
+  // Regular user cannot create a PublicOrder directly; only Admin can
+  await assertFails(
+    aliceDb.collection("publicOrders").doc("ord_spoof_1").set({
+      id: "ord_spoof_1",
+      orderId: "ORD-SPOOF",
+      withdrawalId: "wdr_spoof",
+      ownerUserId: ALICE_UID,
+      ownerUserName: "Alice",
+      amountInr: 1000.0,
+      rewardInr: 52.0,
+      cashbackPercent: 5.2,
+      isAutomatic: true,
+      method: "BANK_ACCOUNT",
+      accountHolderName: "Alice",
+      bankAccountNumber: "123456789012",
+      ifscCode: "SBIN0001234",
+      bankName: "SBI",
+      upiId: "",
+      qrPayload: "",
+      status: "AVAILABLE",
+      createdAt: "2026-12-01 10:05",
+      createdAtEpochMs: Date.now(),
+      updatedAtEpochMs: Date.now(),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("publicOrders").doc("ord_real_1").set({
+      id: "ord_real_1",
+      orderId: "ORD-REAL-1",
+      withdrawalId: "wdr_1",
+      ownerUserId: ALICE_UID,
+      ownerUserName: "Alice",
+      amountInr: 1000.0,
+      rewardInr: 52.0,
+      cashbackPercent: 5.2,
+      isAutomatic: true,
+      method: "BANK_ACCOUNT",
+      accountHolderName: "Alice",
+      bankAccountNumber: "123456789012",
+      ifscCode: "SBIN0001234",
+      bankName: "SBI",
+      upiId: "",
+      qrPayload: "",
+      status: "AVAILABLE",
+      createdAt: "2026-12-01 10:05",
+      createdAtEpochMs: Date.now(),
+      updatedAtEpochMs: Date.now(),
+    })
+  );
+});
+
 
 

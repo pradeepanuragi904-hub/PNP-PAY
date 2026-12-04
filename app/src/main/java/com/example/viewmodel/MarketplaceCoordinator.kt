@@ -25,6 +25,7 @@ class MarketplaceCoordinator(
   private val nowMillis: () -> Long = { System.currentTimeMillis() },
   private val hasFirebaseSession: () -> Boolean = { false },
   private val onPersistActiveUser: suspend () -> Unit = {},
+  private val onVerifiedDepositCredited: suspend (userId: String, depositId: String, amountInr: Double) -> Unit = { _, _, _ -> },
 ) {
   val engine = CoreOperationsEngine()
   private val opMutex = Mutex()
@@ -98,6 +99,7 @@ class MarketplaceCoordinator(
           ifscCode = ifscCode,
           bankName = bankName,
           securityVerified = securityVerified,
+          allowModifyByAdmin = st.isReferralAdminAuthorized,
           nowMs = nowMillis(),
         )
       if (res is EngineResult.Success) {
@@ -132,6 +134,39 @@ class MarketplaceCoordinator(
       }
       res
     }
+
+  suspend fun syncUpiAccountVerificationState(account: UpiAccount) {
+    opMutex.withLock {
+      val st = uiState.value
+      val uid = st.activeUserId.ifBlank { st.profile.userId }
+      if (uid.isBlank()) return@withLock
+      val res =
+        engine.saveUpiDetail(
+          userId = uid,
+          upiId = account.upiId,
+          providerName = account.provider.displayName,
+          verificationStatus =
+            if (account.isVerified) BankAccountVerificationStatus.VERIFIED
+            else BankAccountVerificationStatus.PENDING_VERIFICATION,
+          isEnabled = account.isEnabled,
+          verifiedAtEpochMs = account.verifiedAtEpochMs,
+          verificationExpiresAtEpochMs = account.verificationExpiresAtEpochMs,
+          verificationProvider = account.verificationProvider,
+          verificationMessage = account.verificationMessage,
+          nowMs = nowMillis(),
+        )
+      if (res is EngineResult.Success) {
+        val snap = engine.snapshot()
+        authService.saveMarketplaceState(snap)
+        if (hasFirebaseSession()) {
+          snap.upiDetails.firstOrNull { it.id == res.referenceId }?.let {
+            marketplaceRepo?.upsertUpiDetail(it)
+          }
+        }
+        pushEngineStateToUiLocked()
+      }
+    }
+  }
 
   suspend fun submitDepositWithProof(
     amountInr: Double,
@@ -237,6 +272,7 @@ class MarketplaceCoordinator(
         }
         pushEngineStateToUiLocked()
         onPersistActiveUser()
+        onVerifiedDepositCredited(dep.userId, depositId, dep.amountInr)
       }
       res
     }
@@ -598,24 +634,35 @@ class MarketplaceCoordinator(
           val deltaUsdt = convertInrToUsdt(activeAvail) - convertInrToUsdt(cur.previewBalanceInr)
           kotlin.math.round((cur.previewBalanceUsdt + deltaUsdt).coerceAtLeast(0.0) * 100.0) / 100.0
         }
-      cur.copy(
-        previewBalanceInr = activeAvail,
-        previewBalanceUsdt = nextUsdt,
-        reservedWithdrawalInr = activeReserved,
-        accountFrozen = activeFrozen,
-        bankAccounts = eng.bankAccounts,
-        upiDetails = eng.upiDetails,
-        depositRequests = eng.depositRequests,
-        managedWithdrawals = eng.managedWithdrawals,
-        publicOrders = eng.publicOrders,
-        orderPaymentTransactions = eng.orderPaymentTransactions,
-        walletLedger = eng.walletLedger,
-        appConfiguration = eng.appConfiguration,
-        adminApprovals = eng.adminApprovals,
-        auditLogs = eng.auditLogs,
-        paymentProviderEvents = eng.paymentProviderEvents,
-        userDirectory = if (cur.userDirectory.isNotEmpty() && hasFirebaseSession()) cur.userDirectory else directory,
-        messages = mergedMsgs,
+      val intermediate =
+        cur.copy(
+          previewBalanceInr = activeAvail,
+          previewBalanceUsdt = nextUsdt,
+          reservedWithdrawalInr = activeReserved,
+          accountFrozen = activeFrozen,
+          bankAccounts = eng.bankAccounts,
+          upiDetails = eng.upiDetails,
+          depositRequests = eng.depositRequests,
+          managedWithdrawals = eng.managedWithdrawals,
+          publicOrders = eng.publicOrders,
+          orderPaymentTransactions = eng.orderPaymentTransactions,
+          walletLedger = eng.walletLedger,
+          appConfiguration = eng.appConfiguration,
+          adminApprovals = eng.adminApprovals,
+          auditLogs = eng.auditLogs,
+          paymentProviderEvents = eng.paymentProviderEvents,
+          userDirectory = if (cur.userDirectory.isNotEmpty() && hasFirebaseSession()) cur.userDirectory else directory,
+          messages = mergedMsgs,
+        )
+      val (resolvedWallet, resolvedAccount, resolvedUpi) =
+        resolveVerifiedUserPayoutDetails(intermediate, nowMillis())
+      intermediate.copy(
+        profile =
+          intermediate.profile.copy(
+            payoutWallet = resolvedWallet,
+            payoutAccount = resolvedAccount,
+            payoutUpi = resolvedUpi,
+          ),
       )
     }
   }

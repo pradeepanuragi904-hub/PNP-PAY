@@ -104,10 +104,19 @@ fun RegistrationScreen(
   var password by remember { mutableStateOf("") }
   var confirmPassword by remember { mutableStateOf("") }
   var otpCode by remember { mutableStateOf("") }
-  var referralCode by remember { mutableStateOf("") }
+  var referralCode by remember {
+    mutableStateOf(state.pendingReferralAttribution?.referralCode.orEmpty())
+  }
   var puzzleAnswer by remember { mutableStateOf("") }
   var errorMessage by remember { mutableStateOf<String?>(null) }
   var existingRegisteredMobile by remember { mutableStateOf<String?>(null) }
+
+  LaunchedEffect(state.pendingReferralAttribution?.referralCode) {
+    val pendingRef = state.pendingReferralAttribution?.referralCode.orEmpty()
+    if (pendingRef.isNotBlank() && referralCode.isBlank()) {
+      referralCode = pendingRef
+    }
+  }
 
   LaunchedEffect(initialCountryCode, initialMobile) {
     if (initialCountryCode.isNotBlank()) countryCode = initialCountryCode

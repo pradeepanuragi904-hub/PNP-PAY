@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
@@ -36,6 +37,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -62,8 +64,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.ReferralAttributionHelper
 import com.example.model.AccountRole
 import com.example.model.PnpUiState
+import com.example.model.REFERRAL_BONUS_INR
+import com.example.model.REFERRAL_DEPOSIT_TARGET_INR
+import com.example.model.ReferralRecord
+import com.example.model.ReferralStatus
 import com.example.model.TeamMember
 import com.example.ui.components.DemoBadge
 import com.example.ui.components.PnpCard
@@ -103,19 +110,26 @@ fun TeamScreen(
   var showResetTeamDialog by remember { mutableStateOf(false) }
 
   fun shareInviteVia(channel: String) {
-    val shareText =
-      "Join PNP Pay using invitation link: ${state.profile.invitationLink} (Code: ${state.profile.invitationCode})"
-    val intent =
-      Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, shareText)
-      }
-    runCatching {
-      context.startActivity(Intent.createChooser(intent, "Share via $channel"))
-    }.onFailure {
-      clipboard.setText(AnnotatedString(shareText))
+    val launched =
+      ReferralAttributionHelper.shareInviteIntent(
+        context = context,
+        invitationLink = state.profile.invitationLink,
+        invitationCode = state.profile.invitationCode,
+        channelName = channel,
+      )
+    if (!launched) {
+      clipboard.setText(
+        AnnotatedString(
+          ReferralAttributionHelper.buildReferralShareText(
+            invitationLink = state.profile.invitationLink,
+            invitationCode = state.profile.invitationCode,
+          )
+        )
+      )
+      onShowMessage("Share sheet unavailable; referral invite copied")
+    } else {
+      onShowMessage("Prepared invite for $channel")
     }
-    onShowMessage("Prepared invite for $channel")
   }
 
   Column(modifier = Modifier.fillMaxSize().background(PnpBackground)) {
@@ -287,6 +301,91 @@ fun TeamScreen(
                 onShowMessage("Invitation link copied")
               },
             )
+          }
+
+          Spacer(modifier = Modifier.height(12.dp))
+          OutlinedButton(
+            onClick = {
+              val opened =
+                ReferralAttributionHelper.openApkDownload(
+                  context = context,
+                  referralCode = state.profile.invitationCode,
+                )
+              if (!opened) {
+                onShowMessage("APK download URL is not configured yet.")
+              }
+            },
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, PnpGreen),
+            colors =
+              ButtonDefaults.outlinedButtonColors(
+                containerColor = PnpGreenSoft,
+                contentColor = PnpGreenDark,
+              ),
+            modifier = Modifier.fillMaxWidth().testTag("team_download_apk_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Default.Download,
+              contentDescription = "Download APK",
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text =
+                if (ReferralAttributionHelper.isApkDownloadConfigured()) "Download PNP Pay APK"
+                else "APK Download (Set Release URL)",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            )
+          }
+        }
+      }
+
+      // ₹400 Referral Bonus Progress & Referred Users
+      item {
+        val totalReferralBonusCredited =
+          state.referralRecords
+            .filter { it.status == ReferralStatus.BONUS_CREDITED || it.bonusCredited }
+            .sumOf { it.bonusAmountInr }
+        PnpCard(modifier = Modifier.testTag("team_referral_bonus_card")) {
+          Text(
+            text = "Invite & Earn ₹${REFERRAL_BONUS_INR.toInt()}",
+            style = MaterialTheme.typography.titleMedium,
+            color = PnpTextPrimary,
+          )
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text = "Earn ₹${REFERRAL_BONUS_INR.toInt()} when your invited friend reaches ₹${String.format("%,.0f", REFERRAL_DEPOSIT_TARGET_INR)} in verified deposits.",
+            style = MaterialTheme.typography.bodySmall,
+            color = PnpTextSecondary,
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          DetailMetricRow(
+            label = "Referral Bonus",
+            value = "₹${REFERRAL_BONUS_INR.toInt()}",
+          )
+          Spacer(modifier = Modifier.height(4.dp))
+          DetailMetricRow(
+            label = "Required Deposit",
+            value = "₹${String.format("%,.0f", REFERRAL_DEPOSIT_TARGET_INR)}",
+          )
+          Spacer(modifier = Modifier.height(4.dp))
+          DetailMetricRow(
+            label = "Credited Referral Rewards",
+            value = formatInr(totalReferralBonusCredited),
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          if (state.referralRecords.isEmpty()) {
+            Text(
+              text = "No invited referrals recorded yet. Share your link to start earning ₹${REFERRAL_BONUS_INR.toInt()} per qualified referral.",
+              style = MaterialTheme.typography.bodySmall,
+              color = PnpTextSecondary,
+            )
+          } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              state.referralRecords.forEach { rec ->
+                ReferralProgressCardRow(record = rec)
+              }
+            }
           }
         }
       }
@@ -766,6 +865,80 @@ private fun TeamMemberRow(member: TeamMember) {
           )
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun ReferralProgressCardRow(record: ReferralRecord) {
+  val targetInr =
+    if (record.targetDepositInr > 0.0) record.targetDepositInr else REFERRAL_DEPOSIT_TARGET_INR
+  val progress =
+    (record.verifiedCumulativeDepositInr / targetInr).toFloat().coerceIn(0f, 1f)
+  val statusLabel =
+    when {
+      record.status == ReferralStatus.BONUS_CREDITED || record.bonusCredited -> "Credited"
+      record.status == ReferralStatus.QUALIFIED -> "Qualified"
+      record.suspiciousFlag || record.status == ReferralStatus.REJECTED -> "Flagged"
+      else -> "Locked"
+    }
+  val statusBg =
+    when (statusLabel) {
+      "Credited", "Qualified" -> PnpSuccessBg
+      "Flagged" -> Color(0xFFFEE2E2)
+      else -> PnpBackgroundSecondary
+    }
+  val statusFg =
+    when (statusLabel) {
+      "Credited", "Qualified" -> PnpGreenDark
+      "Flagged" -> PnpError
+      else -> PnpTextSecondary
+    }
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = PnpBackgroundSecondary,
+    border = BorderStroke(1.dp, PnpGreenBorder),
+    modifier = Modifier.fillMaxWidth().testTag("referral_record_${record.referralId}"),
+  ) {
+    Column(
+      modifier = Modifier.padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = record.referredDisplayName.ifBlank { record.referredUserId.ifBlank { "Member" } },
+          style = MaterialTheme.typography.titleSmall,
+          color = PnpTextPrimary,
+        )
+        Surface(shape = RoundedCornerShape(50), color = statusBg) {
+          Text(
+            text = "Status: $statusLabel",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = statusFg,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+          )
+        }
+      }
+      Text(
+        text = "Current Verified Deposit: ${formatInr(record.verifiedCumulativeDepositInr)}",
+        style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
+        color = PnpTextPrimary,
+      )
+      LinearProgressIndicator(
+        progress = { progress },
+        color = PnpGreen,
+        trackColor = PnpGreenLight,
+        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+      )
+      Text(
+        text = "Referral Bonus: ₹${record.bonusAmountInr.toInt()} • Required Deposit: ₹${String.format("%,.0f", targetInr)}",
+        style = MaterialTheme.typography.labelSmall,
+        color = PnpTextSecondary,
+      )
     }
   }
 }

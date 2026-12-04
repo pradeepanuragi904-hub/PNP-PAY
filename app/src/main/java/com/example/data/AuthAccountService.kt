@@ -2509,19 +2509,18 @@ object DefaultAccountProvisioner {
     nowEpochMs: Long,
     grantRegistrationCashback: Boolean = true,
   ): AccountSnapshot {
-    val cleanHandle =
-      displayName.lowercase().filter { it.isLetterOrDigit() }.ifBlank { "member" }.take(12)
     val shortSuffix = userId.takeLast(4)
+    val invitationCode = "PNP-$shortSuffix-INV"
     val profile =
       UserProfile(
         userId = userId,
         displayName = displayName,
         tierLabel = "Standard Member",
-        invitationCode = "PNP-$shortSuffix-INV",
-        invitationLink = "https://pnppay.example/invite/$userId",
-        payoutWallet = "PNP Non-Custodial Wallet",
-        payoutAccount = "ACCT-$shortSuffix",
-        payoutUpi = "${cleanHandle}@pnpupi",
+        invitationCode = invitationCode,
+        invitationLink = com.example.model.buildReferralLink(invitationCode),
+        payoutWallet = "",
+        payoutAccount = "",
+        payoutUpi = "",
       )
 
     val orders = emptyList<DemoOrder>()

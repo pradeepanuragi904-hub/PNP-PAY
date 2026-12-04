@@ -36,13 +36,26 @@ data class UserUpiDetail(
   val userId: String,
   val upiId: String,
   val providerName: String = "UPI",
-  val verificationStatus: BankAccountVerificationStatus = BankAccountVerificationStatus.VERIFIED,
+  val verificationStatus: BankAccountVerificationStatus = BankAccountVerificationStatus.PENDING_VERIFICATION,
   val isPrimary: Boolean = false,
+  val isEnabled: Boolean = true,
+  val verifiedAtEpochMs: Long? = null,
+  val verificationExpiresAtEpochMs: Long? = null,
+  val verificationProvider: String = "",
+  val verificationMessage: String = "",
   val createdAt: String,
   val createdAtEpochMs: Long,
 ) {
   val maskedUpiId: String
     get() = maskUpiId(upiId)
+
+  fun isExpired(nowEpochMs: Long = System.currentTimeMillis()): Boolean =
+    verificationExpiresAtEpochMs != null && verificationExpiresAtEpochMs <= nowEpochMs
+
+  fun isActiveAndVerified(nowEpochMs: Long = System.currentTimeMillis()): Boolean =
+    isEnabled &&
+      verificationStatus == BankAccountVerificationStatus.VERIFIED &&
+      !isExpired(nowEpochMs)
 }
 
 enum class DepositStatus(val label: String) {

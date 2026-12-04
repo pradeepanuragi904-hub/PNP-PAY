@@ -815,7 +815,8 @@ private fun WithdrawalRequestDialog(
       WithdrawalMethodOption.USDT_MANUAL -> "30"
     }
   val defaultDestination =
-    if (selectedMode.isUsdt) "" else state.upiAccounts.firstOrNull()?.upiId ?: state.profile.payoutUpi
+    if (selectedMode.isUsdt) ""
+    else state.upiAccounts.firstOrNull { it.isActiveAndVerified() }?.upiId ?: state.profile.payoutUpi
   var amountInput by remember(selectedMode) { mutableStateOf(defaultAmount) }
   var destinationInput by remember(selectedMode) { mutableStateOf(defaultDestination) }
   var errorText by remember(selectedMode) { mutableStateOf<String?>(null) }

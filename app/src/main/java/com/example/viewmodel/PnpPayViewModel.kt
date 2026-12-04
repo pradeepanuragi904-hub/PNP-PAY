@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.AccountSnapshot
+import com.example.data.AdminReferralReviewResult
 import com.example.data.AuthAccountService
 import com.example.data.AuthCrypto
 import com.example.data.CoinRedeemResult
@@ -29,6 +30,8 @@ import com.example.data.PointsRedeemResult
 import com.example.data.ProfilePhotoStorage
 import com.example.data.ProofImageStorage
 import com.example.data.PurchaseCoinsResult
+import com.example.data.ReferralDepositProgressResult
+import com.example.data.ReferralLinkResult
 import com.example.data.RegisterResult
 import com.example.data.ResetPasswordResult
 import com.example.data.RewardClaimResult
@@ -58,7 +61,9 @@ import com.example.firebase.FirestoreUserAccount
 import com.example.firebase.PnpFirestoreRepository
 import com.example.firebase.PnpMarketplaceFirestoreRepository
 import com.example.model.AccountRole
+import com.example.model.AdminReferralFilter
 import com.example.model.AppConfiguration
+import com.example.model.BankAccountVerificationStatus
 import com.example.model.BuyOrderRecord
 import com.example.model.BuyOrderStatus
 import com.example.model.CASHBACK_RATE_PERCENT
@@ -81,9 +86,14 @@ import com.example.model.NEW_USER_REGISTRATION_CASHBACK_INR
 import com.example.model.OrderStatus
 import com.example.model.PRIMARY_ADMIN_EMAIL
 import com.example.model.PaymentSectionOrder
+import com.example.model.PendingReferralAttribution
 import com.example.model.PnpUiState
 import com.example.model.PromoBanner
+import com.example.model.REFERRAL_BONUS_INR
 import com.example.model.REGISTRATION_CASHBACK_TITLE
+import com.example.model.ReferralAttributionSource
+import com.example.model.ReferralRecord
+import com.example.model.ReferralStatus
 import com.example.model.RewardType
 import com.example.model.ScoreRecord
 import com.example.model.TEAM_B_COMMISSION_RATE_PERCENT
@@ -118,9 +128,11 @@ import com.example.model.getAssignedBankAccountForPaymentOrder
 import com.example.model.isCashbackOrderRecord
 import com.example.model.isLegacyDemoBankAccount
 import com.example.model.isValidWithdrawalAmount
+import com.example.model.normalizeReferralCode
 import com.example.model.registrationCashbackOrderCode
 import com.example.model.registrationCashbackTxId
 import com.example.model.registrationCashbackWalletTxId
+import com.example.model.resolveVerifiedUserPayoutDetails
 import com.example.model.validateWithdrawalRequest
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
@@ -191,6 +203,13 @@ class PnpPayViewModel(
       nowMillis = nowMillis,
       hasFirebaseSession = { hasActiveFirebaseSession() },
       onPersistActiveUser = { persistCurrentAccountSnapshot() },
+      onVerifiedDepositCredited = { creditedUid, depositId, verifiedAmountInr ->
+        recordVerifiedDepositForReferralForUser(
+          referredUserId = creditedUid,
+          depositTxId = depositId,
+          depositAmountInr = verifiedAmountInr,
+        )
+      },
     )
 
   init {
@@ -243,11 +262,48 @@ class PnpPayViewModel(
     firestoreSyncJob =
       viewModelScope.launch {
         val initResult = repo.ensureUserAccountInitialized(seedSnapshot, user.email)
-        initResult.getOrNull()?.let { account -> applyFirestoreAccount(account) }
+        val cloudAccount = initResult.getOrNull()
+        if (cloudAccount != null) {
+          applyFirestoreAccount(cloudAccount)
+          repo.ensureReferralCodePublished(
+            invitationCode = cloudAccount.invitationCode,
+            pnpAccountId = cloudAccount.pnpAccountId,
+            displayName = cloudAccount.displayName,
+          )
+          val pendingAttr = _uiState.value.pendingReferralAttribution
+          if (pendingAttr != null &&
+            pendingAttr.referralCode.isNotBlank() &&
+            cloudAccount.referredByUserId.isBlank()
+          ) {
+            val linked =
+              repo.linkReferralByCode(
+                rawReferralCode = pendingAttr.referralCode,
+                referredPnpId = cloudAccount.pnpAccountId.ifBlank { user.uid },
+                referredDisplayName = cloudAccount.displayName.ifBlank { seedDisplayName },
+                referralDate = currentTimestampLabel(),
+                attributionSource = pendingAttr.source,
+                apkDownloaded = pendingAttr.apkDownloaded,
+              )
+            linked.getOrNull()?.let { rec ->
+              repo.markUserReferredBy(
+                referrerUid = rec.referrerUserId,
+                referrerCode = rec.referrerCode,
+              )
+              _uiState.update {
+                it.copy(
+                  pendingReferralAttribution = null,
+                  showReferralLandingOnOpen = false,
+                )
+              }
+              prefsRepository?.savePendingReferralAttribution(null)
+            }
+          }
+        }
 
         val mRepo = marketplaceRepo
         val isAdminDoc = mRepo?.checkIsAdminRecord(user.uid) == true
-        if (isPrimaryAdmin || isAdminDoc) {
+        val isAdmin = isPrimaryAdmin || isAdminDoc
+        if (isAdmin) {
           _uiState.update { cur ->
             cur.copy(
               accountRole = if (isPrimaryAdmin) AccountRole.OWNER else AccountRole.ADMIN,
@@ -260,6 +316,50 @@ class PnpPayViewModel(
           repo.observeUserAccount(user.uid).collect { syncState ->
             if (syncState is FirestoreSyncState.Success && syncState.data != null) {
               applyFirestoreAccount(syncState.data)
+            }
+          }
+        }
+        launch {
+          repo.observeMyReferrals(user.uid).collect { myRefs ->
+            _uiState.update { it.copy(referralRecords = myRefs) }
+            myRefs
+              .filter {
+                it.status == ReferralStatus.QUALIFIED &&
+                  it.complianceVerified &&
+                  !it.suspiciousFlag &&
+                  !it.bonusCredited &&
+                  it.referralId !in _uiState.value.processedReferralBonusIds
+              }
+              .forEach { qualified ->
+                repo.settleQualifiedReferralBonusAtomically(
+                  referralId = qualified.referralId,
+                  createdAtLabel = currentTimestampLabel(),
+                )
+              }
+          }
+        }
+        launch {
+          repo.observeMyReferralBonuses(user.uid).collect { myBonuses ->
+            _uiState.update { cur ->
+              cur.copy(
+                referralBonusTransactions = myBonuses,
+                processedReferralBonusIds = cur.processedReferralBonusIds + myBonuses.map { it.referralId },
+              )
+            }
+          }
+        }
+        if (isAdmin) {
+          launch {
+            repo.observeAllReferralsForAdmin().collect { allRefs ->
+              _uiState.update { it.copy(allReferralRecordsForAdmin = allRefs) }
+            }
+          }
+          launch {
+            repo.observeAllReferralBonusesForAdmin().collect { allBonuses ->
+              _uiState.update { cur ->
+                if (allBonuses.isEmpty()) cur
+                else cur.copy(referralBonusTransactions = (cur.referralBonusTransactions + allBonuses).distinctBy { it.bonusTxId })
+              }
             }
           }
         }
@@ -292,7 +392,16 @@ class PnpPayViewModel(
         }
         launch {
           repo.observeUpiAccounts(user.uid).catch { }.collect { cloudUpis ->
-            _uiState.update { it.copy(upiAccounts = cloudUpis) }
+            val nowMs = nowMillis()
+            val normalizedUpis =
+              cloudUpis.map { u -> if (u.isVerified && u.isExpired(nowMs)) u.copy(isVerified = false) else u }
+            _uiState.update { cur ->
+              val updated = cur.copy(upiAccounts = normalizedUpis)
+              val (w, a, u) = resolveVerifiedUserPayoutDetails(updated, nowMs)
+              updated.copy(
+                profile = updated.profile.copy(payoutWallet = w, payoutAccount = a, payoutUpi = u)
+              )
+            }
           }
         }
 
@@ -449,11 +558,25 @@ class PnpPayViewModel(
         } else {
           current.transactions
         }
-      val updated =
+      val cleanDocPayoutWallet =
+        doc.payoutWallet.trim().takeIf {
+          it.isNotBlank() && !it.equals("PNP Non-Custodial Wallet", ignoreCase = true)
+        }.orEmpty()
+      val cleanDocPayoutAccount =
+        doc.payoutAccount.trim().takeIf {
+          it.isNotBlank() && !it.startsWith("ACCT-", ignoreCase = true)
+        }.orEmpty()
+      val cleanDocPayoutUpi =
+        doc.payoutUpi.trim().takeIf {
+          it.isNotBlank() && !it.endsWith("@pnpupi", ignoreCase = true)
+        }.orEmpty()
+      val baseUpdated =
         current.copy(
           isAuthenticated = true,
           activeUserId = effectiveUid,
           registeredMobile = doc.mobileNumber ?: current.registeredMobile,
+          referredByUserId = doc.referredByUserId.ifBlank { current.referredByUserId },
+          referredByCode = doc.referredByCode.ifBlank { current.referredByCode },
           profile =
             current.profile.copy(
               userId = doc.pnpAccountId.ifBlank { doc.uid },
@@ -461,9 +584,9 @@ class PnpPayViewModel(
               tierLabel = doc.tierLabel.ifBlank { current.profile.tierLabel },
               invitationCode = doc.invitationCode.ifBlank { current.profile.invitationCode },
               invitationLink = doc.invitationLink.ifBlank { current.profile.invitationLink },
-              payoutWallet = doc.payoutWallet.ifBlank { current.profile.payoutWallet },
-              payoutAccount = doc.payoutAccount.ifBlank { current.profile.payoutAccount },
-              payoutUpi = doc.payoutUpi.ifBlank { current.profile.payoutUpi },
+              payoutWallet = cleanDocPayoutWallet.ifBlank { current.profile.payoutWallet },
+              payoutAccount = cleanDocPayoutAccount.ifBlank { current.profile.payoutAccount },
+              payoutUpi = cleanDocPayoutUpi.ifBlank { current.profile.payoutUpi },
               avatarPath = doc.avatarPath,
             ),
           preferredCurrency = parsedCurrency,
@@ -490,6 +613,17 @@ class PnpPayViewModel(
           walletTransactions = nextWalletTxs,
           transactions = nextTxs,
         )
+      val (resolvedWallet, resolvedAccount, resolvedUpi) =
+        resolveVerifiedUserPayoutDetails(baseUpdated, nowMs)
+      val updated =
+        baseUpdated.copy(
+          profile =
+            baseUpdated.profile.copy(
+              payoutWallet = resolvedWallet,
+              payoutAccount = resolvedAccount,
+              payoutUpi = resolvedUpi,
+            )
+        )
       syncedSnapshot = buildSnapshotFromState(updated)
       updated
     }
@@ -500,6 +634,15 @@ class PnpPayViewModel(
     val repo = prefsRepository ?: return
     viewModelScope.launch {
       repo.preferencesFlow.collect { prefs ->
+        val pendingAttr = prefs.pendingReferralAttribution
+        if (pendingAttr != null && pendingAttr != _uiState.value.pendingReferralAttribution) {
+          _uiState.update {
+            it.copy(
+              pendingReferralAttribution = pendingAttr,
+              showReferralLandingOnOpen = pendingAttr.apkDownloaded && !it.isAuthenticated,
+            )
+          }
+        }
         val activeUid = prefs.activeUserId
         if (prefs.isAuthenticated && !activeUid.isNullOrBlank()) {
           if (activeFirebaseUid == null && (_uiState.value.activeUserId != activeUid || !_uiState.value.isAuthenticated)) {
@@ -514,6 +657,8 @@ class PnpPayViewModel(
             createInitialState().copy(
               isAuthenticated = false,
               activeUserId = "",
+              pendingReferralAttribution = pendingAttr,
+              showReferralLandingOnOpen = pendingAttr?.apkDownloaded == true,
               isSmsOtpConfigured = authService.isSmsOtpConfigured,
               isWalletBackendConfigured = walletService.isBackendConfigured,
               otpStatusMessage =
@@ -1019,21 +1164,32 @@ class PnpPayViewModel(
     }
 
     viewModelScope.launch {
+      val effectiveReferralCode =
+        referralCode.trim().ifBlank { state.pendingReferralAttribution?.referralCode.orEmpty() }
       val result =
-        authService.registerAccount(
+        authService.registerAccountWithAttribution(
           fullName = cleanName,
           rawMobile = normalized,
           password = password,
           confirmPassword = confirmPassword,
           otpCode = otpCode.trim().takeIf { it.isNotEmpty() },
-          referralCode = referralCode.trim(),
+          referralCode = effectiveReferralCode,
+          attributionSource = state.pendingReferralAttribution?.source ?: ReferralAttributionSource.MANUAL_CODE,
+          apkDownloaded = state.pendingReferralAttribution?.apkDownloaded ?: false,
         )
       when (result) {
         is RegisterResult.Success -> {
-          applyAccountSnapshot(result.account)
+          prefsRepository?.savePendingReferralAttribution(null)
           prefsRepository?.saveActiveSession(result.account.userId, true)
+          _uiState.update {
+            it.copy(
+              pendingReferralAttribution = null,
+              showReferralLandingOnOpen = false,
+            )
+          }
+          applyAccountSnapshot(result.account)
           val refNotice =
-            if (referralCode.trim().isNotEmpty()) " (Referral ${referralCode.trim()} noted)" else ""
+            if (effectiveReferralCode.isNotEmpty()) " (Referral $effectiveReferralCode noted)" else ""
           onDone(true, "Account created for $cleanName$refNotice.")
         }
         is RegisterResult.AlreadyRegistered -> {
@@ -1115,12 +1271,18 @@ class PnpPayViewModel(
     val nowMs = nowMillis()
     var expiredAny = false
     _uiState.update { state ->
+      val normalizedUpis =
+        account.upiAccounts.map { upi ->
+          if (upi.isVerified && upi.isExpired(nowMs)) upi.copy(isVerified = false) else upi
+        }
       val mapped =
         state.copy(
           isAuthenticated = true,
           activeUserId = account.userId,
           accountRole = account.role,
           registeredMobile = account.normalizedMobile,
+          referredByUserId = account.referredByUserId,
+          referredByCode = account.referredByCode,
           isSmsOtpConfigured = authService.isSmsOtpConfigured,
           isWalletBackendConfigured = walletService.isBackendConfigured,
           otpTargetMobile = null,
@@ -1161,6 +1323,7 @@ class PnpPayViewModel(
           reversedCoinOrderIds = account.reversedCoinOrderIds,
           processedCoinRedemptionIds = account.processedCoinRedemptionIds,
           processedWithdrawalRequestIds = account.processedWithdrawalRequestIds,
+          processedReferralBonusIds = account.processedReferralBonusIds,
           reservedWithdrawalInr = account.reservedWithdrawalInr,
           reservedOrderDeductions = account.reservedOrderDeductions,
           refundedOrderCodes = account.refundedOrderCodes,
@@ -1170,6 +1333,7 @@ class PnpPayViewModel(
           claimedDailyReward = account.claimedDailyReward,
           teamStats = account.teamStats,
           teamMembers = account.teamMembers,
+          referralBonusTransactions = account.referralBonusTransactions,
           transactions = account.transactions,
           orders =
             account.orders.mapIndexed { idx, ord ->
@@ -1180,7 +1344,7 @@ class PnpPayViewModel(
           scoreHistory = account.scoreHistory,
           messages = account.messages.ifEmpty { createInitialState().messages },
           cashbackOffers = account.cashbackOffers.ifEmpty { createInitialState().cashbackOffers },
-          upiAccounts = account.upiAccounts,
+          upiAccounts = normalizedUpis,
           walletTransactions = account.walletTransactions,
           withdrawalRequests = account.withdrawalRequests,
           selectedPaymentOrderIds = account.selectedPaymentOrderIds,
@@ -1188,9 +1352,19 @@ class PnpPayViewModel(
           isLoading = false,
           loadingMessage = "",
         )
+      val (resolvedWallet, resolvedAcc, resolvedUpi) = resolveVerifiedUserPayoutDetails(mapped, nowMs)
+      val withResolvedPayout =
+        mapped.copy(
+          profile =
+            mapped.profile.copy(
+              payoutWallet = resolvedWallet,
+              payoutAccount = resolvedAcc,
+              payoutUpi = resolvedUpi,
+            )
+        )
       val (reconciled, changed) =
         reconcileOrderExpirationsInState(
-          state = mapped,
+          state = withResolvedPayout,
           nowMs = nowMs,
           decrementUnanchoredByOne = false,
         )
@@ -1198,6 +1372,9 @@ class PnpPayViewModel(
       reconciled
     }
     marketplaceCoordinator.syncActiveUserIntoEngine(account)
+    if (!hasActiveFirebaseSession() && account.userId.isNotBlank()) {
+      viewModelScope.launch { refreshReferralRecordsLocked(account.userId) }
+    }
     if (expiredAny) {
       viewModelScope.launch { persistCurrentAccountSnapshot() }
     }
@@ -1228,6 +1405,8 @@ class PnpPayViewModel(
       role = existing?.role ?: state.accountRole,
       accountFrozen = state.accountFrozen,
       referralCode = existing?.referralCode.orEmpty(),
+      referredByUserId = state.referredByUserId.ifBlank { existing?.referredByUserId.orEmpty() },
+      referredByCode = state.referredByCode.ifBlank { existing?.referredByCode.orEmpty() },
       createdAtEpochMs = existing?.createdAtEpochMs ?: now,
       updatedAtEpochMs = now,
       statsBaselineVersion = existing?.statsBaselineVersion ?: CURRENT_STATS_BASELINE_VERSION,
@@ -1258,6 +1437,7 @@ class PnpPayViewModel(
       reversedCoinOrderIds = state.reversedCoinOrderIds,
       processedCoinRedemptionIds = state.processedCoinRedemptionIds,
       processedWithdrawalRequestIds = state.processedWithdrawalRequestIds,
+      processedReferralBonusIds = state.processedReferralBonusIds,
       reservedWithdrawalInr = state.reservedWithdrawalInr,
       reservedOrderDeductions = state.reservedOrderDeductions,
       refundedOrderCodes = state.refundedOrderCodes,
@@ -1267,6 +1447,7 @@ class PnpPayViewModel(
       claimedDailyReward = state.claimedDailyReward,
       teamStats = state.teamStats,
       teamMembers = state.teamMembers,
+      referralBonusTransactions = state.referralBonusTransactions,
       transactions = state.transactions,
       orders = state.orders,
       buyOrders = state.buyOrders,
@@ -1288,25 +1469,11 @@ class PnpPayViewModel(
     val snapshot = buildSnapshotFromState(state, existing)
     authService.saveAccountSnapshot(snapshot)
     if (hasActiveFirebaseSession()) {
-      firestoreRepo?.syncLedgerCounters(
-        balanceInr = state.previewBalanceInr,
-        balanceUsdt = state.previewBalanceUsdt,
-        previewRewardInr = state.previewRewardInr,
-        actualPayableRewardInr = state.actualPayableRewardInr,
-        previewPendingInr = state.previewPendingInr,
-        currentScore = state.currentScore,
-        redeemedPoints = state.redeemedPoints,
-        coins = state.coins,
-        redeemedCoins = state.redeemedCoins,
-        totalDepositsInr = state.totalDepositsInr,
-        totalRedemptionsInr = state.totalRedemptionsInr,
-        totalPurchasesInr = state.totalPurchasesInr,
-        lifetimeAddingInr = state.lifetimeAddingInr,
-        dailyAddingInr = state.dailyAddingInr,
-        claimedDailyReward = state.claimedDailyReward,
-        claimedLifetimeRewards = state.claimedLifetimeRewards,
+      firestoreRepo?.updateUserPreferencesAndProfile(
         preferredCurrency = state.preferredCurrency,
         selectedUsdtNetwork = state.selectedUsdtNetwork,
+        scoreTier = state.scoreTier,
+        scoreConversionRate = state.scoreConversionRate,
       )
     }
   }
@@ -2235,6 +2402,11 @@ class PnpPayViewModel(
                 }
                 verifiedTxForCloud?.let { firestoreRepo?.createTransaction(it) }
               }
+              recordVerifiedDepositForReferral(
+                depositTxId = verifiedDepositId,
+                depositAmountInr = addedInr,
+                txStatus = TxStatus.SUCCESS,
+              )
               persistCurrentAccountSnapshot()
               val ptsMsg =
                 if (earnedPts > 0.0) " +${formatAmount(earnedPts)} pts earned." else ""
@@ -2507,6 +2679,13 @@ class PnpPayViewModel(
               )
             }
           }
+          if (creditedNow) {
+            recordVerifiedDepositForReferral(
+              depositTxId = depositId,
+              depositAmountInr = addedInr,
+              txStatus = TxStatus.SUCCESS,
+            )
+          }
           persistCurrentAccountSnapshot()
           val ptsMsg = if (earnedPts > 0.0) " +${formatAmount(earnedPts)} pts earned." else ""
           onDone(true, "Payment verified successfully! Balance credited.$ptsMsg")
@@ -2665,6 +2844,11 @@ class PnpPayViewModel(
               cloudVerifiedDeposit?.let { firestoreRepo?.createUsdtDeposit(it) }
               cloudVerifiedTx?.let { firestoreRepo?.createTransaction(it) }
             }
+            recordVerifiedDepositForReferral(
+              depositTxId = verifiedDepositId,
+              depositAmountInr = addedInr,
+              txStatus = TxStatus.SUCCESS,
+            )
             persistCurrentAccountSnapshot()
             val ptsMsg =
               if (earnedPts > 0.0) " +${formatAmount(earnedPts)} pts earned." else ""
@@ -2896,6 +3080,11 @@ class PnpPayViewModel(
                 referenceCode = transactionId,
                 noteTitle = "Verified Pay In Points",
               )
+            recordVerifiedDepositForReferral(
+              depositTxId = transactionId,
+              depositAmountInr = verifiedAmt,
+              txStatus = TxStatus.SUCCESS,
+            )
             persistCurrentAccountSnapshot()
             onDone(
               true,
@@ -2933,17 +3122,24 @@ class PnpPayViewModel(
           )
       ) {
         is WalletUpiMutationResult.Saved -> {
+          val nowMs = nowMillis()
           _uiState.update { current ->
-            current.copy(
-              upiAccounts = current.upiAccounts + result.account,
-              profile = current.profile.copy(payoutUpi = result.account.upiId),
-              isLoading = false,
-              loadingMessage = "",
+            val updatedList = current.upiAccounts.filterNot { it.id == result.account.id } + result.account
+            val withUpis =
+              current.copy(
+                upiAccounts = updatedList,
+                isLoading = false,
+                loadingMessage = "",
+              )
+            val (w, a, u) = resolveVerifiedUserPayoutDetails(withUpis, nowMs)
+            withUpis.copy(
+              profile = withUpis.profile.copy(payoutWallet = w, payoutAccount = a, payoutUpi = u)
             )
           }
           if (hasActiveFirebaseSession()) {
             firestoreRepo?.saveUpiAccount(result.account)
           }
+          marketplaceCoordinator.syncUpiAccountVerificationState(result.account)
           persistCurrentAccountSnapshot()
           onDone(true, result.message)
         }
@@ -2968,12 +3164,18 @@ class PnpPayViewModel(
       setLoading(true, "Removing UPI ID...")
       when (val result = walletService.deleteUpiAccount(state.activeUserId, upiAccountId)) {
         is WalletUpiMutationResult.Deleted -> {
+          val nowMs = nowMillis()
           _uiState.update { current ->
             val remaining = current.upiAccounts.filterNot { it.id == result.id }
-            current.copy(
-              upiAccounts = remaining,
-              isLoading = false,
-              loadingMessage = "",
+            val withRemaining =
+              current.copy(
+                upiAccounts = remaining,
+                isLoading = false,
+                loadingMessage = "",
+              )
+            val (w, a, u) = resolveVerifiedUserPayoutDetails(withRemaining, nowMs)
+            withRemaining.copy(
+              profile = withRemaining.profile.copy(payoutWallet = w, payoutAccount = a, payoutUpi = u)
             )
           }
           if (hasActiveFirebaseSession()) {
@@ -2989,6 +3191,125 @@ class PnpPayViewModel(
         is WalletUpiMutationResult.Rejected -> {
           _uiState.update { it.copy(isLoading = false, loadingMessage = "") }
           onDone(false, result.reason)
+        }
+      }
+    }
+  }
+
+  fun toggleUpiAccountEnabled(
+    upiAccountId: String,
+    enabled: Boolean,
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val state = _uiState.value
+      val target = state.upiAccounts.firstOrNull { it.id == upiAccountId }
+      if (target == null) {
+        onDone(false, "Saved UPI ID not found.")
+        return@launch
+      }
+      when (
+        val result =
+          walletService.setUpiAccountEnabled(
+            userId = state.activeUserId,
+            upiAccountId = target.id,
+            enabled = enabled,
+          )
+      ) {
+        is WalletUpiMutationResult.Saved -> {
+          val updatedAccount = target.copy(isEnabled = result.account.isEnabled)
+          val nowMs = nowMillis()
+          _uiState.update { current ->
+            val updatedList =
+              current.upiAccounts.map { if (it.id == updatedAccount.id) updatedAccount else it }
+            val withUpis = current.copy(upiAccounts = updatedList)
+            val (w, a, u) = resolveVerifiedUserPayoutDetails(withUpis, nowMs)
+            withUpis.copy(
+              profile = withUpis.profile.copy(payoutWallet = w, payoutAccount = a, payoutUpi = u)
+            )
+          }
+          if (hasActiveFirebaseSession()) {
+            firestoreRepo?.updateUpiAccountEnabled(updatedAccount.id, updatedAccount.isEnabled)
+          }
+          marketplaceCoordinator.syncUpiAccountVerificationState(updatedAccount)
+          persistCurrentAccountSnapshot()
+          onDone(true, result.message)
+        }
+        is WalletUpiMutationResult.Rejected -> onDone(false, result.reason)
+        is WalletUpiMutationResult.Deleted -> onDone(true, result.message)
+      }
+    }
+  }
+
+  fun verifyUpiAccount(
+    upiAccountId: String,
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val state = _uiState.value
+      val target = state.upiAccounts.firstOrNull { it.id == upiAccountId }
+      if (target == null) {
+        onDone(false, "Saved UPI ID not found.")
+        return@launch
+      }
+      setLoading(true, "Verifying ${target.upiId}...")
+      when (val result = walletService.verifyUpiAccount(state.activeUserId, target)) {
+        is WalletUpiMutationResult.Saved -> {
+          val nowMs = nowMillis()
+          _uiState.update { current ->
+            val updatedList =
+              current.upiAccounts.map { if (it.id == result.account.id) result.account else it }
+            val withUpis =
+              current.copy(
+                upiAccounts = updatedList,
+                isLoading = false,
+                loadingMessage = "",
+              )
+            val (w, a, u) = resolveVerifiedUserPayoutDetails(withUpis, nowMs)
+            withUpis.copy(
+              profile = withUpis.profile.copy(payoutWallet = w, payoutAccount = a, payoutUpi = u)
+            )
+          }
+          if (hasActiveFirebaseSession()) {
+            firestoreRepo?.updateUpiAccountVerification(result.account)
+          }
+          marketplaceCoordinator.syncUpiAccountVerificationState(result.account)
+          persistCurrentAccountSnapshot()
+          onDone(true, result.message)
+        }
+        is WalletUpiMutationResult.Rejected -> {
+          val nowMs = nowMillis()
+          val failedAccount =
+            target.copy(
+              isVerified = false,
+              verifiedAtEpochMs = 0L,
+              verificationExpiresAtEpochMs = 0L,
+              verificationMessage = result.reason,
+            )
+          _uiState.update { current ->
+            val updatedList =
+              current.upiAccounts.map { if (it.id == failedAccount.id) failedAccount else it }
+            val withUpis =
+              current.copy(
+                upiAccounts = updatedList,
+                isLoading = false,
+                loadingMessage = "",
+              )
+            val (w, a, u) = resolveVerifiedUserPayoutDetails(withUpis, nowMs)
+            withUpis.copy(
+              profile = withUpis.profile.copy(payoutWallet = w, payoutAccount = a, payoutUpi = u)
+            )
+          }
+          if (hasActiveFirebaseSession()) {
+            firestoreRepo?.updateUpiAccountVerification(failedAccount)
+          }
+          marketplaceCoordinator.syncUpiAccountVerificationState(failedAccount)
+          persistCurrentAccountSnapshot()
+          onDone(false, result.reason)
+        }
+        is WalletUpiMutationResult.Deleted -> {
+          _uiState.update { it.copy(isLoading = false, loadingMessage = "") }
+          onDone(false, result.message)
         }
       }
     }
@@ -3098,6 +3419,30 @@ class PnpPayViewModel(
         }
         if (roundedAmt > state.previewBalanceInr + 1e-6) {
           onDone(false, "Insufficient wallet balance for this payout.")
+          return@withLock
+        }
+        val currentTargetUpi =
+          state.upiAccounts.firstOrNull { it.id == upiAccountId } ?: targetUpi
+        val checkNowMs = nowMillis()
+        if (!currentTargetUpi.isEnabled) {
+          onDone(
+            false,
+            "Selected UPI ID (${currentTargetUpi.upiId}) is disabled. Enable it before withdrawing.",
+          )
+          return@withLock
+        }
+        if (currentTargetUpi.isExpired(checkNowMs)) {
+          onDone(
+            false,
+            "Verification for ${currentTargetUpi.upiId} has expired. Please re-verify before withdrawing.",
+          )
+          return@withLock
+        }
+        if (!currentTargetUpi.isVerified) {
+          onDone(
+            false,
+            "Selected UPI ID (${currentTargetUpi.upiId}) must be verified before withdrawing.",
+          )
           return@withLock
         }
         if (!walletService.isBackendConfigured) {
@@ -3341,8 +3686,71 @@ class PnpPayViewModel(
           return@withLock
         }
 
-        val nowMs = System.currentTimeMillis()
+        val nowMs = nowMillis()
         val dateLabel = currentTimestampLabel()
+        if (!mode.isUsdt) {
+          val matchingWalletUpi =
+            state.upiAccounts.firstOrNull { it.upiId.equals(cleanDestination, ignoreCase = true) }
+          val matchingCoreUpi =
+            state.upiDetails.firstOrNull {
+              it.userId == state.activeUserId && it.upiId.equals(cleanDestination, ignoreCase = true)
+            }
+          when {
+            matchingWalletUpi != null -> {
+              if (!matchingWalletUpi.isEnabled) {
+                onDone(
+                  false,
+                  "UPI ID (${matchingWalletUpi.upiId}) is disabled. Enable it before withdrawing.",
+                )
+                return@withLock
+              }
+              if (matchingWalletUpi.isExpired(nowMs)) {
+                onDone(
+                  false,
+                  "UPI verification for ${matchingWalletUpi.upiId} has expired. Please re-verify.",
+                )
+                return@withLock
+              }
+              if (!matchingWalletUpi.isVerified) {
+                onDone(
+                  false,
+                  "UPI ID (${matchingWalletUpi.upiId}) must be verified before withdrawing.",
+                )
+                return@withLock
+              }
+            }
+            matchingCoreUpi != null -> {
+              if (!matchingCoreUpi.isEnabled) {
+                onDone(
+                  false,
+                  "UPI ID (${matchingCoreUpi.upiId}) is disabled. Enable it before withdrawing.",
+                )
+                return@withLock
+              }
+              if (matchingCoreUpi.isExpired(nowMs)) {
+                onDone(
+                  false,
+                  "UPI verification for ${matchingCoreUpi.upiId} has expired. Please re-verify.",
+                )
+                return@withLock
+              }
+              if (matchingCoreUpi.verificationStatus != BankAccountVerificationStatus.VERIFIED) {
+                onDone(
+                  false,
+                  "UPI ID (${matchingCoreUpi.upiId}) must be verified before withdrawing.",
+                )
+                return@withLock
+              }
+            }
+            else -> {
+              onDone(
+                false,
+                "Add, enable, and verify UPI ID ($cleanDestination) in My Wallet before withdrawing.",
+              )
+              return@withLock
+            }
+          }
+        }
         val bonusInr =
           if (mode == WithdrawalMethodOption.INR_MANUAL) {
             computeQualifyingFirstDepositBonus(state.totalDepositsInr)
@@ -3715,9 +4123,9 @@ class PnpPayViewModel(
             payeeName = assignedAccount.holderName,
             ifscCode = assignedAccount.ifscCode,
             paymentType = "UPI / IMPS",
-            payoutWallet = _uiState.value.profile.payoutWallet,
-            payoutAccount = _uiState.value.profile.payoutAccount,
-            payoutUpi = _uiState.value.profile.payoutUpi,
+            payoutWallet = resolveVerifiedUserPayoutDetails(_uiState.value, createNowMs).first,
+            payoutAccount = resolveVerifiedUserPayoutDetails(_uiState.value, createNowMs).second,
+            payoutUpi = resolveVerifiedUserPayoutDetails(_uiState.value, createNowMs).third,
             status = OrderStatus.AWAITING_PAYMENT,
             createdAt = nowLabel,
             isCashbackOrder = false,
@@ -3765,8 +4173,8 @@ class PnpPayViewModel(
     }
     val code = generateOrderCode("ORD")
     val nowLabel = currentTimestampLabel()
-    val activeWallet =
-      stateSnapshot.profile.payoutWallet.ifBlank { "Mobikwik" }
+    val (activeWallet, resolvedBankAcc, resolvedUpi) =
+      resolveVerifiedUserPayoutDetails(stateSnapshot, nowMs)
     val assignedAccount = getAssignedBankAccountForPaymentOrder(paymentOrder)
     val newOrder =
       DemoOrder(
@@ -3781,8 +4189,8 @@ class PnpPayViewModel(
         ifscCode = assignedAccount.ifscCode,
         paymentType = "IMPS",
         payoutWallet = activeWallet,
-        payoutAccount = stateSnapshot.profile.payoutAccount,
-        payoutUpi = stateSnapshot.profile.payoutUpi,
+        payoutAccount = resolvedBankAcc,
+        payoutUpi = resolvedUpi,
         status = OrderStatus.AWAITING_PAYMENT,
         createdAt = nowLabel,
         isCashbackOrder = false,
@@ -3815,7 +4223,11 @@ class PnpPayViewModel(
     payoutUpi: String,
     onDone: (String) -> Unit = {},
   ) {
-    val cleanWallet = payoutWallet.trim().ifBlank { "Mobikwik" }
+    if (!_uiState.value.isReferralAdminAuthorized) {
+      onDone("Bank and payout details are locked. Only an authorized administrator can update bank details.")
+      return
+    }
+    val cleanWallet = payoutWallet.trim()
     val cleanPayeeAcc = payeeAccount.trim()
     val cleanPayeeName = payeeName.trim()
     val cleanIfsc = ifscCode.trim().uppercase()
@@ -4174,9 +4586,9 @@ class PnpPayViewModel(
           paymentType =
             if (offer.category == CashbackCategory.USDT) "USDT TRC20"
             else "UPI / IMPS",
-          payoutWallet = _uiState.value.profile.payoutWallet,
-          payoutAccount = _uiState.value.profile.payoutAccount,
-          payoutUpi = _uiState.value.profile.payoutUpi,
+          payoutWallet = resolveVerifiedUserPayoutDetails(_uiState.value, nowMs).first,
+          payoutAccount = resolveVerifiedUserPayoutDetails(_uiState.value, nowMs).second,
+          payoutUpi = resolveVerifiedUserPayoutDetails(_uiState.value, nowMs).third,
           status = OrderStatus.AWAITING_PAYMENT,
           createdAt = nowLabel,
           isCashbackOrder = true,
@@ -4602,6 +5014,240 @@ class PnpPayViewModel(
       when (val res = marketplaceCoordinator.adminUpdateConfiguration(newConfig)) {
         is EngineResult.Success -> onDone(true, res.message)
         is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun captureReferralAttribution(
+    referralCode: String,
+    source: ReferralAttributionSource,
+    apkDownloaded: Boolean = false,
+  ) {
+    val cleanCode = normalizeReferralCode(referralCode)
+    if (cleanCode.length < 4) return
+    val state = _uiState.value
+    if (state.isAuthenticated &&
+      state.profile.invitationCode.isNotBlank() &&
+      cleanCode.equals(state.profile.invitationCode, ignoreCase = true)
+    ) {
+      return
+    }
+    val attr =
+      PendingReferralAttribution(
+        referralCode = cleanCode,
+        source = source,
+        capturedAtEpochMs = nowMillis(),
+        apkDownloaded = apkDownloaded,
+      )
+    _uiState.update {
+      it.copy(
+        pendingReferralAttribution = attr,
+        showReferralLandingOnOpen = !it.isAuthenticated,
+      )
+    }
+    viewModelScope.launch {
+      prefsRepository?.savePendingReferralAttribution(attr)
+      if (hasActiveFirebaseSession()) {
+        val cur = _uiState.value
+        val activeUid = cur.activeUserId
+        if (activeUid.isNotBlank() && cur.referredByUserId.isBlank()) {
+          val linked =
+            firestoreRepo?.linkReferralByCode(
+              rawReferralCode = cleanCode,
+              referredPnpId = cur.profile.userId.ifBlank { activeUid },
+              referredDisplayName = cur.profile.displayName.ifBlank { "Member" },
+              referralDate = currentTimestampLabel(),
+              attributionSource = source,
+              apkDownloaded = apkDownloaded,
+            )?.getOrNull()
+          if (linked != null) {
+            firestoreRepo?.markUserReferredBy(linked.referrerUserId, linked.referrerCode)
+            prefsRepository?.savePendingReferralAttribution(null)
+            _uiState.update {
+              it.copy(
+                pendingReferralAttribution = null,
+                showReferralLandingOnOpen = false,
+                referredByUserId = linked.referrerUserId,
+                referredByCode = linked.referrerCode,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+
+  fun dismissReferralLanding() {
+    _uiState.update { it.copy(showReferralLandingOnOpen = false) }
+  }
+
+  suspend fun recordVerifiedDepositForReferral(
+    depositTxId: String,
+    depositAmountInr: Double,
+    txStatus: TxStatus = TxStatus.SUCCESS,
+  ) {
+    val uid = _uiState.value.activeUserId
+    if (uid.isBlank()) return
+    recordVerifiedDepositForReferralForUser(
+      referredUserId = uid,
+      depositTxId = depositTxId,
+      depositAmountInr = depositAmountInr,
+      txStatus = txStatus,
+    )
+  }
+
+  suspend fun recordVerifiedDepositForReferralForUser(
+    referredUserId: String,
+    depositTxId: String,
+    depositAmountInr: Double,
+    txStatus: TxStatus = TxStatus.SUCCESS,
+  ) {
+    if (referredUserId.isBlank() || txStatus != TxStatus.SUCCESS || depositAmountInr <= 0.0) return
+    val nowLabel = currentTimestampLabel()
+    if (hasActiveFirebaseSession()) {
+      firestoreRepo?.recordVerifiedDepositOnReferralForUser(
+        referredUserId = referredUserId,
+        depositTxId = depositTxId,
+        depositAmountInr = depositAmountInr,
+        createdAtLabel = nowLabel,
+        txStatus = txStatus,
+      )
+      return
+    }
+    when (
+      val res =
+        authService.processVerifiedDepositForReferral(
+          referredUserId = referredUserId,
+          depositTxId = depositTxId,
+          verifiedAmountInr = depositAmountInr,
+        )
+    ) {
+      is ReferralDepositProgressResult.Progressed -> {
+        val activeUid = _uiState.value.activeUserId
+        refreshReferralRecordsLocked(activeUid)
+        if (res.bonusCreditedNow && res.referral.referrerUserId == activeUid) {
+          val updated = res.updatedReferrerSnapshot ?: authService.restoreAccountByUserId(activeUid)
+          updated?.let { applyAccountSnapshot(it) }
+        }
+      }
+      is ReferralDepositProgressResult.DuplicateOrIgnored,
+      is ReferralDepositProgressResult.NoReferral -> Unit
+    }
+  }
+
+  private suspend fun refreshReferralRecordsLocked(activeUid: String) {
+    if (activeUid.isBlank()) return
+    val myRefs = authService.getReferralsForReferrer(activeUid)
+    val myBonuses =
+      authService.getAllReferralBonusTransactions(activeUid, _uiState.value.adminEmail)
+        .filter { it.referrerUserId == activeUid }
+    val allRefsForAdmin =
+      if (_uiState.value.isReferralAdminAuthorized) {
+        authService.getAllReferralsForAdmin(
+          requesterUserId = activeUid,
+          requesterEmail = _uiState.value.adminEmail,
+          filter = AdminReferralFilter.ALL,
+          searchQuery = "",
+        )
+      } else {
+        emptyList()
+      }
+    _uiState.update { cur ->
+      cur.copy(
+        referralRecords = if (!hasActiveFirebaseSession()) myRefs else cur.referralRecords,
+        referralBonusTransactions =
+          (myBonuses + cur.referralBonusTransactions).distinctBy { it.bonusTxId },
+        allReferralRecordsForAdmin =
+          if (!hasActiveFirebaseSession()) allRefsForAdmin else cur.allReferralRecordsForAdmin,
+      )
+    }
+  }
+
+  fun adminReviewReferral(
+    referralId: String,
+    approve: Boolean,
+    reason: String = "",
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    val state = _uiState.value
+    if (!state.isReferralAdminAuthorized) {
+      onDone(false, "Unauthorized admin action.")
+      return
+    }
+    viewModelScope.launch {
+      if (hasActiveFirebaseSession()) {
+        val r =
+          firestoreRepo?.adminReviewReferral(
+            referralId = referralId,
+            approve = approve,
+            reason = reason,
+            createdAtLabel = currentTimestampLabel(),
+          )
+        if (r?.isSuccess == true) {
+          onDone(true, if (approve) "Referral approved and settled." else "Referral rejected.")
+        } else {
+          onDone(false, r?.exceptionOrNull()?.message ?: "Referral review failed.")
+        }
+        return@launch
+      }
+      when (
+        val res =
+          authService.reviewReferralByAdmin(
+            requesterUserId = state.activeUserId,
+            requesterEmail = state.adminEmail,
+            referralId = referralId,
+            approve = approve,
+            reason = reason,
+          )
+      ) {
+        is AdminReferralReviewResult.Updated -> {
+          refreshReferralRecordsLocked(state.activeUserId)
+          if (res.updatedReferrerSnapshot != null && res.referral.referrerUserId == state.activeUserId) {
+            applyAccountSnapshot(res.updatedReferrerSnapshot)
+          }
+          onDone(true, res.message)
+        }
+        is AdminReferralReviewResult.Unauthorized -> onDone(false, res.reason)
+        is AdminReferralReviewResult.Rejected -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun flagReferralSuspicious(
+    referralId: String,
+    reason: String,
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    val state = _uiState.value
+    if (!state.isReferralAdminAuthorized) {
+      onDone(false, "Unauthorized admin action.")
+      return
+    }
+    viewModelScope.launch {
+      if (hasActiveFirebaseSession()) {
+        val r = firestoreRepo?.flagReferralSuspicious(referralId, reason)
+        if (r?.isSuccess == true) {
+          onDone(true, "Referral flagged as suspicious.")
+        } else {
+          onDone(false, r?.exceptionOrNull()?.message ?: "Failed to flag referral.")
+        }
+        return@launch
+      }
+      when (
+        val res =
+          authService.flagReferralSuspicious(
+            requesterUserId = state.activeUserId,
+            requesterEmail = state.adminEmail,
+            referralId = referralId,
+            reason = reason,
+          )
+      ) {
+        is AdminReferralReviewResult.Updated -> {
+          refreshReferralRecordsLocked(state.activeUserId)
+          onDone(true, res.message)
+        }
+        is AdminReferralReviewResult.Unauthorized -> onDone(false, res.reason)
+        is AdminReferralReviewResult.Rejected -> onDone(false, res.reason)
       }
     }
   }

@@ -18,6 +18,7 @@ import com.example.data.OtpSendResult
 import com.example.data.OtpVerifyResult
 import com.example.data.PointsRedeemResult
 import com.example.data.PurchaseCoinsResult
+import com.example.data.ReferralAttributionHelper
 import com.example.data.RegisterResult
 import com.example.data.ResetPasswordResult
 import com.example.data.RewardClaimResult
@@ -38,6 +39,7 @@ import com.example.data.applyTeamResetToSnapshot
 import com.example.data.applyVerifiedPurchaseCoinsToSnapshot
 import com.example.data.migrateSnapshotStatsBaselineIfNeeded
 import com.example.model.AccountRole
+import com.example.model.BankAccountVerificationStatus
 import com.example.model.BuyOrderRecord
 import com.example.model.BuyOrderStatus
 import com.example.model.CASHBACK_RATE_PERCENT
@@ -64,6 +66,7 @@ import com.example.model.PAYMENT_SECTION_GROUPS
 import com.example.model.PaymentSectionOrder
 import com.example.model.PnpUiState
 import com.example.model.REAL_BANK_ACCOUNTS
+import com.example.model.REFERRAL_BONUS_INR
 import com.example.model.REGISTRATION_CASHBACK_TITLE
 import com.example.model.RewardType
 import com.example.model.TEAM_B_COMMISSION_RATE_PERCENT
@@ -78,6 +81,7 @@ import com.example.model.UpiAccount
 import com.example.model.UpiProvider
 import com.example.model.UsdtDepositRecord
 import com.example.model.UsdtNetwork
+import com.example.model.UserBankAccount
 import com.example.model.UserProfile
 import com.example.model.WalletTransactionRecord
 import com.example.model.WalletTxType
@@ -85,6 +89,7 @@ import com.example.model.WithdrawalMethodOption
 import com.example.model.WithdrawalStatusStage
 import com.example.model.WithdrawalValidationResult
 import com.example.model.buildOrderHistoryEntries
+import com.example.model.buildReferralLink
 import com.example.model.buildStatisticsTrendSeries
 import com.example.model.calculateCashbackReward
 import com.example.model.calculateCoinRedemptionInr
@@ -111,6 +116,7 @@ import com.example.model.maxRedeemablePoints
 import com.example.model.registrationCashbackOrderCode
 import com.example.model.registrationCashbackTxId
 import com.example.model.registrationCashbackWalletTxId
+import com.example.model.resolveVerifiedUserPayoutDetails
 import com.example.model.validateWithdrawalRequest
 import com.example.ui.components.QrCodeEncoder
 import com.example.ui.theme.PnpBackground
@@ -1514,6 +1520,7 @@ class ExampleUnitTest {
     assertEquals("PUNB0479700", active.ifscCode)
     assertTrue(picked.id in vm.uiState.value.selectedPaymentOrderIds)
 
+    var editMsg = ""
     vm.updateOrderPaymentDetails(
       payeeAccount = "9988776655",
       payeeName = "Merchant Two",
@@ -1521,16 +1528,18 @@ class ExampleUnitTest {
       payoutWallet = "PhonePe",
       payoutAccount = "ACCT-9900",
       payoutUpi = "neha@ybl",
-    )
+    ) { msg -> editMsg = msg }
     advanceUntilIdle()
 
-    val updated = vm.uiState.value.activeOrder!!
-    assertEquals("9988776655", updated.payeeAccount)
-    assertEquals("Merchant Two", updated.payeeName)
-    assertEquals("HDFC0001234", updated.ifscCode)
-    assertEquals("PhonePe", updated.payoutWallet)
-    assertEquals("ACCT-9900", updated.payoutAccount)
-    assertEquals("neha@ybl", updated.payoutUpi)
+    // Non-admin user cannot mutate locked bank/payout details on an order
+    assertTrue(editMsg.contains("locked", ignoreCase = true) || editMsg.contains("admin", ignoreCase = true))
+    val unchanged = vm.uiState.value.activeOrder!!
+    assertEquals("4797000100100506", unchanged.payeeAccount)
+    assertEquals("Pragesh Anuragi", unchanged.payeeName)
+    assertEquals("PUNB0479700", unchanged.ifscCode)
+    assertEquals("", unchanged.payoutWallet)
+    assertEquals("", unchanged.payoutAccount)
+    assertEquals("", unchanged.payoutUpi)
 
     // Snapshot serializer preserves selectedPaymentOrderIds
     val stored = db.getAccountByMobile(mobile)!!
@@ -2137,6 +2146,30 @@ class ExampleUnitTest {
           existingAccounts: List<UpiAccount>,
         ) = WalletUpiMutationResult.Saved(UpiAccount("upi-w1", provider, upiId), "Saved")
 
+        override suspend fun verifyUpiAccount(
+          userId: String,
+          upiAccount: UpiAccount,
+        ) = WalletUpiMutationResult.Saved(
+          upiAccount.copy(
+            isVerified = true,
+            isEnabled = true,
+            verifiedAtEpochMs = System.currentTimeMillis(),
+            verificationExpiresAtEpochMs = System.currentTimeMillis() + 86_400_000L,
+            verificationProvider = "NPCI Test Verifier",
+            verificationMessage = "UPI verified successfully",
+          ),
+          "UPI verified successfully",
+        )
+
+        override suspend fun setUpiAccountEnabled(
+          userId: String,
+          upiAccountId: String,
+          enabled: Boolean,
+        ) = WalletUpiMutationResult.Saved(
+          UpiAccount(upiAccountId, UpiProvider.PHONEPE, "riya@ybl", isEnabled = enabled),
+          if (enabled) "Enabled" else "Disabled",
+        )
+
         override suspend fun deleteUpiAccount(userId: String, upiAccountId: String) =
           WalletUpiMutationResult.Deleted(upiAccountId, "Deleted")
 
@@ -2213,7 +2246,41 @@ class ExampleUnitTest {
     assertFalse(ok500)
     assertEquals(MINIMUM_WITHDRAWAL_ERROR, msg500)
 
-    // > ₹500 (₹600) succeeds & reserves/deducts ₹600 -> ₹600.00 remaining
+    // Unverified UPI is rejected before verification
+    var okUnverified = true
+    var msgUnverified = ""
+    vm.submitWalletPayout(600.0, upiId, requestId = "wdr-unverified") { ok, msg ->
+      okUnverified = ok
+      msgUnverified = msg
+    }
+    advanceUntilIdle()
+    assertFalse(okUnverified)
+    assertTrue(
+      msgUnverified.contains("verified", ignoreCase = true) ||
+        msgUnverified.contains("verify", ignoreCase = true)
+    )
+
+    // Verify UPI and then disable it -> disabled UPI rejected
+    var verifiedOk = false
+    vm.verifyUpiAccount(upiId) { ok, _ -> verifiedOk = ok }
+    advanceUntilIdle()
+    assertTrue(verifiedOk)
+
+    vm.toggleUpiAccountEnabled(upiId, false) { _, _ -> }
+    advanceUntilIdle()
+    var okDisabled = true
+    var msgDisabled = ""
+    vm.submitWalletPayout(600.0, upiId, requestId = "wdr-disabled") { ok, msg ->
+      okDisabled = ok
+      msgDisabled = msg
+    }
+    advanceUntilIdle()
+    assertFalse(okDisabled)
+    assertTrue(msgDisabled.contains("disabled", ignoreCase = true))
+
+    // Re-enable verified UPI -> > ₹500 (₹600) succeeds & reserves/deducts ₹600 -> ₹600.00 remaining
+    vm.toggleUpiAccountEnabled(upiId, true) { _, _ -> }
+    advanceUntilIdle()
     var ok600 = false
     vm.submitWalletPayout(600.0, upiId, requestId = "wdr-600") { ok, _ -> ok600 = ok }
     advanceUntilIdle()
@@ -2467,6 +2534,20 @@ class ExampleUnitTest {
           upiId: String,
           existingAccounts: List<UpiAccount>,
         ) = WalletUpiMutationResult.Saved(UpiAccount("upi-p1", provider, upiId), "Saved")
+        override suspend fun verifyUpiAccount(
+          userId: String,
+          upiAccount: UpiAccount,
+        ) = WalletUpiMutationResult.Saved(
+          upiAccount.copy(
+            isVerified = true,
+            isEnabled = true,
+            verifiedAtEpochMs = System.currentTimeMillis(),
+            verificationExpiresAtEpochMs = System.currentTimeMillis() + 86_400_000L,
+            verificationProvider = "NPCI Test Verifier",
+            verificationMessage = "UPI verified",
+          ),
+          "UPI verified",
+        )
         override suspend fun deleteUpiAccount(userId: String, upiAccountId: String) =
           WalletUpiMutationResult.Deleted(upiAccountId, "Deleted")
         override suspend fun initiateDeposit(userId: String, amountInr: Double) =
@@ -2512,6 +2593,11 @@ class ExampleUnitTest {
     ) { _, _ -> }
     advanceUntilIdle()
 
+    // Save & verify Karan's UPI handle before INR withdrawals
+    vm.saveUpiAccount(UpiProvider.PHONEPE, "karan@ybl") { _, _ -> }
+    advanceUntilIdle()
+    val karanUpiId = vm.uiState.value.upiAccounts.first().id
+
     // Seed verified balance + verified cashback (even with totalDepositsInr == 0.0, INR Manual works!)
     val uid = vm.uiState.value.activeUserId
     val existing = db.getAccountByUserId(uid)!!
@@ -2526,7 +2612,21 @@ class ExampleUnitTest {
     vm.loginWithPassword(mobile, "StrongPass9", vm.uiState.value.loginPuzzle.answer.toString()) { _, _ -> }
     advanceUntilIdle()
 
-    // Manual ₹500 succeeds with 0 qualifying bonus and zero extra deposit required
+    // Unverified destination is rejected
+    var unverifiedOk = true
+    vm.submitPremiumWithdrawalRequest(
+      mode = WithdrawalMethodOption.INR_MANUAL,
+      amount = 500.0,
+      destination = "karan@ybl",
+      requestId = "pwdr-unverified-500",
+    ) { ok, _ -> unverifiedOk = ok }
+    advanceUntilIdle()
+    assertFalse(unverifiedOk)
+
+    // Verify UPI, then Manual ₹500 succeeds with 0 qualifying bonus and zero extra deposit required
+    vm.verifyUpiAccount(karanUpiId) { _, _ -> }
+    advanceUntilIdle()
+
     var manualOk = false
     vm.submitPremiumWithdrawalRequest(
       mode = WithdrawalMethodOption.INR_MANUAL,
@@ -2829,10 +2929,16 @@ class ExampleUnitTest {
     var clockMs = 1_732_700_300_000L
     val vm = PnpPayViewModel(enableCountdownTicker = false, nowMillis = { clockMs })
 
-    // Order 1 with custom payee details edited by user
+    // Order 1 receives Real Bank Account A; unauthorized user edits are rejected
     val firstPreset = getPaymentSectionOrders(0).first()
     vm.receivePaymentSectionOrder(firstPreset) {}
-    val firstCode = vm.uiState.value.orders.first().orderCode
+    val firstOrder = vm.uiState.value.orders.first()
+    val firstCode = firstOrder.orderCode
+    assertEquals("4797000100100506", firstOrder.payeeAccount)
+    assertEquals("Pragesh Anuragi", firstOrder.payeeName)
+    assertEquals("PUNB0479700", firstOrder.ifscCode)
+
+    var unauthorizedEditMsg = ""
     vm.updateOrderPaymentDetails(
       payeeAccount = "CUSTOM-ACC-111",
       payeeName = "Custom Payee One",
@@ -2840,9 +2946,11 @@ class ExampleUnitTest {
       payoutWallet = "PhonePe",
       payoutAccount = "PA-111",
       payoutUpi = "custom1@ybl",
-    ) {}
+    ) { msg -> unauthorizedEditMsg = msg }
+    assertTrue(unauthorizedEditMsg.contains("locked", ignoreCase = true) || unauthorizedEditMsg.contains("admin", ignoreCase = true))
+    assertEquals("4797000100100506", vm.uiState.value.orders.first { it.orderCode == firstCode }.payeeAccount)
 
-    // Order 2 created later -> must NOT inherit Order 1's payeeAccount / payeeName / ifscCode
+    // Order 2 created later -> rotating Bank Account B, never inheriting edits
     clockMs += 5_000L
     val secondPreset = getPaymentSectionOrders(0)[1]
     vm.receivePaymentSectionOrder(secondPreset) {}
@@ -2877,7 +2985,7 @@ class ExampleUnitTest {
     assertTrue(inrEntry.isClickableOrder)
     assertEquals(CurrencyType.INR, inrEntry.currency)
     assertEquals(secondPreset.amount, inrEntry.depositAmount, 0.001)
-    assertEquals("custom1@ybl", inrEntry.destinationAddress)
+    assertEquals("95400100000649", inrEntry.destinationAddress)
   }
 
   @Test
@@ -3110,4 +3218,183 @@ class ExampleUnitTest {
     assertEquals(1, decoded.transactions.count { it.id == expectedTxId })
     assertEquals(1, decoded.walletTransactions.count { it.id == expectedWtxId })
   }
+
+  @Test
+  fun userPayoutDetails_resolveStrictlyPerUserWithoutDemoFallbacks() {
+    val nowMs = 1_765_000_000_000L
+    val emptyState = PnpUiState(activeUserId = "user-a")
+    val (w0, a0, u0) = resolveVerifiedUserPayoutDetails(emptyState, nowMs)
+    assertEquals("", w0)
+    assertEquals("", a0)
+    assertEquals("", u0)
+
+    // Unverified, disabled, expired, or another user's records must NEVER leak into user-a payout details
+    val bankOther =
+      UserBankAccount(
+        id = "b-other",
+        userId = "user-b",
+        accountHolderName = "Bob",
+        accountNumber = "999988887777",
+        ifscCode = "HDFC0001234",
+        bankName = "HDFC",
+        verificationStatus = BankAccountVerificationStatus.VERIFIED,
+        isPrimary = true,
+        createdAt = "2026-12-01 10:00",
+        createdAtEpochMs = nowMs,
+      )
+    val upiExpired =
+      UpiAccount(
+        id = "upi-exp",
+        provider = UpiProvider.PHONEPE,
+        upiId = "alice@ybl",
+        isVerified = true,
+        isEnabled = true,
+        verifiedAtEpochMs = nowMs - 100_000L,
+        verificationExpiresAtEpochMs = nowMs - 10L,
+      )
+    val upiDisabled =
+      UpiAccount(
+        id = "upi-dis",
+        provider = UpiProvider.GOOGLE_PAY,
+        upiId = "alice@okicici",
+        isVerified = true,
+        isEnabled = false,
+        verifiedAtEpochMs = nowMs - 10_000L,
+        verificationExpiresAtEpochMs = nowMs + 86_400_000L,
+      )
+    val leakedState =
+      PnpUiState(
+        activeUserId = "user-a",
+        bankAccounts = listOf(bankOther),
+        upiAccounts = listOf(upiExpired, upiDisabled),
+      )
+    val (w1, a1, u1) = resolveVerifiedUserPayoutDetails(leakedState, nowMs)
+    assertEquals("", w1)
+    assertEquals("", a1)
+    assertEquals("", u1)
+
+    // Only user-a's verified bank account and enabled+verified non-expired UPI are resolved
+    val bankOwn =
+      UserBankAccount(
+        id = "b-own",
+        userId = "user-a",
+        accountHolderName = "Alice",
+        accountNumber = "123456789012",
+        ifscCode = "SBIN0001234",
+        bankName = "State Bank",
+        verificationStatus = BankAccountVerificationStatus.VERIFIED,
+        isPrimary = true,
+        createdAt = "2026-12-01 10:05",
+        createdAtEpochMs = nowMs,
+      )
+    val upiValid =
+      UpiAccount(
+        id = "upi-ok",
+        provider = UpiProvider.MOBIKWIK,
+        upiId = "alice@paytm",
+        isVerified = true,
+        isEnabled = true,
+        verifiedAtEpochMs = nowMs - 10_000L,
+        verificationExpiresAtEpochMs = nowMs + 86_400_000L,
+      )
+    val bankOnlyState =
+      leakedState.copy(
+        bankAccounts = listOf(bankOther, bankOwn),
+      )
+    val (wBank, aBank, uBank) = resolveVerifiedUserPayoutDetails(bankOnlyState, nowMs)
+    assertEquals("State Bank", wBank)
+    assertEquals("123456789012", aBank)
+    assertEquals("", uBank)
+
+    val ownState =
+      leakedState.copy(
+        bankAccounts = listOf(bankOther, bankOwn),
+        upiAccounts = listOf(upiExpired, upiDisabled, upiValid),
+      )
+    val (w2, a2, u2) = resolveVerifiedUserPayoutDetails(ownState, nowMs)
+    assertEquals("MobiKwik", w2)
+    assertEquals("123456789012", a2)
+    assertEquals("alice@paytm", u2)
+  }
+
+  @Test
+  fun referralProgram_tracksOnlyVerifiedDepositsAndCredits400OnceAtTenThousand() = runTest {
+    val db = InMemoryAuthDatabaseBackend()
+    val authService =
+      DefaultAuthAccountService(
+        database = db,
+        smsGateway = UnconfiguredSmsOtpGateway(),
+        ioDispatcher = testDispatcher,
+      )
+    val vm = PnpPayViewModel(enableCountdownTicker = false, authAccountService = authService)
+
+    // Register Referrer Alice (+₹200 registration cashback)
+    val aliceMobile = "+919811122233"
+    vm.registerAccount(
+      fullName = "Alice Referrer",
+      fullMobile = aliceMobile,
+      password = "StrongPass9",
+      confirmPassword = "StrongPass9",
+      otpCode = "",
+      referralCode = "",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+    ) { _, _ -> }
+    advanceUntilIdle()
+    val aliceUid = vm.uiState.value.activeUserId
+    val aliceCode = vm.uiState.value.profile.invitationCode
+    assertEquals(200.0, vm.uiState.value.previewBalanceInr, 0.01)
+    assertTrue(aliceCode.isNotBlank())
+
+    vm.logout()
+    advanceUntilIdle()
+
+    // Register Bob using Alice's referral code (+₹200 registration cashback to Bob)
+    val bobMobile = "+919844455566"
+    vm.registerAccount(
+      fullName = "Bob Invited",
+      fullMobile = bobMobile,
+      password = "StrongPass9",
+      confirmPassword = "StrongPass9",
+      otpCode = "",
+      referralCode = aliceCode,
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+    ) { _, _ -> }
+    advanceUntilIdle()
+    val bobUid = vm.uiState.value.activeUserId
+
+    // Pending or Failed deposits MUST NOT progress referral qualification
+    vm.recordVerifiedDepositForReferralForUser(bobUid, "dep-pending", 12000.0, TxStatus.PENDING)
+    vm.recordVerifiedDepositForReferralForUser(bobUid, "dep-failed", 12000.0, TxStatus.FAILED)
+    advanceUntilIdle()
+    assertEquals(200.0, db.getAccountByUserId(aliceUid)!!.snapshot.previewBalanceInr, 0.01)
+
+    // ₹4,000 + ₹5,000 = ₹9,000 verified -> still LOCKED (< ₹10,000), bonus NOT credited
+    vm.recordVerifiedDepositForReferralForUser(bobUid, "dep-ok-1", 4000.0, TxStatus.SUCCESS)
+    vm.recordVerifiedDepositForReferralForUser(bobUid, "dep-ok-2", 5000.0, TxStatus.SUCCESS)
+    advanceUntilIdle()
+    assertEquals(200.0, db.getAccountByUserId(aliceUid)!!.snapshot.previewBalanceInr, 0.01)
+
+    // Duplicate TX ID ignored; additional ₹1,000 reaches ₹10,000 -> credits ₹400 ONCE to Alice (₹200 + ₹400 = ₹600)
+    vm.recordVerifiedDepositForReferralForUser(bobUid, "dep-ok-2", 5000.0, TxStatus.SUCCESS)
+    vm.recordVerifiedDepositForReferralForUser(bobUid, "dep-ok-3", 1000.0, TxStatus.SUCCESS)
+    vm.recordVerifiedDepositForReferralForUser(bobUid, "dep-ok-4", 2000.0, TxStatus.SUCCESS)
+    advanceUntilIdle()
+    assertEquals(600.0, db.getAccountByUserId(aliceUid)!!.snapshot.previewBalanceInr, 0.01)
+    assertEquals(400.0, REFERRAL_BONUS_INR, 0.001)
+  }
+
+  @Test
+  fun referralAttributionHelper_gatesApkDownloadAndParsesClipboardTokens() {
+    assertFalse(ReferralAttributionHelper.isApkDownloadConfigured(""))
+    assertFalse(ReferralAttributionHelper.isApkDownloadConfigured("https://github.com/pnppay/pnppay-android/releases/download/v1.0/app.apk"))
+    assertTrue(
+      ReferralAttributionHelper.isApkDownloadConfigured(
+        "https://github.com/org/pnppay/releases/download/v1.2.0/pnppay-release.apk"
+      )
+    )
+    val parsed = ReferralAttributionHelper.parseClipboardReferralToken("pnppay-ref:PNP8899AA")
+    assertEquals("PNP8899AA", parsed?.referralCode)
+    assertEquals("https://pnppay.example/invite/PNP8899AA", buildReferralLink("PNP8899AA"))
+  }
 }
+

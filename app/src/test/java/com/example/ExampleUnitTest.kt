@@ -104,6 +104,7 @@ import com.example.model.computeQualifyingFirstDepositBonus
 import com.example.model.computeReceiveVolumeInr
 import com.example.model.convertInrToUsdt
 import com.example.model.convertUsdtToInr
+import com.example.model.deduplicateTransactionsByOrderCode
 import com.example.model.generateEasyMathPuzzle
 import com.example.model.getPaymentSectionOrders
 import com.example.model.getTaskRewards
@@ -116,7 +117,9 @@ import com.example.model.maxRedeemablePoints
 import com.example.model.registrationCashbackOrderCode
 import com.example.model.registrationCashbackTxId
 import com.example.model.registrationCashbackWalletTxId
+import com.example.model.resolveOrderPayoutDisplay
 import com.example.model.resolveVerifiedUserPayoutDetails
+import com.example.model.upsertTransactionInList
 import com.example.model.validateWithdrawalRequest
 import com.example.ui.components.QrCodeEncoder
 import com.example.ui.components.StartupPopupStage
@@ -3412,5 +3415,129 @@ class ExampleUnitTest {
     assertEquals(114.0, USDT_TO_INR_RATE, 0.001)
     assertEquals(5.2, CASHBACK_RATE_PERCENT, 0.001)
   }
+
+  @Test
+  fun recentTransactions_deduplicateByOrderCodeKeepingLatestRecordOnly() {
+    val olderPending =
+      DemoTransaction(
+        id = "tx-1",
+        orderCode = "ORD-1001",
+        title = "Order Slot Payment",
+        tab = TransactionTab.PURCHASE,
+        currency = CurrencyType.INR,
+        amount = 1000.0,
+        rewardAmount = 52.0,
+        date = "2026-12-01 10:00",
+        status = TxStatus.PENDING,
+        createdAtEpochMs = 1_000L,
+        updatedAtEpochMs = 1_000L,
+      )
+    val newerCompleted =
+      olderPending.copy(
+        id = "tx-2",
+        title = "Order Completed",
+        status = TxStatus.SUCCESS,
+        updatedAtEpochMs = 5_000L,
+      )
+    val distinctOrder =
+      DemoTransaction(
+        id = "tx-3",
+        orderCode = "ORD-1002",
+        title = "Deposit Order",
+        tab = TransactionTab.RECEIVE,
+        currency = CurrencyType.INR,
+        amount = 2000.0,
+        rewardAmount = 104.0,
+        date = "2026-12-01 10:05",
+        status = TxStatus.PENDING,
+        createdAtEpochMs = 3_000L,
+        updatedAtEpochMs = 3_000L,
+      )
+
+    val deduplicated = deduplicateTransactionsByOrderCode(listOf(olderPending, distinctOrder, newerCompleted))
+    assertEquals(2, deduplicated.size)
+    assertEquals("ORD-1001", deduplicated[0].orderCode)
+    assertEquals(TxStatus.SUCCESS, deduplicated[0].status)
+    assertEquals("ORD-1002", deduplicated[1].orderCode)
+
+    val upserted = upsertTransactionInList(listOf(olderPending, distinctOrder), newerCompleted)
+    assertEquals(2, upserted.size)
+    assertEquals(1, upserted.count { it.orderCode == "ORD-1001" })
+    assertEquals(TxStatus.SUCCESS, upserted.first { it.orderCode == "ORD-1001" }.status)
+  }
+
+  @Test
+  fun orderPayoutDisplay_tracksEnabledWithdrawalWalletAndPreventsFakeUpi() {
+    val nowMs = 1_765_000_000_000L
+    val orderWithFakeUpi =
+      DemoOrder(
+        orderCode = "ORD-REAL-1",
+        inrAmount = 2000.0,
+        rewardAmount = 104.0,
+        expirySecondsRemaining = 900,
+        instructions = "",
+        payeeAccount = "4797000100100506",
+        payeeName = "Pragesh Anuragi",
+        ifscCode = "PUNB0479700",
+        paymentType = "IMPS",
+        payoutWallet = "Paytm Business",
+        payoutAccount = "DisabledBank",
+        payoutUpi = "fake@pnpupi",
+        status = OrderStatus.AWAITING_PAYMENT,
+        createdAt = "2026-12-01 10:00",
+      )
+    val disabledUpi =
+      UpiAccount(
+        id = "u-dis",
+        provider = UpiProvider.PHONEPE,
+        upiId = "old@ybl",
+        isVerified = true,
+        isEnabled = false,
+      )
+    val enabledUpi =
+      UpiAccount(
+        id = "u-en",
+        provider = UpiProvider.GOOGLE_PAY_BUSINESS,
+        upiId = "merchant@okicici",
+        isVerified = true,
+        isEnabled = true,
+      )
+
+    // With disabled wallet only -> Payout Account & Payout UPI resolve to empty -> "Not Configured" in UI
+    val noEnabledState =
+      PnpUiState(
+        activeUserId = "uid-1",
+        upiAccounts = listOf(disabledUpi),
+      )
+    val noEnabledDisplay = resolveOrderPayoutDisplay(noEnabledState, orderWithFakeUpi, nowMs)
+    assertEquals("Paytm Business", noEnabledDisplay.payoutWallet)
+    assertEquals("", noEnabledDisplay.payoutAccount)
+    assertEquals("", noEnabledDisplay.payoutUpi)
+
+    // With enabled wallet -> Payout Account & Payout UPI auto-update to enabled wallet's details
+    val enabledState = noEnabledState.copy(upiAccounts = listOf(disabledUpi, enabledUpi))
+    val enabledDisplay = resolveOrderPayoutDisplay(enabledState, orderWithFakeUpi, nowMs)
+    assertEquals("Paytm Business", enabledDisplay.payoutWallet)
+    assertEquals("Google Pay Business", enabledDisplay.payoutAccount)
+    assertEquals("merchant@okicici", enabledDisplay.payoutUpi)
+  }
+
+  @Test
+  fun cashbackAndPaymentQuantities_remainPreservedAfterOrderCreation() = runTest {
+    val vm = PnpPayViewModel(enableCountdownTicker = false)
+    val initialPaymentOrders = getPaymentSectionOrders(0)
+    val expectedFirstQty = initialPaymentOrders.first().quantity
+    assertTrue(expectedFirstQty > 0)
+
+    vm.updateCashbackQuantity(vm.uiState.value.cashbackOffers.first().id, 2)
+    val selectedQtyBefore = vm.uiState.value.cashbackOffers.first().selectedQuantity
+    assertEquals(3, selectedQtyBefore)
+
+    vm.receiveCashbackOffer(vm.uiState.value.cashbackOffers.first().id) {}
+    advanceUntilIdle()
+    assertEquals(selectedQtyBefore, vm.uiState.value.cashbackOffers.first().selectedQuantity)
+    assertEquals(expectedFirstQty, getPaymentSectionOrders(0).first().quantity)
+  }
 }
+
 

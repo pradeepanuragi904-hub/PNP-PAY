@@ -77,6 +77,8 @@
         "cashbackOrder": { "type": "boolean", "description": "Whether created from Cashback module." },
         "createdAtLabel": { "type": "string", "description": "Formatted timestamp string for UI display." },
         "paymentExpiresAtEpochMs": { "type": "integer", "description": "Optional payment expiry epoch milliseconds." },
+        "screenshotUploaded": { "type": "boolean", "description": "Whether a single payment screenshot has been uploaded and locked for this order." },
+        "screenshotUploadedAtEpochMs": { "type": "integer", "description": "Timestamp when the payment screenshot was uploaded and locked." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
       },

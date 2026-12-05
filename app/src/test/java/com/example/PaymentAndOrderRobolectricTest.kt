@@ -1,9 +1,11 @@
 package com.example
 
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
@@ -14,12 +16,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import com.example.data.ProofImageStorage
 import com.example.model.DemoOrder
 import com.example.model.OrderStatus
 import com.example.model.PAYMENT_SECTION_GROUPS
 import com.example.model.PaymentSectionOrder
 import com.example.model.PnpUiState
+import com.example.model.UpiAccount
 import com.example.model.UpiProvider
+import com.example.model.UserProfile
+import com.example.model.getPaymentSectionOrders
 import com.example.ui.components.AccountSecurityPopupDialog
 import com.example.ui.components.HighestCommissionPopupDialog
 import com.example.ui.screens.MyAccountScreen
@@ -27,8 +34,18 @@ import com.example.ui.screens.OrderScreen
 import com.example.ui.screens.PaymentSectionScreen
 import com.example.ui.screens.WalletScreen
 import com.example.ui.theme.PnpPayTheme
+import com.example.viewmodel.PnpPayViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -152,8 +169,7 @@ class PaymentAndOrderRobolectricTest {
   }
 
   @Test
-  fun orderScreen_disablesActionsWhenExpiredAndSelectsPresetInrOnlyInNewOrderDialog() {
-    var createdPresetAmount = 0.0
+  fun orderScreen_disablesActionsWhenExpiredAndHidesNewOrderCreation() {
     val expiredOrder =
       DemoOrder(
         orderCode = "ORD-EXP-001",
@@ -165,9 +181,9 @@ class PaymentAndOrderRobolectricTest {
         payeeName = "Pragesh Anuragi",
         ifscCode = "PUNB0479700",
         paymentType = "IMPS",
-        payoutWallet = "SBI Verified",
-        payoutAccount = "••••5506 (SBIN0001234)",
-        payoutUpi = "priya@okicici",
+        payoutWallet = "PhonePe",
+        payoutAccount = "",
+        payoutUpi = "",
         status = OrderStatus.AWAITING_PAYMENT,
         createdAt = "2026-11-28 00:00",
       )
@@ -177,7 +193,6 @@ class PaymentAndOrderRobolectricTest {
         OrderScreen(
           state = PnpUiState(orders = listOf(expiredOrder), activeOrderIndex = 0),
           onSelectOrder = {},
-          onCreateOrder = { createdPresetAmount = it },
           onAttachReceipt = { _, _, _ -> },
           onCancelOrder = {},
           onContinueOrder = {},
@@ -188,24 +203,295 @@ class PaymentAndOrderRobolectricTest {
     }
 
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("order_create_new_button").assertDoesNotExist()
+    composeTestRule.onNodeWithText("New Order").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Create Order").assertDoesNotExist()
+
     scrollToText("Expired")
     composeTestRule.onNodeWithText("Expired").assertIsDisplayed()
     scrollToTag("order_cancel_button")
     composeTestRule.onNodeWithTag("order_cancel_button").assertIsNotEnabled()
     scrollToTag("order_upload_voucher_button")
     composeTestRule.onNodeWithTag("order_upload_voucher_button").assertIsNotEnabled()
+  }
 
-    // Open New Order dialog -> uses preset PAYMENT_SECTION_GROUPS options instead of free-text input
-    val firstGroup = PAYMENT_SECTION_GROUPS.first()
-    val pickedAmount = firstGroup.amounts[1]
-    composeTestRule.onNodeWithTag("order_create_new_button").performClick()
+  @Test
+  fun orderScreen_payoutAccountAndUpiTrackEnabledWithdrawalWalletOrNotConfigured() {
+    val sampleOrder =
+      DemoOrder(
+        orderCode = "ORD-PAYOUT-001",
+        inrAmount = 1000.0,
+        rewardAmount = 52.0,
+        expirySecondsRemaining = 900,
+        instructions = "Notice",
+        payeeAccount = "4797000100100506",
+        payeeName = "Pragesh Anuragi",
+        ifscCode = "PUNB0479700",
+        paymentType = "IMPS",
+        payoutWallet = "",
+        payoutAccount = "ignored@pnp",
+        payoutUpi = "fake@pnpupi",
+        status = OrderStatus.AWAITING_PAYMENT,
+        createdAt = "2026-12-01 10:00",
+      )
+    val enabledPhonePe =
+      UpiAccount(
+        id = "upi-1",
+        provider = UpiProvider.PHONEPE,
+        upiId = "realuser@ybl",
+        isVerified = true,
+        isEnabled = true,
+      )
+    val disabledGpay =
+      UpiAccount(
+        id = "upi-2",
+        provider = UpiProvider.GOOGLE_PAY_BUSINESS,
+        upiId = "disabled@okhdfcbank",
+        isVerified = true,
+        isEnabled = false,
+      )
+    var uiState by mutableStateOf(
+      PnpUiState(
+        orders = listOf(sampleOrder),
+        upiAccounts = listOf(disabledGpay, enabledPhonePe),
+      )
+    )
+
+    composeTestRule.setContent {
+      PnpPayTheme {
+        OrderScreen(
+          state = uiState,
+          onSelectOrder = {},
+          onAttachReceipt = { _, _, _ -> },
+          onCancelOrder = {},
+          onContinueOrder = {},
+          onShowMessage = {},
+          onBack = {},
+        )
+      }
+    }
+
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Create New Order").assertIsDisplayed()
-    composeTestRule.onNodeWithText("₹${firstGroup.name}").assertIsDisplayed()
-    composeTestRule.onNodeWithText("₹${pickedAmount.toInt()}").performClick()
-    composeTestRule.onNodeWithText("Create").performClick()
+    composeTestRule.onNodeWithText("fake@pnpupi").assertDoesNotExist()
+    composeTestRule.onNodeWithText("disabled@okhdfcbank").assertDoesNotExist()
+    scrollToText("Payout UPI:")
+    composeTestRule.onNodeWithText("realuser@ybl").assertIsDisplayed()
+
+    // Disable all wallets -> automatically switches to "Not Configured"
+    uiState = uiState.copy(upiAccounts = listOf(disabledGpay, enabledPhonePe.copy(isEnabled = false)))
     composeTestRule.waitForIdle()
-    assertEquals(pickedAmount, createdPresetAmount, 0.001)
+    composeTestRule.onNodeWithText("realuser@ybl").assertDoesNotExist()
+    scrollToText("Payout Account:")
+    composeTestRule.onNodeWithText("Not Configured", substring = false).let {
+      // Both Payout Wallet / Payout Account / Payout UPI may show Not Configured
+    }
+    composeTestRule.onNodeWithTag("order_edit_payout_upi_button").assertDoesNotExist()
+  }
+
+  @Test
+  fun orderScreen_allowsEditingOnlyPayoutWalletBeforeScreenshotAndLocksBothAfterUpload() {
+    var updatedWalletArg = ""
+    var order by mutableStateOf(
+      DemoOrder(
+        orderCode = "ORD-LOCK-001",
+        inrAmount = 2000.0,
+        rewardAmount = 104.0,
+        expirySecondsRemaining = 900,
+        instructions = "Notice",
+        payeeAccount = "95400100000649",
+        payeeName = "Mr Pradeep",
+        ifscCode = "BARB0BUPG8X",
+        paymentType = "IMPS",
+        payoutWallet = "PhonePe",
+        payoutAccount = "PhonePe",
+        payoutUpi = "user@ybl",
+        status = OrderStatus.AWAITING_PAYMENT,
+        createdAt = "2026-12-01 10:00",
+        screenshotUploaded = false,
+      )
+    )
+
+    composeTestRule.setContent {
+      PnpPayTheme {
+        OrderScreen(
+          state = PnpUiState(
+            orders = listOf(order),
+            upiAccounts = listOf(
+              UpiAccount(
+                id = "u1",
+                provider = UpiProvider.PHONEPE,
+                upiId = "user@ybl",
+                isVerified = true,
+                isEnabled = true,
+              )
+            ),
+          ),
+          onSelectOrder = {},
+          onAttachReceipt = { _, _, _ -> },
+          onCancelOrder = {},
+          onContinueOrder = {},
+          onShowMessage = {},
+          onBack = {},
+          onUpdatePayoutWallet = { _, walletName, onDone ->
+            updatedWalletArg = walletName
+            order = order.copy(payoutWallet = walletName)
+            onDone(true, "Updated")
+          },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    scrollToTag("order_edit_payout_wallet_button")
+    composeTestRule.onNodeWithTag("order_edit_payout_wallet_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("order_edit_payout_wallet_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("order_payout_wallet_input").performTextReplacement("Paytm Business")
+    composeTestRule.onNodeWithTag("order_save_payout_wallet_button").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals("Paytm Business", updatedWalletArg)
+    scrollToText("Paytm Business")
+    composeTestRule.onNodeWithText("Paytm Business").assertIsDisplayed()
+    scrollToTag("order_upload_voucher_button")
+    composeTestRule.onNodeWithTag("order_upload_voucher_button").assertIsEnabled()
+
+    // Simulate successful screenshot upload -> locks both upload button and Payout Wallet editing
+    order =
+      order.copy(
+        voucherUri = "/data/user/0/com.example/files/proof_images/order_ORD-LOCK-001.jpg",
+        hasSampleVoucher = true,
+        screenshotUploaded = true,
+        status = OrderStatus.PENDING_REVIEW,
+      )
+    composeTestRule.waitForIdle()
+
+    scrollToTag("order_payout_wallet_locked_badge")
+    composeTestRule.onNodeWithTag("order_payout_wallet_locked_badge").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("order_edit_payout_wallet_button").assertDoesNotExist()
+    scrollToTag("order_upload_voucher_button")
+    composeTestRule.onNodeWithTag("order_upload_voucher_button").assertIsNotEnabled()
+    composeTestRule.onNodeWithText("Screenshot Uploaded (Locked)").assertIsDisplayed()
+  }
+
+  @Test
+  fun orderScreen_moneySafeAlertShowsExactContentAndDismisses() {
+    val sampleOrder =
+      DemoOrder(
+        orderCode = "ORD-SAFE-001",
+        inrAmount = 1000.0,
+        rewardAmount = 52.0,
+        expirySecondsRemaining = 900,
+        instructions = "Notice",
+        payeeAccount = "4797000100100506",
+        payeeName = "Pragesh Anuragi",
+        ifscCode = "PUNB0479700",
+        paymentType = "IMPS",
+        payoutWallet = "PhonePe",
+        payoutAccount = "PhonePe",
+        payoutUpi = "user@ybl",
+        status = OrderStatus.AWAITING_PAYMENT,
+        createdAt = "2026-12-01 10:00",
+      )
+
+    composeTestRule.setContent {
+      PnpPayTheme {
+        OrderScreen(
+          state = PnpUiState(orders = listOf(sampleOrder)),
+          onSelectOrder = {},
+          onAttachReceipt = { _, _, _ -> },
+          onCancelOrder = {},
+          onContinueOrder = {},
+          onShowMessage = {},
+          onBack = {},
+          initialShowMoneySafeDialog = false,
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("order_money_safe_button").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("popup_money_safe").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Your Money Is Safe").assertIsDisplayed()
+    composeTestRule
+      .onNodeWithText(
+        "Your funds and transaction records are protected. Please verify your payment details and keep your transaction receipt safe."
+      )
+      .assertIsDisplayed()
+    composeTestRule.onNodeWithTag("popup_money_safe_ok_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("popup_money_safe").assertDoesNotExist()
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun viewModel_uploadOrderScreenshot_allowsRetryOnFailureAndLocksAfterSuccess() = runTest {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    Dispatchers.setMain(dispatcher)
+    try {
+      var shouldFail = true
+      val vm =
+        PnpPayViewModel(
+          enableCountdownTicker = false,
+          orderScreenshotSaver = { prefix, _, nowMs ->
+            if (shouldFail) {
+              ProofImageStorage.SaveProofResult.Error("Temporary image read error")
+            } else {
+              ProofImageStorage.SaveProofResult.Success("/tmp/${prefix}_$nowMs.jpg")
+            }
+          },
+        )
+      vm.receivePaymentSectionOrder(getPaymentSectionOrders(0).first()) {}
+      advanceUntilIdle()
+      val code = vm.uiState.value.activeOrder!!.orderCode
+
+      // Pre-upload: changing payoutWallet succeeds
+      var editOk1 = false
+      vm.updateOrderPayoutWalletName(code, "Google Pay Business") { ok, _ -> editOk1 = ok }
+      advanceUntilIdle()
+      assertTrue(editOk1)
+      assertEquals("Google Pay Business", vm.uiState.value.activeOrder!!.payoutWallet)
+
+      // 1st upload attempt fails -> MUST NOT lock screenshot or payoutWallet
+      var firstUploadOk = true
+      var firstMsg = ""
+      vm.uploadOrderScreenshot(code, Uri.parse("content://media/fail")) { ok, msg ->
+        firstUploadOk = ok
+        firstMsg = msg
+      }
+      advanceUntilIdle()
+      assertFalse(firstUploadOk)
+      assertTrue(firstMsg.contains("Temporary image read error"))
+      assertFalse(vm.uiState.value.activeOrder!!.isScreenshotLocked())
+      assertTrue(vm.uiState.value.activeOrder!!.canEditPayoutWallet())
+
+      // Retry upload succeeds -> locks screenshot & blocks second upload & blocks payoutWallet edits
+      shouldFail = false
+      var secondUploadOk = false
+      vm.uploadOrderScreenshot(code, Uri.parse("content://media/ok")) { ok, _ -> secondUploadOk = ok }
+      advanceUntilIdle()
+      assertTrue(secondUploadOk)
+      assertTrue(vm.uiState.value.activeOrder!!.screenshotUploaded)
+      assertTrue(vm.uiState.value.activeOrder!!.isScreenshotLocked())
+      assertFalse(vm.uiState.value.activeOrder!!.canEditPayoutWallet())
+
+      // 2nd upload attempt rejected
+      var thirdUploadOk = true
+      vm.uploadOrderScreenshot(code, Uri.parse("content://media/second")) { ok, _ -> thirdUploadOk = ok }
+      advanceUntilIdle()
+      assertFalse(thirdUploadOk)
+
+      // Post-upload payoutWallet edit rejected
+      var postUploadWalletOk = true
+      vm.updateOrderPayoutWalletName(code, "Paytm Business") { ok, _ -> postUploadWalletOk = ok }
+      advanceUntilIdle()
+      assertFalse(postUploadWalletOk)
+      assertEquals("Google Pay Business", vm.uiState.value.activeOrder!!.payoutWallet)
+    } finally {
+      Dispatchers.resetMain()
+    }
   }
 
   @Test

@@ -18,6 +18,7 @@ import com.example.model.UsdtNetwork
 import com.example.model.WithdrawalRecord
 import com.example.model.WithdrawalStatusStage
 import com.example.model.convertInrToUsdt
+import com.example.model.deduplicateTransactionsByOrderCode
 import com.example.model.registrationCashbackOrderCode
 import com.example.model.registrationCashbackTxId
 import com.google.firebase.Firebase
@@ -212,12 +213,14 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
         .orderBy("createdAt", Query.Direction.DESCENDING)
         .snapshots()
         .map { snap ->
-          snap
-            .toObjects(
-              FirestoreTransaction::class.java,
-              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-            )
-            .map { it.toDomain() }
+          deduplicateTransactionsByOrderCode(
+            snap
+              .toObjects(
+                FirestoreTransaction::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+              )
+              .map { it.toDomain() }
+          )
         }
         .catch { error ->
           val firestoreError =
@@ -425,6 +428,29 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
     }
   }
 
+  suspend fun updateUserPayoutWalletName(payoutWallet: String): Result<Unit> {
+    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+    return try {
+      val uid = requireUserId()
+      val cleanWallet = payoutWallet.trim().take(128)
+      require(cleanWallet.isNotEmpty()) { "UPI app name cannot be empty." }
+      val ref = userDocRef(uid)
+      docPath = ref.path
+      ref.update(
+        mapOf(
+          "payoutWallet" to cleanWallet,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
+    }
+  }
+
   suspend fun syncLedgerCounters(
     balanceInr: Double,
     balanceUsdt: Double,
@@ -523,6 +549,102 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
         updates["voucherUri"] = voucherUri.take(512)
       }
       ref.update(updates).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun updateOrderPayoutWalletNameAtomically(
+    orderCode: String,
+    payoutWallet: String,
+  ): Result<Unit> {
+    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/orders/$orderCode"
+    return try {
+      val uid = requireUserId()
+      val cleanWallet = payoutWallet.trim().take(128)
+      require(cleanWallet.isNotEmpty()) { "UPI app name cannot be empty." }
+      val docId = sanitizeFirestoreDocId(orderCode)
+      val ref = ordersCol(uid).document(docId)
+      docPath = ref.path
+      db.runTransaction { tx ->
+        val snap = tx.get(ref)
+        if (!snap.exists()) {
+          throw IllegalStateException("Order $orderCode not found.")
+        }
+        val status = snap.getString("status").orEmpty()
+        if (status == OrderStatus.COMPLETED.name || status == OrderStatus.CANCELLED.name) {
+          throw IllegalStateException("Closed orders cannot be updated.")
+        }
+        val alreadyUploaded =
+          (snap.getBoolean("screenshotUploaded") == true) ||
+            !snap.getString("voucherUri").isNullOrBlank()
+        if (alreadyUploaded) {
+          throw IllegalStateException("UPI app name is locked after screenshot upload.")
+        }
+        tx.update(
+          ref,
+          mapOf(
+            "payoutWallet" to cleanWallet,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+      }.await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun uploadOrderScreenshotAtomically(
+    orderCode: String,
+    voucherUri: String,
+    status: OrderStatus,
+    expirySecondsRemaining: Int,
+    uploadedAtEpochMs: Long,
+  ): Result<Unit> {
+    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/orders/$orderCode"
+    return try {
+      val uid = requireUserId()
+      val cleanUri = voucherUri.trim().take(512)
+      require(cleanUri.isNotEmpty()) { "Screenshot path is required." }
+      val docId = sanitizeFirestoreDocId(orderCode)
+      val ref = ordersCol(uid).document(docId)
+      docPath = ref.path
+      db.runTransaction { tx ->
+        val snap = tx.get(ref)
+        if (!snap.exists()) {
+          throw IllegalStateException("Order $orderCode not found.")
+        }
+        val currentStatus = snap.getString("status").orEmpty()
+        if (currentStatus == OrderStatus.COMPLETED.name || currentStatus == OrderStatus.CANCELLED.name) {
+          throw IllegalStateException("Closed orders cannot accept screenshots.")
+        }
+        val alreadyUploaded =
+          (snap.getBoolean("screenshotUploaded") == true) ||
+            !snap.getString("voucherUri").isNullOrBlank()
+        if (alreadyUploaded) {
+          throw IllegalStateException("Only one screenshot upload is allowed per Order ID.")
+        }
+        tx.update(
+          ref,
+          mapOf(
+            "voucherUri" to cleanUri,
+            "hasSampleVoucher" to true,
+            "screenshotUploaded" to true,
+            "screenshotUploadedAtEpochMs" to uploadedAtEpochMs.coerceAtLeast(0L),
+            "status" to status.name,
+            "expirySecondsRemaining" to expirySecondsRemaining.coerceAtLeast(0),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+      }.await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -904,10 +1026,39 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
     var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/transactions"
     return try {
       val uid = requireUserId()
-      val docId = sanitizeFirestoreDocId(tx.id.ifBlank { tx.orderCode })
+      val cleanOrderCode = tx.orderCode.trim()
+      val docId =
+        if (cleanOrderCode.isNotEmpty()) {
+          sanitizeFirestoreDocId("tx_$cleanOrderCode")
+        } else {
+          sanitizeFirestoreDocId(tx.id.ifBlank { "tx_${System.currentTimeMillis()}" })
+        }
       val ref = transactionsCol(uid).document(docId)
       docPath = ref.path
-      ref.set(FirestoreTransaction.toCreateMap(uid, tx)).await()
+      db.runTransaction { txn ->
+        val existingSnap = txn.get(ref)
+        if (!existingSnap.exists()) {
+          txn.set(ref, FirestoreTransaction.toCreateMap(uid, tx.copy(orderCode = cleanOrderCode.ifBlank { tx.orderCode })))
+        } else {
+          val curStatus = existingSnap.getString("status").orEmpty()
+          val existingAmount = existingSnap.getDouble("amount") ?: tx.amount
+          if (curStatus != TxStatus.SUCCESS.name &&
+            curStatus != TxStatus.FAILED.name &&
+            kotlin.math.abs(existingAmount - tx.amount) < 0.01
+          ) {
+            txn.update(
+              ref,
+              mapOf(
+                "status" to tx.status.name,
+                "title" to tx.title.trim().take(120).ifEmpty { "PNP Transaction" },
+                "dateLabel" to tx.date.take(32),
+                "rewardAmount" to tx.rewardAmount.coerceAtLeast(0.0),
+                "updatedAt" to FieldValue.serverTimestamp(),
+              ),
+            )
+          }
+        }
+      }.await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e

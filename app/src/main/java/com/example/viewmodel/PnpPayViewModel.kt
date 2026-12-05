@@ -121,6 +121,7 @@ import com.example.model.calculatePurchaseCoins
 import com.example.model.computeQualifyingFirstDepositBonus
 import com.example.model.convertInrToUsdt
 import com.example.model.convertUsdtToInr
+import com.example.model.deduplicateTransactionsByOrderCode
 import com.example.model.generateEasyMathPuzzle
 import com.example.model.getAssignedBankAccountForOrderAmount
 import com.example.model.getAssignedBankAccountForOrderIndex
@@ -132,7 +133,9 @@ import com.example.model.normalizeReferralCode
 import com.example.model.registrationCashbackOrderCode
 import com.example.model.registrationCashbackTxId
 import com.example.model.registrationCashbackWalletTxId
+import com.example.model.resolveEnabledWithdrawalWallet
 import com.example.model.resolveVerifiedUserPayoutDetails
+import com.example.model.upsertTransactionInList
 import com.example.model.validateWithdrawalRequest
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
@@ -162,6 +165,7 @@ class PnpPayViewModel(
   private val proofImageStorage: ProofImageStorage? = null,
   private val providerVerifier: PaymentProviderVerifier =
     HttpPaymentProviderVerifier(BuildConfig.AUTH_API_BASE_URL),
+  private val orderScreenshotSaver: (suspend (String, Uri, Long) -> ProofImageStorage.SaveProofResult)? = null,
 ) : ViewModel() {
 
   private val authService: AuthAccountService =
@@ -387,7 +391,7 @@ class PnpPayViewModel(
         }
         launch {
           repo.observeTransactions(user.uid).catch { }.collect { cloudTxs ->
-            _uiState.update { it.copy(transactions = cloudTxs) }
+            _uiState.update { it.copy(transactions = deduplicateTransactionsByOrderCode(cloudTxs)) }
           }
         }
         launch {
@@ -398,8 +402,12 @@ class PnpPayViewModel(
             _uiState.update { cur ->
               val updated = cur.copy(upiAccounts = normalizedUpis)
               val (w, a, u) = resolveVerifiedUserPayoutDetails(updated, nowMs)
+              val savedWallet =
+                cur.profile.payoutWallet.trim().takeIf {
+                  it.isNotBlank() && !it.equals("PNP Non-Custodial Wallet", ignoreCase = true)
+                }
               updated.copy(
-                profile = updated.profile.copy(payoutWallet = w, payoutAccount = a, payoutUpi = u)
+                profile = updated.profile.copy(payoutWallet = savedWallet ?: w, payoutAccount = a, payoutUpi = u)
               )
             }
           }
@@ -539,12 +547,16 @@ class PnpPayViewModel(
         } else {
           current.walletTransactions
         }
+      val cashbackOrderCode = registrationCashbackOrderCode(effectiveUid)
       val nextTxs =
-        if (doc.registrationCashbackCredited && effectiveUid.isNotBlank() && current.transactions.none { it.id == txId }) {
-          current.transactions +
+        if (doc.registrationCashbackCredited && effectiveUid.isNotBlank() &&
+          current.transactions.none { it.id == txId || it.orderCode == cashbackOrderCode }
+        ) {
+          upsertTransactionInList(
+            current.transactions,
             DemoTransaction(
               id = txId,
-              orderCode = registrationCashbackOrderCode(effectiveUid),
+              orderCode = cashbackOrderCode,
               title = REGISTRATION_CASHBACK_TITLE,
               tab = TransactionTab.RECEIVE,
               currency = CurrencyType.INR,
@@ -554,9 +566,11 @@ class PnpPayViewModel(
               status = TxStatus.SUCCESS,
               createdAtEpochMs = nowMs,
               isCashbackOrder = false,
-            )
+              updatedAtEpochMs = nowMs,
+            ),
+          )
         } else {
-          current.transactions
+          deduplicateTransactionsByOrderCode(current.transactions)
         }
       val cleanDocPayoutWallet =
         doc.payoutWallet.trim().takeIf {
@@ -615,11 +629,17 @@ class PnpPayViewModel(
         )
       val (resolvedWallet, resolvedAccount, resolvedUpi) =
         resolveVerifiedUserPayoutDetails(baseUpdated, nowMs)
+      val preferredSavedWallet =
+        cleanDocPayoutWallet.ifBlank {
+          baseUpdated.profile.payoutWallet.trim().takeIf {
+            it.isNotBlank() && !it.equals("PNP Non-Custodial Wallet", ignoreCase = true)
+          }.orEmpty()
+        }
       val updated =
         baseUpdated.copy(
           profile =
             baseUpdated.profile.copy(
-              payoutWallet = resolvedWallet,
+              payoutWallet = preferredSavedWallet.ifBlank { resolvedWallet },
               payoutAccount = resolvedAccount,
               payoutUpi = resolvedUpi,
             )
@@ -760,6 +780,7 @@ class PnpPayViewModel(
             status = TxStatus.FAILED,
             createdAtEpochMs = nowMs,
             isCashbackOrder = isCashbackOrderRecord(expired),
+            updatedAtEpochMs = nowMs,
           )
         )
       }
@@ -780,6 +801,7 @@ class PnpPayViewModel(
             date = nowLabel,
             status = TxStatus.FAILED,
             createdAtEpochMs = nowMs,
+            updatedAtEpochMs = nowMs,
           )
         )
       }
@@ -789,7 +811,7 @@ class PnpPayViewModel(
       orders = updatedOrders,
       usdtDeposits = updatedUsdtDeposits,
       previewPendingInr = pendingInr,
-      transactions = addedTxs + state.transactions,
+      transactions = addedTxs.fold(state.transactions) { acc, tx -> upsertTransactionInList(acc, tx) },
     ) to true
   }
 
@@ -1334,7 +1356,7 @@ class PnpPayViewModel(
           teamStats = account.teamStats,
           teamMembers = account.teamMembers,
           referralBonusTransactions = account.referralBonusTransactions,
-          transactions = account.transactions,
+          transactions = deduplicateTransactionsByOrderCode(account.transactions),
           orders =
             account.orders.mapIndexed { idx, ord ->
               sanitizeOrderBankDetails(ord, fallbackIndex = idx)
@@ -1353,11 +1375,15 @@ class PnpPayViewModel(
           loadingMessage = "",
         )
       val (resolvedWallet, resolvedAcc, resolvedUpi) = resolveVerifiedUserPayoutDetails(mapped, nowMs)
+      val savedWallet =
+        mapped.profile.payoutWallet.trim().takeIf {
+          it.isNotBlank() && !it.equals("PNP Non-Custodial Wallet", ignoreCase = true)
+        }
       val withResolvedPayout =
         mapped.copy(
           profile =
             mapped.profile.copy(
-              payoutWallet = resolvedWallet,
+              payoutWallet = savedWallet ?: resolvedWallet,
               payoutAccount = resolvedAcc,
               payoutUpi = resolvedUpi,
             )
@@ -1675,7 +1701,7 @@ class PnpPayViewModel(
                   totalRedemptionsInr = res.snapshot.totalRedemptionsInr,
                   processedRedemptionIds = res.snapshot.processedRedemptionIds,
                   walletTransactions = res.snapshot.walletTransactions,
-                  transactions = res.snapshot.transactions,
+                  transactions = deduplicateTransactionsByOrderCode(res.snapshot.transactions),
                   scoreHistory = res.snapshot.scoreHistory,
                 )
               }
@@ -1753,7 +1779,7 @@ class PnpPayViewModel(
                   totalRedemptionsInr = res.snapshot.totalRedemptionsInr,
                   processedCoinRedemptionIds = res.snapshot.processedCoinRedemptionIds,
                   walletTransactions = res.snapshot.walletTransactions,
-                  transactions = res.snapshot.transactions,
+                  transactions = deduplicateTransactionsByOrderCode(res.snapshot.transactions),
                   scoreHistory = res.snapshot.scoreHistory,
                 )
               }
@@ -1832,7 +1858,7 @@ class PnpPayViewModel(
             }
           current.copy(
             buyOrders = listOf(record) + current.buyOrders,
-            transactions = listOf(ledgerTx) + current.transactions,
+            transactions = upsertTransactionInList(current.transactions, ledgerTx),
             reservedOrderDeductions = updatedReserved,
           )
         }
@@ -2057,7 +2083,7 @@ class PnpPayViewModel(
       _uiState.update { state ->
         state.copy(
           previewPendingInr = (state.previewPendingInr + amountInr).roundToTwoDecimals(),
-          transactions = listOf(newTx) + state.transactions,
+          transactions = upsertTransactionInList(state.transactions, newTx),
           isLoading = false,
           loadingMessage = "",
         )
@@ -2362,7 +2388,7 @@ class PnpPayViewModel(
                   lifetimeAddingInr = (state.lifetimeAddingInr + addedInr).roundToTwoDecimals(),
                   dailyAddingInr = (state.dailyAddingInr + addedInr).roundToTwoDecimals(),
                   usdtDeposits = updatedDeposits,
-                  transactions = listOf(newTx) + state.transactions,
+                  transactions = upsertTransactionInList(state.transactions, newTx),
                   isLoading = false,
                   loadingMessage = "",
                 )
@@ -2463,7 +2489,7 @@ class PnpPayViewModel(
                 selectedUsdtNetwork = targetNetwork,
                 selectedUsdtDepositId = null,
                 usdtDeposits = updatedDeposits,
-                transactions = listOf(newTx) + state.transactions,
+                transactions = upsertTransactionInList(state.transactions, newTx),
                 isLoading = false,
                 loadingMessage = "",
               )
@@ -2532,7 +2558,7 @@ class PnpPayViewModel(
                   selectedUsdtNetwork = targetNetwork,
                   selectedUsdtDepositId = null,
                   usdtDeposits = updatedDeposits,
-                  transactions = listOf(failedTx) + state.transactions,
+                  transactions = upsertTransactionInList(state.transactions, failedTx),
                   isLoading = false,
                   loadingMessage = "",
                 )
@@ -2601,35 +2627,22 @@ class PnpPayViewModel(
               state.copy(isLoading = false, loadingMessage = "")
             } else {
               creditedNow = true
-              val hasMatchingTx = state.transactions.any { it.orderCode == target.orderCode }
-              val updatedTxs =
-                if (hasMatchingTx) {
-                  state.transactions.map { tx ->
-                    if (tx.orderCode == target.orderCode) {
-                      tx.copy(
-                        title = "USDT Deposit Verified (${target.network.displayName})",
-                        amount = verifiedAmount,
-                        status = TxStatus.SUCCESS,
-                        createdAtEpochMs = if (tx.createdAtEpochMs > 0L) tx.createdAtEpochMs else nowMs,
-                      )
-                    } else tx
-                  }
-                } else {
-                  listOf(
-                    DemoTransaction(
-                      id = "tx-$nowMs-${idSeq.getAndIncrement()}",
-                      orderCode = target.orderCode,
-                      title = "USDT Deposit Verified (${target.network.displayName})",
-                      tab = TransactionTab.RECEIVE,
-                      currency = CurrencyType.USDT,
-                      amount = verifiedAmount,
-                      rewardAmount = calculateCashbackReward(verifiedAmount),
-                      date = nowLabel,
-                      status = TxStatus.SUCCESS,
-                      createdAtEpochMs = nowMs,
-                    )
-                  ) + state.transactions
-                }
+              val existingTx = state.transactions.firstOrNull { it.orderCode == target.orderCode }
+              val upsertedTx =
+                DemoTransaction(
+                  id = existingTx?.id ?: "tx-$nowMs-${idSeq.getAndIncrement()}",
+                  orderCode = target.orderCode,
+                  title = "USDT Deposit Verified (${target.network.displayName})",
+                  tab = TransactionTab.RECEIVE,
+                  currency = CurrencyType.USDT,
+                  amount = verifiedAmount,
+                  rewardAmount = existingTx?.rewardAmount ?: calculateCashbackReward(verifiedAmount),
+                  date = existingTx?.date ?: nowLabel,
+                  status = TxStatus.SUCCESS,
+                  createdAtEpochMs = existingTx?.createdAtEpochMs?.takeIf { it > 0L } ?: nowMs,
+                  updatedAtEpochMs = nowMs,
+                )
+              val updatedTxs = upsertTransactionInList(state.transactions, upsertedTx)
               state.copy(
                 previewBalanceUsdt = (state.previewBalanceUsdt + verifiedAmount).roundToTwoDecimals(),
                 creditedTxHashes = state.creditedTxHashes + result.normalizedTxHash,
@@ -2672,11 +2685,7 @@ class PnpPayViewModel(
             )
             val updatedTx = _uiState.value.transactions.firstOrNull { it.orderCode == target.orderCode }
             updatedTx?.let {
-              firestoreRepo?.updateTransactionStatusAndTitle(
-                txId = it.id,
-                status = TxStatus.SUCCESS,
-                title = "USDT Deposit Verified (${target.network.displayName})",
-              )
+              firestoreRepo?.createTransaction(it)
             }
           }
           if (creditedNow) {
@@ -2824,7 +2833,7 @@ class PnpPayViewModel(
                 lifetimeAddingInr = (state.lifetimeAddingInr + addedInr).roundToTwoDecimals(),
                 dailyAddingInr = (state.dailyAddingInr + addedInr).roundToTwoDecimals(),
                 usdtDeposits = listOf(depositRecord) + state.usdtDeposits,
-                transactions = listOf(newTx) + state.transactions,
+                transactions = upsertTransactionInList(state.transactions, newTx),
                 isLoading = false,
                 loadingMessage = "",
               )
@@ -2895,7 +2904,7 @@ class PnpPayViewModel(
             state.copy(
               selectedUsdtNetwork = network,
               usdtDeposits = listOf(depositRecord) + state.usdtDeposits,
-              transactions = listOf(newTx) + state.transactions,
+              transactions = upsertTransactionInList(state.transactions, newTx),
               isLoading = false,
               loadingMessage = "",
             )
@@ -2945,7 +2954,7 @@ class PnpPayViewModel(
               state.copy(
                 selectedUsdtNetwork = network,
                 usdtDeposits = listOf(depositRecord) + state.usdtDeposits,
-                transactions = listOf(failedTx) + state.transactions,
+                transactions = upsertTransactionInList(state.transactions, failedTx),
                 isLoading = false,
                 loadingMessage = "",
               )
@@ -3064,7 +3073,7 @@ class PnpPayViewModel(
                 previewBalanceInr = newBal,
                 previewBalanceUsdt = convertInrToUsdt(newBal),
                 walletTransactions = updatedWtx,
-                transactions = listOf(newLedgerTx) + current.transactions,
+                transactions = upsertTransactionInList(current.transactions, newLedgerTx),
                 isLoading = false,
                 loadingMessage = "",
               )
@@ -3342,7 +3351,7 @@ class PnpPayViewModel(
           _uiState.update { current ->
             current.copy(
               walletTransactions = listOf(result.transaction) + current.walletTransactions,
-              transactions = listOf(ledgerTx) + current.transactions,
+              transactions = upsertTransactionInList(current.transactions, ledgerTx),
               previewPendingInr = (current.previewPendingInr + amountInr).roundToTwoDecimals(),
               isLoading = false,
               loadingMessage = "",
@@ -3373,7 +3382,7 @@ class PnpPayViewModel(
           _uiState.update { current ->
             current.copy(
               walletTransactions = listOf(result.transaction) + current.walletTransactions,
-              transactions = listOf(ledgerTx) + current.transactions,
+              transactions = upsertTransactionInList(current.transactions, ledgerTx),
               previewPendingInr = (current.previewPendingInr + amountInr).roundToTwoDecimals(),
               isLoading = false,
               loadingMessage = "",
@@ -3549,7 +3558,7 @@ class PnpPayViewModel(
                 reservedWithdrawalInr =
                   (current.reservedWithdrawalInr - roundedAmt).coerceAtLeast(0.0).roundToTwoDecimals(),
                 walletTransactions = listOf(result.transaction) + current.walletTransactions,
-                transactions = listOf(ledgerTx) + current.transactions,
+                transactions = upsertTransactionInList(current.transactions, ledgerTx),
                 isLoading = false,
                 loadingMessage = "",
               )
@@ -3615,7 +3624,7 @@ class PnpPayViewModel(
               )
             _uiState.update { current ->
               current.copy(
-                transactions = listOf(failedLedgerTx) + current.transactions,
+                transactions = upsertTransactionInList(current.transactions, failedLedgerTx),
                 isLoading = false,
                 loadingMessage = "",
               )
@@ -3949,7 +3958,7 @@ class PnpPayViewModel(
                     .roundToTwoDecimals(),
                 walletTransactions = listOf(result.transaction) + current.walletTransactions,
                 withdrawalRequests = listOf(record) + current.withdrawalRequests,
-                transactions = listOf(ledgerTx) + current.transactions,
+                transactions = upsertTransactionInList(current.transactions, ledgerTx),
                 isLoading = false,
                 loadingMessage = "",
               )
@@ -4028,7 +4037,7 @@ class PnpPayViewModel(
             _uiState.update { current ->
               current.copy(
                 withdrawalRequests = listOf(failedRecord) + current.withdrawalRequests,
-                transactions = listOf(failedLedgerTx) + current.transactions,
+                transactions = upsertTransactionInList(current.transactions, failedLedgerTx),
                 isLoading = false,
                 loadingMessage = "",
               )
@@ -4111,6 +4120,12 @@ class PnpPayViewModel(
             amountInr = roundedAmount,
             fallbackIndex = _uiState.value.orders.count { !isCashbackOrderRecord(it) },
           )
+        val stateSnap = _uiState.value
+        val enabledWallet = resolveEnabledWithdrawalWallet(stateSnap, createNowMs)
+        val savedWallet =
+          stateSnap.profile.payoutWallet.trim().takeIf {
+            it.isNotBlank() && !it.equals("PNP Non-Custodial Wallet", ignoreCase = true)
+          } ?: enabledWallet?.providerName.orEmpty()
         val newOrder =
           DemoOrder(
             orderCode = code,
@@ -4123,9 +4138,9 @@ class PnpPayViewModel(
             payeeName = assignedAccount.holderName,
             ifscCode = assignedAccount.ifscCode,
             paymentType = "UPI / IMPS",
-            payoutWallet = resolveVerifiedUserPayoutDetails(_uiState.value, createNowMs).first,
-            payoutAccount = resolveVerifiedUserPayoutDetails(_uiState.value, createNowMs).second,
-            payoutUpi = resolveVerifiedUserPayoutDetails(_uiState.value, createNowMs).third,
+            payoutWallet = savedWallet,
+            payoutAccount = enabledWallet?.providerName.orEmpty(),
+            payoutUpi = enabledWallet?.upiId.orEmpty(),
             status = OrderStatus.AWAITING_PAYMENT,
             createdAt = nowLabel,
             isCashbackOrder = false,
@@ -4173,8 +4188,11 @@ class PnpPayViewModel(
     }
     val code = generateOrderCode("ORD")
     val nowLabel = currentTimestampLabel()
-    val (activeWallet, resolvedBankAcc, resolvedUpi) =
-      resolveVerifiedUserPayoutDetails(stateSnapshot, nowMs)
+    val enabledWallet = resolveEnabledWithdrawalWallet(stateSnapshot, nowMs)
+    val savedWallet =
+      stateSnapshot.profile.payoutWallet.trim().takeIf {
+        it.isNotBlank() && !it.equals("PNP Non-Custodial Wallet", ignoreCase = true)
+      } ?: enabledWallet?.providerName.orEmpty()
     val assignedAccount = getAssignedBankAccountForPaymentOrder(paymentOrder)
     val newOrder =
       DemoOrder(
@@ -4188,9 +4206,9 @@ class PnpPayViewModel(
         payeeName = assignedAccount.holderName,
         ifscCode = assignedAccount.ifscCode,
         paymentType = "IMPS",
-        payoutWallet = activeWallet,
-        payoutAccount = resolvedBankAcc,
-        payoutUpi = resolvedUpi,
+        payoutWallet = savedWallet,
+        payoutAccount = enabledWallet?.providerName.orEmpty(),
+        payoutUpi = enabledWallet?.upiId.orEmpty(),
         status = OrderStatus.AWAITING_PAYMENT,
         createdAt = nowLabel,
         isCashbackOrder = false,
@@ -4296,6 +4314,7 @@ class PnpPayViewModel(
       val target = reconciled.orders.firstOrNull { it.orderCode == orderCode }
       if (
         target == null ||
+          target.isScreenshotLocked() ||
           target.status == OrderStatus.CANCELLED ||
           target.status == OrderStatus.COMPLETED ||
           (target.status == OrderStatus.AWAITING_PAYMENT && target.expirySecondsRemaining <= 0)
@@ -4303,13 +4322,16 @@ class PnpPayViewModel(
         reconciled
       } else {
         updatedAny = true
+        val realUri = uriString?.trim()?.takeIf { it.isNotEmpty() }
         val updated =
           reconciled.orders.map { order ->
             if (order.orderCode == orderCode) {
               val modified =
                 order.copy(
-                  voucherUri = uriString,
-                  hasSampleVoucher = useSample || uriString != null,
+                  voucherUri = realUri,
+                  hasSampleVoucher = useSample || realUri != null,
+                  screenshotUploaded = realUri != null,
+                  screenshotUploadedAtEpochMs = if (realUri != null) nowMs else order.screenshotUploadedAtEpochMs,
                   status =
                     if (order.status == OrderStatus.AWAITING_PAYMENT) {
                       OrderStatus.PENDING_REVIEW
@@ -4330,16 +4352,202 @@ class PnpPayViewModel(
       viewModelScope.launch {
         if (hasActiveFirebaseSession()) {
           updatedOrderSnapshot?.let { ord ->
-            firestoreRepo?.updateOrderReceiptAndStatus(
-              orderCode = ord.orderCode,
-              voucherUri = ord.voucherUri,
-              hasSampleVoucher = ord.hasSampleVoucher,
-              status = ord.status,
-              expirySecondsRemaining = ord.expirySecondsRemaining,
-            )
+            val cleanUri = ord.voucherUri
+            if (ord.screenshotUploaded && !cleanUri.isNullOrBlank()) {
+              firestoreRepo?.uploadOrderScreenshotAtomically(
+                orderCode = ord.orderCode,
+                voucherUri = cleanUri,
+                status = ord.status,
+                expirySecondsRemaining = ord.expirySecondsRemaining,
+                uploadedAtEpochMs = ord.screenshotUploadedAtEpochMs ?: nowMs,
+              )
+            } else {
+              firestoreRepo?.updateOrderReceiptAndStatus(
+                orderCode = ord.orderCode,
+                voucherUri = ord.voucherUri,
+                hasSampleVoucher = ord.hasSampleVoucher,
+                status = ord.status,
+                expirySecondsRemaining = ord.expirySecondsRemaining,
+              )
+            }
           }
         }
         persistCurrentAccountSnapshot()
+      }
+    }
+  }
+
+  fun updateOrderPayoutWalletName(
+    orderCode: String,
+    newWalletName: String,
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    val cleanName = newWalletName.trim().take(128)
+    if (cleanName.isEmpty()) {
+      onDone(false, "Please enter or select a valid UPI application name.")
+      return
+    }
+    viewModelScope.launch {
+      inrOrderMutex.withLock {
+        val nowMs = nowMillis()
+        var expiredAny = false
+        _uiState.update { state ->
+          val (reconciled, changed) =
+            reconcileOrderExpirationsInState(
+              state = state,
+              nowMs = nowMs,
+              decrementUnanchoredByOne = false,
+            )
+          if (changed) expiredAny = true
+          reconciled
+        }
+        if (expiredAny) {
+          persistCurrentAccountSnapshot()
+        }
+        val target = _uiState.value.orders.firstOrNull { it.orderCode == orderCode }
+        if (target == null) {
+          onDone(false, "Order $orderCode was not found.")
+          return@withLock
+        }
+        if (target.isScreenshotLocked()) {
+          onDone(false, "UPI app name is locked after screenshot upload for order $orderCode.")
+          return@withLock
+        }
+        if (!target.canEditPayoutWallet()) {
+          onDone(false, "Order $orderCode is closed or expired and cannot be updated.")
+          return@withLock
+        }
+        if (hasActiveFirebaseSession()) {
+          val orderRes = firestoreRepo?.updateOrderPayoutWalletNameAtomically(orderCode, cleanName)
+          if (orderRes != null && orderRes.isFailure) {
+            val errMsg =
+              orderRes.exceptionOrNull()?.localizedMessage
+                ?: "Unable to update UPI app name in Firebase."
+            onDone(false, errMsg)
+            return@withLock
+          }
+          firestoreRepo?.updateUserPayoutWalletName(cleanName)
+        }
+        _uiState.update { state ->
+          state.copy(
+            profile = state.profile.copy(payoutWallet = cleanName),
+            orders =
+              state.orders.map { ord ->
+                if (ord.orderCode == orderCode) ord.copy(payoutWallet = cleanName) else ord
+              },
+          )
+        }
+        persistCurrentAccountSnapshot()
+        onDone(true, "UPI app updated to $cleanName.")
+      }
+    }
+  }
+
+  fun uploadOrderScreenshot(
+    orderCode: String,
+    sourceUri: Uri,
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      inrOrderMutex.withLock {
+        val nowMs = nowMillis()
+        var expiredAny = false
+        _uiState.update { state ->
+          val (reconciled, changed) =
+            reconcileOrderExpirationsInState(
+              state = state,
+              nowMs = nowMs,
+              decrementUnanchoredByOne = false,
+            )
+          if (changed) expiredAny = true
+          reconciled
+        }
+        if (expiredAny) {
+          persistCurrentAccountSnapshot()
+        }
+        val target = _uiState.value.orders.firstOrNull { it.orderCode == orderCode }
+        if (target == null) {
+          onDone(false, "Order $orderCode was not found.")
+          return@withLock
+        }
+        if (target.isScreenshotLocked()) {
+          onDone(false, "Screenshot already uploaded for $orderCode. Only one upload per Order ID is allowed.")
+          return@withLock
+        }
+        val isClosedOrExpired =
+          target.status == OrderStatus.CANCELLED ||
+            target.status == OrderStatus.COMPLETED ||
+            (target.status == OrderStatus.AWAITING_PAYMENT && target.expirySecondsRemaining <= 0)
+        if (isClosedOrExpired) {
+          onDone(false, "Order $orderCode has expired or closed. Upload disabled.")
+          return@withLock
+        }
+
+        setLoading(true, "Uploading payment screenshot...")
+        val saveResult =
+          when {
+            orderScreenshotSaver != null -> orderScreenshotSaver.invoke("order_$orderCode", sourceUri, nowMs)
+            proofImageStorage != null -> proofImageStorage.saveProofFromUri("order_$orderCode", sourceUri, nowMs)
+            else -> {
+              val raw = sourceUri.toString().trim()
+              if (raw.isEmpty()) ProofImageStorage.SaveProofResult.Error("Invalid image selected.")
+              else ProofImageStorage.SaveProofResult.Success(raw)
+            }
+          }
+
+        val savedPath =
+          when (saveResult) {
+            is ProofImageStorage.SaveProofResult.Success -> saveResult.filePath
+            is ProofImageStorage.SaveProofResult.Error -> {
+              _uiState.update { it.copy(isLoading = false, loadingMessage = "") }
+              onDone(false, saveResult.message)
+              return@withLock
+            }
+          }
+
+        val nextStatus =
+          if (target.status == OrderStatus.AWAITING_PAYMENT) OrderStatus.PENDING_REVIEW else target.status
+        if (hasActiveFirebaseSession()) {
+          val cloudResult =
+            firestoreRepo?.uploadOrderScreenshotAtomically(
+              orderCode = orderCode,
+              voucherUri = savedPath,
+              status = nextStatus,
+              expirySecondsRemaining = target.expirySecondsRemaining,
+              uploadedAtEpochMs = nowMs,
+            )
+          if (cloudResult != null && cloudResult.isFailure) {
+            _uiState.update { it.copy(isLoading = false, loadingMessage = "") }
+            val errMsg =
+              cloudResult.exceptionOrNull()?.localizedMessage
+                ?: "Screenshot upload failed. Please try again."
+            onDone(false, errMsg)
+            return@withLock
+          }
+        }
+
+        _uiState.update { state ->
+          state.copy(
+            orders =
+              state.orders.map { ord ->
+                if (ord.orderCode == orderCode) {
+                  ord.copy(
+                    voucherUri = savedPath,
+                    hasSampleVoucher = true,
+                    screenshotUploaded = true,
+                    screenshotUploadedAtEpochMs = nowMs,
+                    status = nextStatus,
+                  )
+                } else {
+                  ord
+                }
+              },
+            isLoading = false,
+            loadingMessage = "",
+          )
+        }
+        persistCurrentAccountSnapshot()
+        onDone(true, "Screenshot uploaded for $orderCode. Waiting for payment verification.")
       }
     }
   }
@@ -4377,13 +4585,14 @@ class PnpPayViewModel(
             status = TxStatus.FAILED,
             createdAtEpochMs = nowMs,
             isCashbackOrder = cancelledWasCashback,
+            updatedAtEpochMs = nowMs,
           )
         cancelledTxCloud = cancelledTx
         state.copy(
           orders = updatedOrders,
           previewPendingInr =
             (state.previewPendingInr - cancelledAmount).coerceAtLeast(0.0).roundToTwoDecimals(),
-          transactions = listOf(cancelledTx) + state.transactions,
+          transactions = upsertTransactionInList(state.transactions, cancelledTx),
           isLoading = false,
           loadingMessage = "",
         )
@@ -4516,12 +4725,13 @@ class PnpPayViewModel(
               status = TxStatus.PENDING,
               createdAtEpochMs = nowMs,
               isCashbackOrder = isCashback,
+              updatedAtEpochMs = nowMs,
             )
           pendingTxCloud = pendingTx
           state.copy(
             orders = updatedOrders,
             previewRewardInr = (state.previewRewardInr + previewReward).roundToTwoDecimals(),
-            transactions = listOf(pendingTx) + state.transactions,
+            transactions = upsertTransactionInList(state.transactions, pendingTx),
             isLoading = false,
             loadingMessage = "",
           )
@@ -4572,6 +4782,12 @@ class PnpPayViewModel(
       val nowMs = nowMillis()
       val nowLabel = currentTimestampLabel()
       val assignedAccount = getAssignedBankAccountForOrderIndex(_uiState.value.orders.size)
+      val stateSnap = _uiState.value
+      val enabledWallet = resolveEnabledWithdrawalWallet(stateSnap, nowMs)
+      val savedWallet =
+        stateSnap.profile.payoutWallet.trim().takeIf {
+          it.isNotBlank() && !it.equals("PNP Non-Custodial Wallet", ignoreCase = true)
+        } ?: enabledWallet?.providerName.orEmpty()
       val newOrder =
         DemoOrder(
           orderCode = code,
@@ -4586,9 +4802,9 @@ class PnpPayViewModel(
           paymentType =
             if (offer.category == CashbackCategory.USDT) "USDT TRC20"
             else "UPI / IMPS",
-          payoutWallet = resolveVerifiedUserPayoutDetails(_uiState.value, nowMs).first,
-          payoutAccount = resolveVerifiedUserPayoutDetails(_uiState.value, nowMs).second,
-          payoutUpi = resolveVerifiedUserPayoutDetails(_uiState.value, nowMs).third,
+          payoutWallet = savedWallet,
+          payoutAccount = enabledWallet?.providerName.orEmpty(),
+          payoutUpi = enabledWallet?.upiId.orEmpty(),
           status = OrderStatus.AWAITING_PAYMENT,
           createdAt = nowLabel,
           isCashbackOrder = true,
@@ -4703,7 +4919,7 @@ class PnpPayViewModel(
               claimedLifetimeRewards = updatedLifetime,
               claimedDailyReward = updatedDaily,
               previewRewardInr = (state.previewRewardInr + result.rewardAmountInr).roundToTwoDecimals(),
-              transactions = listOf(newTx) + state.transactions,
+              transactions = upsertTransactionInList(state.transactions, newTx),
               isLoading = false,
               loadingMessage = "",
             )
@@ -4742,7 +4958,7 @@ class PnpPayViewModel(
               previewRewardInr = (state.previewRewardInr + result.rewardAmountInr).roundToTwoDecimals(),
               actualPayableRewardInr =
                 (state.actualPayableRewardInr + result.rewardAmountInr).roundToTwoDecimals(),
-              transactions = listOf(newTx) + state.transactions,
+              transactions = upsertTransactionInList(state.transactions, newTx),
               isLoading = false,
               loadingMessage = "",
             )

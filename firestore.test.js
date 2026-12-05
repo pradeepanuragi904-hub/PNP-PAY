@@ -81,6 +81,7 @@ function validOrderPayload(uid = ALICE_UID, overrides = {}) {
     cashbackOrder: false,
     createdAtLabel: "2026-11-28 09:05",
     paymentExpiresAtEpochMs: Date.now() + 900000,
+    screenshotUploaded: false,
     createdAt: ts,
     updatedAt: ts,
     ...overrides,
@@ -305,7 +306,7 @@ test("Orders subcollection: owner CRUD, action updates, terminal lock, and @Docu
     ordersRef.doc("ORD_WITH_ID").set(validOrderPayload(ALICE_UID, { id: "ORD_WITH_ID" }))
   );
 
-  // Owner CANNOT edit locked bank/payout details on an order
+  // Owner CANNOT edit locked bank details, payoutAccount, or payoutUpi on an order
   await assertFails(
     ordersRef.doc("ORD_2026_884120").update({
       payeeAccount: "TAMPERED-123",
@@ -315,6 +316,12 @@ test("Orders subcollection: owner CRUD, action updates, terminal lock, and @Docu
       payoutAccount: "TAMPERED",
       payoutUpi: "tampered@upi",
       updatedAt: pastTimestamp(600),
+    })
+  );
+  await assertFails(
+    ordersRef.doc("ORD_2026_884120").update({
+      payoutUpi: "tampered@upi",
+      updatedAt: pastTimestamp(590),
     })
   );
 
@@ -334,13 +341,53 @@ test("Orders subcollection: owner CRUD, action updates, terminal lock, and @Docu
     })
   );
 
-  // Valid update: move to PENDING_REVIEW with voucherUri
+  // Owner CAN update ONLY payoutWallet (UPI app name) BEFORE screenshot upload
   await assertSucceeds(
+    ordersRef.doc("ORD_2026_884120").update({
+      payoutWallet: "Paytm Business",
+      updatedAt: pastTimestamp(530),
+    })
+  );
+
+  // Screenshot upload without screenshotUploaded=true flag is rejected
+  await assertFails(
     ordersRef.doc("ORD_2026_884120").update({
       voucherUri: "content://media/picker/123",
       hasSampleVoucher: true,
       status: "PENDING_REVIEW",
+      updatedAt: pastTimestamp(510),
+    })
+  );
+
+  // Valid first screenshot upload locks screenshotUploaded=true and moves to PENDING_REVIEW
+  await assertSucceeds(
+    ordersRef.doc("ORD_2026_884120").update({
+      voucherUri: "content://media/picker/123",
+      hasSampleVoucher: true,
+      screenshotUploaded: true,
+      screenshotUploadedAtEpochMs: Date.now() - 1000,
+      status: "PENDING_REVIEW",
       updatedAt: pastTimestamp(500),
+    })
+  );
+
+  // Second screenshot upload / overwrite attempt is DENIED per Order ID
+  await assertFails(
+    ordersRef.doc("ORD_2026_884120").update({
+      voucherUri: "content://media/picker/999",
+      hasSampleVoucher: true,
+      screenshotUploaded: true,
+      screenshotUploadedAtEpochMs: Date.now(),
+      status: "PENDING_REVIEW",
+      updatedAt: pastTimestamp(450),
+    })
+  );
+
+  // Changing payoutWallet (UPI app name) AFTER screenshot upload is permanently DENIED
+  await assertFails(
+    ordersRef.doc("ORD_2026_884120").update({
+      payoutWallet: "Google Pay Business",
+      updatedAt: pastTimestamp(420),
     })
   );
 

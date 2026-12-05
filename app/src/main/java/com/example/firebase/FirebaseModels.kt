@@ -161,6 +161,8 @@ data class FirestoreOrder(
   val cashbackOrder: Boolean = false,
   val createdAtLabel: String = "",
   val paymentExpiresAtEpochMs: Long? = null,
+  val screenshotUploaded: Boolean = false,
+  val screenshotUploadedAtEpochMs: Long? = null,
   val createdAt: Timestamp? = null,
   val updatedAt: Timestamp? = null,
 ) {
@@ -185,6 +187,8 @@ data class FirestoreOrder(
       isCashbackOrder = cashbackOrder,
       createdAtEpochMs = createdAt?.toDate()?.time ?: 0L,
       paymentExpiresAtEpochMs = paymentExpiresAtEpochMs,
+      screenshotUploaded = screenshotUploaded || !voucherUri.isNullOrBlank(),
+      screenshotUploadedAtEpochMs = screenshotUploadedAtEpochMs,
     )
 
   companion object {
@@ -209,6 +213,8 @@ data class FirestoreOrder(
         "cashbackOrder" to order.isCashbackOrder,
         "createdAtLabel" to order.createdAt.take(32),
         "paymentExpiresAtEpochMs" to order.paymentExpiresAtEpochMs?.coerceAtLeast(0L),
+        "screenshotUploaded" to order.screenshotUploaded,
+        "screenshotUploadedAtEpochMs" to order.screenshotUploadedAtEpochMs?.coerceAtLeast(0L),
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp(),
       ).filterValues { it != null }.mapValues { it.value!! }
@@ -361,8 +367,10 @@ data class FirestoreTransaction(
   val createdAt: Timestamp? = null,
   val updatedAt: Timestamp? = null,
 ) {
-  fun toDomain(): DemoTransaction =
-    DemoTransaction(
+  fun toDomain(): DemoTransaction {
+    val createdMs = createdAt?.toDate()?.time ?: 0L
+    val updatedMs = updatedAt?.toDate()?.time ?: createdMs
+    return DemoTransaction(
       id = id,
       orderCode = orderCode,
       title = title,
@@ -372,9 +380,11 @@ data class FirestoreTransaction(
       rewardAmount = rewardAmount,
       date = dateLabel,
       status = safeEnumValue(status, TxStatus.PENDING),
-      createdAtEpochMs = createdAt?.toDate()?.time ?: 0L,
+      createdAtEpochMs = createdMs,
       isCashbackOrder = cashbackOrder,
+      updatedAtEpochMs = updatedMs,
     )
+  }
 
   companion object {
     fun toCreateMap(uid: String, tx: DemoTransaction): Map<String, Any> =

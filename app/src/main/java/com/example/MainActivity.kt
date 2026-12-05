@@ -170,6 +170,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
   var showSplash by remember { mutableStateOf(true) }
   var appContentVisible by remember { mutableStateOf(false) }
   var startupPopupStage by rememberSaveable { mutableStateOf(StartupPopupStage.ACCOUNT_SECURITY) }
+  var hasShownOrderMoneySafeAlert by rememberSaveable { mutableStateOf(false) }
 
   DisposableEffect(Unit) {
     if (!isFirebaseConfigured(context)) {
@@ -511,9 +512,6 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
               OrderScreen(
                 state = state,
                 onSelectOrder = viewModel::selectOrder,
-                onCreateOrder = { amount ->
-                  viewModel.createNewPreviewOrder(amount, ::showToastMessage)
-                },
                 onAttachReceipt = viewModel::attachOrderReceipt,
                 onCancelOrder = { code ->
                   viewModel.cancelOrder(code, ::showToastMessage)
@@ -523,6 +521,10 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                 },
                 onShowMessage = ::showToastMessage,
                 onBack = { navController.popBackStack() },
+                initialShowMoneySafeDialog = !hasShownOrderMoneySafeAlert,
+                onMoneySafeAlertShown = { hasShownOrderMoneySafeAlert = true },
+                onUpdatePayoutWallet = viewModel::updateOrderPayoutWalletName,
+                onUploadScreenshot = viewModel::uploadOrderScreenshot,
               )
             }
 

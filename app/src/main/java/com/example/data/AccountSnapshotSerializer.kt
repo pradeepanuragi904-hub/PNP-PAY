@@ -32,6 +32,7 @@ import com.example.model.WithdrawalMethodOption
 import com.example.model.WithdrawalRecord
 import com.example.model.WithdrawalStatusStage
 import com.example.model.buildReferralLink
+import com.example.model.deduplicateTransactionsByOrderCode
 
 /**
  * Pure Kotlin JSON serializer/parser for multi-account database records and complete
@@ -231,6 +232,7 @@ object AccountSnapshotSerializer {
             "status" to tx.status.name,
             "createdAtEpochMs" to tx.createdAtEpochMs,
             "isCashbackOrder" to tx.isCashbackOrder,
+            "updatedAtEpochMs" to tx.updatedAtEpochMs,
           )
         },
       "orders" to
@@ -255,6 +257,8 @@ object AccountSnapshotSerializer {
             "isCashbackOrder" to ord.isCashbackOrder,
             "createdAtEpochMs" to ord.createdAtEpochMs,
             "paymentExpiresAtEpochMs" to ord.paymentExpiresAtEpochMs,
+            "screenshotUploaded" to ord.screenshotUploaded,
+            "screenshotUploadedAtEpochMs" to ord.screenshotUploadedAtEpochMs,
           )
         },
       "buyOrders" to
@@ -545,22 +549,26 @@ object AccountSnapshotSerializer {
       }
 
     val transactions =
-      ((map["transactions"] as? List<Any?>).orEmpty()).mapNotNull { item ->
-        val m = item as? Map<String, Any?> ?: return@mapNotNull null
-        DemoTransaction(
-          id = m["id"] as? String ?: return@mapNotNull null,
-          orderCode = m["orderCode"] as? String ?: "",
-          title = m["title"] as? String ?: "",
-          tab = enumOrDefault(m["tab"] as? String, TransactionTab.RECEIVE),
-          currency = enumOrDefault(m["currency"] as? String, CurrencyType.INR),
-          amount = (m["amount"] as? Number)?.toDouble() ?: 0.0,
-          rewardAmount = (m["rewardAmount"] as? Number)?.toDouble() ?: 0.0,
-          date = m["date"] as? String ?: "",
-          status = enumOrDefault(m["status"] as? String, TxStatus.PENDING),
-          createdAtEpochMs = (m["createdAtEpochMs"] as? Number)?.toLong() ?: 0L,
-          isCashbackOrder = m["isCashbackOrder"] as? Boolean ?: false,
-        )
-      }
+      deduplicateTransactionsByOrderCode(
+        ((map["transactions"] as? List<Any?>).orEmpty()).mapNotNull { item ->
+          val m = item as? Map<String, Any?> ?: return@mapNotNull null
+          val createdMs = (m["createdAtEpochMs"] as? Number)?.toLong() ?: 0L
+          DemoTransaction(
+            id = m["id"] as? String ?: return@mapNotNull null,
+            orderCode = m["orderCode"] as? String ?: "",
+            title = m["title"] as? String ?: "",
+            tab = enumOrDefault(m["tab"] as? String, TransactionTab.RECEIVE),
+            currency = enumOrDefault(m["currency"] as? String, CurrencyType.INR),
+            amount = (m["amount"] as? Number)?.toDouble() ?: 0.0,
+            rewardAmount = (m["rewardAmount"] as? Number)?.toDouble() ?: 0.0,
+            date = m["date"] as? String ?: "",
+            status = enumOrDefault(m["status"] as? String, TxStatus.PENDING),
+            createdAtEpochMs = createdMs,
+            isCashbackOrder = m["isCashbackOrder"] as? Boolean ?: false,
+            updatedAtEpochMs = (m["updatedAtEpochMs"] as? Number)?.toLong() ?: createdMs,
+          )
+        }
+      )
 
     val orders =
       ((map["orders"] as? List<Any?>).orEmpty()).mapNotNull { item ->
@@ -574,6 +582,7 @@ object AccountSnapshotSerializer {
               } else {
                 null
               }
+        val voucher = m["voucherUri"] as? String
         DemoOrder(
           orderCode = m["orderCode"] as? String ?: return@mapNotNull null,
           inrAmount = (m["inrAmount"] as? Number)?.toDouble() ?: 0.0,
@@ -588,12 +597,14 @@ object AccountSnapshotSerializer {
           payoutAccount = (m["payoutAccount"] as? String).orEmpty(),
           payoutUpi = (m["payoutUpi"] as? String).orEmpty(),
           status = ordStatus,
-          voucherUri = m["voucherUri"] as? String,
+          voucherUri = voucher,
           hasSampleVoucher = m["hasSampleVoucher"] as? Boolean ?: false,
           createdAt = m["createdAt"] as? String ?: "",
           isCashbackOrder = m["isCashbackOrder"] as? Boolean ?: false,
           createdAtEpochMs = ordCreatedEpoch,
           paymentExpiresAtEpochMs = ordExpiresAt,
+          screenshotUploaded = (m["screenshotUploaded"] as? Boolean ?: false) || !voucher.isNullOrBlank(),
+          screenshotUploadedAtEpochMs = (m["screenshotUploadedAtEpochMs"] as? Number)?.toLong(),
         )
       }
 

@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,14 +28,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,7 +69,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -74,18 +76,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.model.OrderStatus
-import com.example.model.PAYMENT_SECTION_GROUPS
 import com.example.model.PnpUiState
+import com.example.model.resolveOrderPayoutDisplay
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpConfirmDialog
+import com.example.ui.components.YourMoneyIsSafeAlertDialog
 import com.example.ui.components.formatCountdown
 import com.example.ui.components.formatInr
 import com.example.ui.theme.JetBrainsMono
-import com.example.ui.theme.PnpBackgroundSecondary
 import com.example.ui.theme.PnpCardWhite
-import com.example.ui.theme.PnpGreen
-import com.example.ui.theme.PnpGreenBorder
-import com.example.ui.theme.PnpGreenDark
 import com.example.ui.theme.PnpTextPrimary
 import com.example.ui.theme.PnpTextSecondary
 
@@ -100,25 +99,46 @@ private val OrderIfscBg = Color(0xFFFFF8DC)
 private val OrderIfscText = Color(0xFFB37A00)
 private val OrderMintPillBg = Color(0xFFDBEAFE)
 
+private val PRESET_UPI_APP_NAMES =
+  listOf(
+    "PhonePe",
+    "Paytm Business",
+    "Google Pay Business",
+    "Google Pay",
+    "MobiKwik",
+    "Freecharge",
+    "PhonePe Business",
+    "Navi",
+  )
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OrderScreen(
   state: PnpUiState,
   onSelectOrder: (Int) -> Unit,
-  onCreateOrder: (Double) -> Unit,
+  onCreateOrder: ((Double) -> Unit)? = null,
   onAttachReceipt: (String, String?, Boolean) -> Unit,
   onCancelOrder: (String) -> Unit,
   onContinueOrder: (String) -> Unit,
   onShowMessage: (String) -> Unit,
   onBack: (() -> Unit)? = null,
+  initialShowMoneySafeDialog: Boolean = false,
+  onMoneySafeAlertShown: () -> Unit = {},
+  onUpdatePayoutWallet: ((String, String, (Boolean, String) -> Unit) -> Unit)? = null,
+  onUploadScreenshot: ((String, Uri, (Boolean, String) -> Unit) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val clipboard = LocalClipboardManager.current
   val order = state.activeOrder
+  @Suppress("UNUSED_VARIABLE")
+  val unusedCreate = onCreateOrder
 
-  var showCreateOrderDialog by remember { mutableStateOf(false) }
   var showCancelDialog by remember { mutableStateOf(false) }
   var showContinueDialog by remember { mutableStateOf(false) }
   var showReceiptChooser by remember { mutableStateOf(false) }
+  var showEditWalletDialog by remember { mutableStateOf(false) }
+  var draftWalletName by remember { mutableStateOf("") }
+  var showMoneySafeAlert by remember { mutableStateOf(initialShowMoneySafeDialog) }
 
   val photoPickerLauncher =
     rememberLauncherForActivityResult(
@@ -129,11 +149,22 @@ fun OrderScreen(
           order.status == OrderStatus.CANCELLED ||
             order.status == OrderStatus.COMPLETED ||
             (order.status == OrderStatus.AWAITING_PAYMENT && order.expirySecondsRemaining <= 0)
-        if (expiredOrClosed) {
-          onShowMessage("Order ${order.orderCode} has expired or closed. Upload disabled.")
-        } else {
-          onAttachReceipt(order.orderCode, uri.toString(), true)
-          onShowMessage("Voucher uploaded. Waiting for payment verification.")
+        when {
+          order.isScreenshotLocked() -> {
+            onShowMessage("Screenshot already uploaded for ${order.orderCode}.")
+          }
+          expiredOrClosed -> {
+            onShowMessage("Order ${order.orderCode} has expired or closed. Upload disabled.")
+          }
+          onUploadScreenshot != null -> {
+            onUploadScreenshot(order.orderCode, uri) { _, msg ->
+              onShowMessage(msg)
+            }
+          }
+          else -> {
+            onAttachReceipt(order.orderCode, uri.toString(), true)
+            onShowMessage("Voucher uploaded. Waiting for payment verification.")
+          }
         }
       }
     }
@@ -172,26 +203,15 @@ fun OrderScreen(
           modifier = Modifier.weight(1f),
         )
 
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        IconButton(
+          onClick = { showMoneySafeAlert = true },
+          modifier = Modifier.size(48.dp).testTag("order_money_safe_button"),
         ) {
-          OutlinedButton(
-            onClick = { showCreateOrderDialog = true },
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, OrderEmerald),
-            colors =
-              ButtonDefaults.outlinedButtonColors(
-                containerColor = Color.White,
-                contentColor = OrderEmerald,
-              ),
-            modifier = Modifier.height(36.dp).testTag("order_create_new_button"),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-          ) {
-            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(3.dp))
-            Text("New Order", style = MaterialTheme.typography.labelSmall)
-          }
+          Icon(
+            imageVector = Icons.Default.VerifiedUser,
+            contentDescription = "Your Money Is Safe",
+            tint = OrderEmerald,
+          )
         }
       }
     }
@@ -242,18 +262,19 @@ fun OrderScreen(
                 style = MaterialTheme.typography.titleMedium,
                 color = PnpTextPrimary,
               )
-              Spacer(modifier = Modifier.height(8.dp))
-              Button(
-                onClick = { showCreateOrderDialog = true },
-                colors = ButtonDefaults.buttonColors(containerColor = OrderEmerald, contentColor = Color.White),
-              ) {
-                Text("Create Order")
-              }
+              Spacer(modifier = Modifier.height(6.dp))
+              Text(
+                "Select an order from Payment Section or Orders to view order details.",
+                style = MaterialTheme.typography.bodySmall,
+                color = PnpTextSecondary,
+              )
             }
           }
         }
       } else {
-        // Mint Amount & Countdown Header Box (matching right panel of screenshot)
+        val payoutDisplay = resolveOrderPayoutDisplay(state, order)
+
+        // Mint Amount & Countdown Header Box
         item {
           Surface(
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
@@ -315,7 +336,7 @@ fun OrderScreen(
           }
         }
 
-        // Main Order Details Card with Copy Icons, IFSC Note, Wallet Selector & Upload Voucher
+        // Main Order Details Card with Copy Icons, IFSC Note, Payout Details & Upload Voucher
         item {
           Surface(
             shape = RoundedCornerShape(20.dp),
@@ -387,9 +408,9 @@ fun OrderScreen(
               )
               HorizontalDivider(color = OrderDivider)
 
-              // Payout Wallet row (read-only, resolved from user's verified payout profile)
+              // Payout Wallet row: user can edit ONLY the UPI application name strictly before screenshot upload
               Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
@@ -398,11 +419,13 @@ fun OrderScreen(
                   style = MaterialTheme.typography.bodyMedium,
                   color = Color(0xFF738091),
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Row(
+                  modifier = Modifier.weight(1f),
                   verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  horizontalArrangement = Arrangement.End,
                 ) {
-                  val walletLabel = order.payoutWallet.trim()
+                  val walletLabel = payoutDisplay.payoutWallet.trim()
                   if (walletLabel.isNotBlank()) {
                     Box(
                       modifier =
@@ -418,37 +441,92 @@ fun OrderScreen(
                         color = Color.White,
                       )
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
                   }
                   Text(
-                    text = walletLabel.ifBlank { "Not configured" },
+                    text = walletLabel.ifBlank { "Not Configured" },
                     style =
                       MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = if (walletLabel.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
                         fontStyle = if (walletLabel.isBlank()) FontStyle.Italic else FontStyle.Normal,
                       ),
                     color = if (walletLabel.isBlank()) Color(0xFFAAB3B8) else Color(0xFF202532),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                   )
+                  if (order.canEditPayoutWallet()) {
+                    Spacer(modifier = Modifier.width(4.dp))
+                    IconButton(
+                      onClick = {
+                        draftWalletName = walletLabel
+                        showEditWalletDialog = true
+                      },
+                      modifier = Modifier.size(48.dp).testTag("order_edit_payout_wallet_button"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Edit UPI application name",
+                        tint = OrderEmerald,
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+                  } else if (order.isScreenshotLocked()) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                      shape = RoundedCornerShape(12.dp),
+                      color = Color(0xFFF1F5F9),
+                      modifier = Modifier.testTag("order_payout_wallet_locked_badge"),
+                    ) {
+                      Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                      ) {
+                        Icon(
+                          imageVector = Icons.Default.Lock,
+                          contentDescription = "Payout wallet locked",
+                          tint = Color(0xFF64748B),
+                          modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                          text = "Locked",
+                          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                          color = Color(0xFF64748B),
+                        )
+                      }
+                    }
+                  }
                 }
               }
               HorizontalDivider(color = OrderDivider)
 
               OrderKeyValueCopyRow(
                 label = "Payout Account:",
-                value = order.payoutAccount,
+                value = payoutDisplay.payoutAccount,
                 testTag = "copy_payout_account",
                 onCopy = {
-                  clipboard.setText(AnnotatedString(order.payoutAccount))
-                  onShowMessage("Payout Account copied")
+                  if (payoutDisplay.payoutAccount.isNotBlank()) {
+                    clipboard.setText(AnnotatedString(payoutDisplay.payoutAccount))
+                    onShowMessage("Payout Account copied")
+                  } else {
+                    onShowMessage("No withdrawal wallet enabled. Enable a wallet in My Wallet.")
+                  }
                 },
               )
 
+              // Read-only Payout UPI: strictly mirrors withdrawal-enabled wallet's UPI ID from Firebase (never editable)
               OrderKeyValueCopyRow(
                 label = "Payout UPI:",
-                value = order.payoutUpi,
+                value = payoutDisplay.payoutUpi,
                 testTag = "copy_payout_upi",
                 onCopy = {
-                  clipboard.setText(AnnotatedString(order.payoutUpi))
-                  onShowMessage("Payout UPI copied")
+                  if (payoutDisplay.payoutUpi.isNotBlank()) {
+                    clipboard.setText(AnnotatedString(payoutDisplay.payoutUpi))
+                    onShowMessage("Payout UPI copied")
+                  } else {
+                    onShowMessage("No withdrawal wallet enabled. Enable a wallet in My Wallet.")
+                  }
                 },
               )
 
@@ -458,6 +536,7 @@ fun OrderScreen(
               val isClosedOrExpired =
                 isTerminal ||
                   (order.status == OrderStatus.AWAITING_PAYMENT && order.expirySecondsRemaining <= 0)
+              val screenshotLocked = order.isScreenshotLocked()
               Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -561,16 +640,23 @@ fun OrderScreen(
                 Spacer(modifier = Modifier.height(8.dp))
               }
 
-              // Upload Voucher > Outlined Pill
+              // Upload Voucher > Outlined Pill (permanently locked per Order ID after one successful screenshot upload)
+              val uploadEnabled = !isClosedOrExpired && !screenshotLocked
               OutlinedButton(
                 onClick = { showReceiptChooser = true },
-                enabled = !isClosedOrExpired,
+                enabled = uploadEnabled,
                 shape = RoundedCornerShape(28.dp),
-                border = BorderStroke(1.5.dp, if (isClosedOrExpired) Color(0xFFD1D5DB) else Color(0xFF1565D8)),
+                border =
+                  BorderStroke(
+                    1.5.dp,
+                    if (uploadEnabled) Color(0xFF1565D8) else Color(0xFFD1D5DB),
+                  ),
                 colors =
                   ButtonDefaults.outlinedButtonColors(
                     containerColor = Color.White,
                     contentColor = OrderEmerald,
+                    disabledContainerColor = Color(0xFFF8FAFC),
+                    disabledContentColor = Color(0xFF94A3B8),
                   ),
                 modifier =
                   Modifier
@@ -579,29 +665,35 @@ fun OrderScreen(
                     .testTag("order_upload_voucher_button"),
               ) {
                 Icon(
-                  imageVector = Icons.Default.Upload,
+                  imageVector = if (screenshotLocked) Icons.Default.CheckCircle else Icons.Default.Upload,
                   contentDescription = null,
                   modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                  text = "Upload Voucher",
+                  text = if (screenshotLocked) "Screenshot Uploaded (Locked)" else "Upload Voucher",
                   style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                  imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                  contentDescription = null,
-                  modifier = Modifier.size(20.dp),
-                )
+                if (!screenshotLocked) {
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
               }
 
               Spacer(modifier = Modifier.height(8.dp))
               Text(
                 text =
-                  "Please upload the correct Transaction Proof immediately after payment, otherwise the recharge may fail.",
+                  if (screenshotLocked) {
+                    "Payment screenshot locked for order ${order.orderCode}. Awaiting verification."
+                  } else {
+                    "Please upload the correct Transaction Proof immediately after payment, otherwise the recharge may fail."
+                  },
                 style = MaterialTheme.typography.labelSmall.copy(lineHeight = 17.sp),
-                color = OrderRedNote,
+                color = if (screenshotLocked) OrderEmeraldLabel else OrderRedNote,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
               )
@@ -625,9 +717,9 @@ fun OrderScreen(
             if (isPending) {
               Button(
                 onClick = {
-                  val upi = order.payoutUpi.trim()
+                  val upi = payoutDisplay.payoutUpi.trim()
                   if (upi.isEmpty()) {
-                    onShowMessage("No enabled and verified payout UPI configured. Add and verify one in My Wallet.")
+                    onShowMessage("No withdrawal-enabled UPI configured. Enable one in My Wallet.")
                   } else {
                     val upiUri =
                       "upi://pay?pa=${Uri.encode(upi)}" +
@@ -685,16 +777,98 @@ fun OrderScreen(
     }
   }
 
+  if (showEditWalletDialog && order != null) {
+    AlertDialog(
+      onDismissRequest = { showEditWalletDialog = false },
+      containerColor = PnpCardWhite,
+      titleContentColor = PnpTextPrimary,
+      textContentColor = PnpTextSecondary,
+      title = { Text("Edit UPI App Name") },
+      text = {
+        Column(
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.testTag("order_edit_payout_wallet_dialog"),
+        ) {
+          Text(
+            "Update your UPI application name for order ${order.orderCode}. This cannot be changed after uploading a screenshot.",
+            style = MaterialTheme.typography.bodySmall,
+          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            PRESET_UPI_APP_NAMES.forEach { preset ->
+              val selected = draftWalletName.trim().equals(preset, ignoreCase = true)
+              FilterChip(
+                selected = selected,
+                onClick = { draftWalletName = preset },
+                label = { Text(preset, style = MaterialTheme.typography.labelSmall) },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    containerColor = Color.White,
+                    labelColor = PnpTextPrimary,
+                    selectedContainerColor = OrderEmerald,
+                    selectedLabelColor = Color.White,
+                  ),
+              )
+            }
+          }
+          OutlinedTextField(
+            value = draftWalletName,
+            onValueChange = { draftWalletName = it.take(128) },
+            singleLine = true,
+            label = { Text("UPI Application Name") },
+            placeholder = { Text("e.g., PhonePe, Paytm Business, Google Pay Business") },
+            colors =
+              OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = OrderEmerald,
+                focusedLabelColor = OrderEmerald,
+              ),
+            modifier = Modifier.fillMaxWidth().testTag("order_payout_wallet_input"),
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            val cleaned = draftWalletName.trim()
+            if (cleaned.isEmpty()) {
+              onShowMessage("Please enter a UPI application name.")
+            } else {
+              showEditWalletDialog = false
+              onUpdatePayoutWallet?.invoke(order.orderCode, cleaned) { _, msg ->
+                onShowMessage(msg)
+              }
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = OrderEmerald, contentColor = Color.White),
+          modifier = Modifier.testTag("order_save_payout_wallet_button"),
+        ) {
+          Text("Save")
+        }
+      },
+      dismissButton = {
+        OutlinedButton(
+          onClick = { showEditWalletDialog = false },
+          border = BorderStroke(1.dp, OrderEmerald),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = OrderEmerald),
+        ) {
+          Text("Cancel")
+        }
+      },
+    )
+  }
+
   if (showReceiptChooser && order != null) {
     AlertDialog(
       onDismissRequest = { showReceiptChooser = false },
       containerColor = PnpCardWhite,
       titleContentColor = PnpTextPrimary,
       textContentColor = PnpTextSecondary,
-      title = { Text("Upload Voucher") },
+      title = { Text("Upload Payment Screenshot") },
       text = {
         Text(
-          "Pick an image from your device using Android Photo Picker, or attach a reference voucher.",
+          "Select your payment screenshot for order ${order.orderCode}. Only one successful screenshot upload is permitted per Order ID.",
           style = MaterialTheme.typography.bodySmall,
         )
       },
@@ -707,21 +881,18 @@ fun OrderScreen(
             )
           },
           colors = ButtonDefaults.buttonColors(containerColor = OrderEmerald, contentColor = Color.White),
+          modifier = Modifier.testTag("order_choose_photo_button"),
         ) {
           Text("Choose Photo")
         }
       },
       dismissButton = {
         OutlinedButton(
-          onClick = {
-            showReceiptChooser = false
-            onAttachReceipt(order.orderCode, null, true)
-            onShowMessage("Voucher attached. Waiting for payment verification.")
-          },
+          onClick = { showReceiptChooser = false },
           border = BorderStroke(1.dp, OrderEmerald),
           colors = ButtonDefaults.outlinedButtonColors(contentColor = OrderEmerald),
         ) {
-          Text("Attach Reference")
+          Text("Cancel")
         }
       },
     )
@@ -755,92 +926,11 @@ fun OrderScreen(
     )
   }
 
-  if (showCreateOrderDialog) {
-    var selectedGroupIndex by remember { mutableStateOf(0) }
-    val currentGroup = PAYMENT_SECTION_GROUPS[selectedGroupIndex.coerceIn(0, PAYMENT_SECTION_GROUPS.lastIndex)]
-    var selectedAmount by remember(selectedGroupIndex) { mutableStateOf(currentGroup.amounts.first()) }
-
-    AlertDialog(
-      onDismissRequest = { showCreateOrderDialog = false },
-      containerColor = PnpCardWhite,
-      titleContentColor = PnpTextPrimary,
-      textContentColor = PnpTextSecondary,
-      title = { Text("Create New Order") },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text(
-            "Select an available INR deposit amount to start a 15-minute order.",
-            style = MaterialTheme.typography.bodySmall,
-          )
-          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            itemsIndexed(PAYMENT_SECTION_GROUPS) { idx, group ->
-              val selected = idx == selectedGroupIndex
-              FilterChip(
-                selected = selected,
-                onClick = { selectedGroupIndex = idx },
-                label = { Text("₹${group.name}", style = MaterialTheme.typography.labelSmall) },
-                colors =
-                  FilterChipDefaults.filterChipColors(
-                    containerColor = Color.White,
-                    labelColor = PnpTextSecondary,
-                    selectedContainerColor = OrderEmerald,
-                    selectedLabelColor = Color.White,
-                  ),
-              )
-            }
-          }
-          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            itemsIndexed(currentGroup.amounts) { _, amt ->
-              val selected = selectedAmount == amt
-              FilterChip(
-                selected = selected,
-                onClick = { selectedAmount = amt },
-                label = {
-                  Text(
-                    "₹${amt.toInt()}",
-                    fontFamily = JetBrainsMono,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                  )
-                },
-                colors =
-                  FilterChipDefaults.filterChipColors(
-                    containerColor = PnpBackgroundSecondary,
-                    labelColor = PnpTextPrimary,
-                    selectedContainerColor = OrderEmerald,
-                    selectedLabelColor = Color.White,
-                  ),
-              )
-            }
-          }
-          Text(
-            text = "Selected Amount: ${formatInr(selectedAmount)}",
-            style = MaterialTheme.typography.labelLarge.copy(
-              fontFamily = JetBrainsMono,
-              fontWeight = FontWeight.Bold,
-            ),
-            color = OrderEmerald,
-          )
-        }
-      },
-      confirmButton = {
-        Button(
-          onClick = {
-            showCreateOrderDialog = false
-            onCreateOrder(selectedAmount)
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = OrderEmerald, contentColor = Color.White),
-        ) {
-          Text("Create")
-        }
-      },
-      dismissButton = {
-        OutlinedButton(
-          onClick = { showCreateOrderDialog = false },
-          border = BorderStroke(1.dp, PnpGreen),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpGreen),
-        ) {
-          Text("Cancel")
-        }
+  if (showMoneySafeAlert) {
+    YourMoneyIsSafeAlertDialog(
+      onDismiss = {
+        showMoneySafeAlert = false
+        onMoneySafeAlertShown()
       },
     )
   }
@@ -872,7 +962,7 @@ private fun OrderKeyValueCopyRow(
         horizontalArrangement = Arrangement.End,
       ) {
         Text(
-          text = if (value.isBlank()) "Not configured" else value,
+          text = if (value.isBlank()) "Not Configured" else value,
           style =
             MaterialTheme.typography.bodyMedium.copy(
               fontFamily = if (value.isBlank()) MaterialTheme.typography.bodyMedium.fontFamily else JetBrainsMono,

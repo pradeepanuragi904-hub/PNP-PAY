@@ -122,7 +122,14 @@ service cloud.firestore {
              isOptionalString(data, 'payoutUpi', 128) &&
              isOptionalString(data, 'voucherUri', 512) &&
              isOptionalString(data, 'createdAtLabel', 32) &&
-             isOptionalNonNegativeInt(data, 'paymentExpiresAtEpochMs');
+             isOptionalNonNegativeInt(data, 'paymentExpiresAtEpochMs') &&
+             (!('screenshotUploaded' in data) || data.screenshotUploaded is bool) &&
+             isOptionalNonNegativeInt(data, 'screenshotUploadedAtEpochMs');
+    }
+
+    function isOrderScreenshotLocked(data) {
+      return (('screenshotUploaded' in data) && data.screenshotUploaded == true) ||
+             (('voucherUri' in data) && data.voucherUri is string && data.voucherUri.size() > 0);
     }
 
     function isValidUsdtDeposit(data, userId) {
@@ -251,6 +258,9 @@ service cloud.firestore {
                             isOptionalString(incoming(), 'avatarPath', 512) &&
                             isOptionalString(incoming(), 'scoreTier', 64) &&
                             (!('scoreConversionRate' in incoming()) || (incoming().scoreConversionRate is number && incoming().scoreConversionRate > 0))) ||
+                           // Action 1b: Update saved UPI application name ONLY (payoutAccount & payoutUpi remain LOCKED)
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['payoutWallet', 'updatedAt']) &&
+                            isOptionalString(incoming(), 'payoutWallet', 128)) ||
                            // Action 2: One-time referral attribution binding
                            (incoming().diff(existing()).affectedKeys().hasOnly(['referredByUserId', 'referredByCode', 'updatedAt']) &&
                             (!('referredByUserId' in existing()) || existing().referredByUserId == '') &&
@@ -312,8 +322,13 @@ service cloud.firestore {
                            'expirySecondsRemaining', 'instructions', 'payeeAccount', 'payeeName',
                            'ifscCode', 'paymentType', 'payoutWallet', 'payoutAccount', 'payoutUpi',
                            'status', 'voucherUri', 'hasSampleVoucher', 'cashbackOrder',
-                           'createdAtLabel', 'paymentExpiresAtEpochMs', 'createdAt', 'updatedAt'
+                           'createdAtLabel', 'paymentExpiresAtEpochMs',
+                           'screenshotUploaded', 'screenshotUploadedAtEpochMs',
+                           'createdAt', 'updatedAt'
                          ]) &&
+                         (!('screenshotUploaded' in incoming()) ||
+                          incoming().screenshotUploaded == false ||
+                          ('voucherUri' in incoming() && incoming().voucherUri is string && incoming().voucherUri.size() > 0)) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          isValidPnpOrder(incoming(), userId);
@@ -329,10 +344,26 @@ service cloud.firestore {
                            (isOwner(userId) &&
                             isValidPnpOrder(incoming(), userId) &&
                             (
-                              // Action: Attach Receipt / Submit for Review
-                              (incoming().diff(existing()).affectedKeys().hasOnly(['voucherUri', 'hasSampleVoucher', 'status', 'expirySecondsRemaining', 'updatedAt'])) ||
-                              // Action: Cancel or Expire Order
-                              (incoming().status == 'CANCELLED' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'expirySecondsRemaining', 'updatedAt']))
+                              // Action 1: Edit ONLY payoutWallet (UPI app name) strictly before screenshot upload
+                              (!isOrderScreenshotLocked(existing()) &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['payoutWallet', 'updatedAt'])) ||
+                              // Action 2: Attach single screenshot once per Order ID and lock screenshot + payoutWallet
+                              (!isOrderScreenshotLocked(existing()) &&
+                               incoming().screenshotUploaded == true &&
+                               'voucherUri' in incoming() && incoming().voucherUri is string && incoming().voucherUri.size() > 0 &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'voucherUri', 'hasSampleVoucher', 'screenshotUploaded',
+                                 'screenshotUploadedAtEpochMs', 'status', 'expirySecondsRemaining', 'updatedAt'
+                               ])) ||
+                              // Action 3: Submit for Review without modifying voucher or payout details
+                              (incoming().diff(existing()).affectedKeys().hasOnly([
+                                'hasSampleVoucher', 'status', 'expirySecondsRemaining', 'updatedAt'
+                              ])) ||
+                              // Action 4: Cancel or Expire Order
+                              (incoming().status == 'CANCELLED' &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'status', 'expirySecondsRemaining', 'updatedAt'
+                               ]))
                             )) ||
                            // Action: Admin ONLY may update order bank/payout details
                            (isAdmin() &&
@@ -457,7 +488,9 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          !(existing().status in ['SUCCESS', 'FAILED']) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'title', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'status', 'title', 'dateLabel', 'rewardAmount', 'updatedAt'
+                         ]);
 
         allow delete: if isOwner(userId) && isValidId(txId);
       }

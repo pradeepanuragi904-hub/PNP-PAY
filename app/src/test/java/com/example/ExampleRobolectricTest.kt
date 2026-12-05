@@ -57,17 +57,17 @@ class ExampleRobolectricTest {
 
   @OptIn(ExperimentalCoroutinesApi::class)
   @Test
-  fun viewModel_previewBalanceRemains200_andOrderScoreMessageStatesWork() = runTest {
+  fun viewModel_unauthenticatedBalanceRemains0_andOrderScoreMessageStatesWork() = runTest {
     val vm = PnpPayViewModel(enableCountdownTicker = false)
-    assertEquals(200.00, vm.uiState.value.previewBalanceInr, 0.01)
+    assertEquals(0.00, vm.uiState.value.previewBalanceInr, 0.01)
     assertEquals(0.00, vm.uiState.value.actualPayableRewardInr, 0.01)
 
     var depositMsg = ""
     vm.requestDepositPreview(500.0, "UPI Preview") { depositMsg = it }
     advanceUntilIdle()
     assertTrue(depositMsg.contains("Pending"))
-    // Preview balance remains strictly ₹200.00 without backend verification
-    assertEquals(200.00, vm.uiState.value.previewBalanceInr, 0.01)
+    // Unauthenticated balance remains strictly ₹0.00 without backend verification
+    assertEquals(0.00, vm.uiState.value.previewBalanceInr, 0.01)
 
     // Create, attach receipt, and continue a preview order (5.2% reward on ₹200 = ₹10.40)
     vm.createNewPreviewOrder(200.0) {}
@@ -100,7 +100,7 @@ class ExampleRobolectricTest {
     vm.rollOutScorePreview(100.0) {}
     advanceUntilIdle()
     assertEquals(0.00, vm.uiState.value.currentScore, 0.01)
-    assertEquals(200.00, vm.uiState.value.previewBalanceInr, 0.01)
+    assertEquals(0.00, vm.uiState.value.previewBalanceInr, 0.01)
 
     // Mark all messages read
     vm.markAllMessagesRead()

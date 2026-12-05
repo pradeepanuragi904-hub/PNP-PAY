@@ -467,6 +467,7 @@ data class DemoTransaction(
   val status: TxStatus,
   val createdAtEpochMs: Long = 0L,
   val isCashbackOrder: Boolean = false,
+  val updatedAtEpochMs: Long = 0L,
 )
 
 data class DemoOrder(
@@ -489,7 +490,19 @@ data class DemoOrder(
   val isCashbackOrder: Boolean = false,
   val createdAtEpochMs: Long = 0L,
   val paymentExpiresAtEpochMs: Long? = null,
-)
+  val screenshotUploaded: Boolean = false,
+  val screenshotUploadedAtEpochMs: Long? = null,
+) {
+  fun isScreenshotLocked(): Boolean =
+    screenshotUploaded || !voucherUri.isNullOrBlank()
+
+  fun canEditPayoutWallet(): Boolean {
+    if (isScreenshotLocked()) return false
+    if (status == OrderStatus.COMPLETED || status == OrderStatus.CANCELLED) return false
+    if (status == OrderStatus.AWAITING_PAYMENT && expirySecondsRemaining <= 0) return false
+    return true
+  }
+}
 
 fun isCashbackOrderRecord(order: DemoOrder): Boolean =
   order.isCashbackOrder ||
@@ -1555,4 +1568,147 @@ fun resolveVerifiedUserPayoutDetails(
 
   return Triple(resolvedPayoutWallet, resolvedPayoutAccount, resolvedPayoutUpi)
 }
+
+private fun transactionStatusPriority(status: TxStatus): Int =
+  when (status) {
+    TxStatus.SUCCESS,
+    TxStatus.FAILED -> 2
+    TxStatus.PENDING -> 1
+  }
+
+fun transactionEffectiveEpochMs(tx: DemoTransaction): Long =
+  maxOf(tx.updatedAtEpochMs, parseRecordTimestampEpochMs(tx.createdAtEpochMs, tx.date))
+
+fun deduplicateTransactionsByOrderCode(
+  transactions: List<DemoTransaction>,
+): List<DemoTransaction> {
+  if (transactions.size <= 1) return transactions
+  val bestByKey = LinkedHashMap<String, Pair<Int, DemoTransaction>>()
+  transactions.forEachIndexed { index, tx ->
+    val normCode = tx.orderCode.trim().uppercase(Locale.US)
+    val key = if (normCode.isNotEmpty()) "ORD:$normCode" else "ID:${tx.id.trim()}"
+    val existing = bestByKey[key]
+    if (existing == null) {
+      bestByKey[key] = index to tx
+    } else {
+      val prev = existing.second
+      val curTs = transactionEffectiveEpochMs(tx)
+      val prevTs = transactionEffectiveEpochMs(prev)
+      val replace =
+        when {
+          curTs > prevTs -> true
+          curTs < prevTs -> false
+          transactionStatusPriority(tx.status) > transactionStatusPriority(prev.status) -> true
+          transactionStatusPriority(tx.status) < transactionStatusPriority(prev.status) -> false
+          else -> index < existing.first
+        }
+      if (replace) {
+        bestByKey[key] = index to tx
+      }
+    }
+  }
+  return bestByKey.values
+    .map { it.second }
+    .sortedWith(
+      compareByDescending<DemoTransaction> { transactionEffectiveEpochMs(it) }
+        .thenByDescending { transactionStatusPriority(it.status) }
+    )
+}
+
+fun upsertTransactionInList(
+  existing: List<DemoTransaction>,
+  incoming: DemoTransaction,
+): List<DemoTransaction> {
+  val normIncoming =
+    if (incoming.updatedAtEpochMs > 0L) incoming
+    else incoming.copy(updatedAtEpochMs = maxOf(incoming.createdAtEpochMs, parseRecordTimestampEpochMs(incoming.createdAtEpochMs, incoming.date)))
+  return deduplicateTransactionsByOrderCode(listOf(normIncoming) + existing)
+}
+
+data class EnabledWithdrawalWallet(
+  val providerName: String,
+  val upiId: String,
+)
+
+data class OrderPayoutDisplay(
+  val payoutWallet: String,
+  val payoutAccount: String,
+  val payoutUpi: String,
+)
+
+private fun sanitizeOrderWalletName(raw: String): String {
+  val clean = raw.trim()
+  return if (clean.isBlank() || clean.equals("PNP Non-Custodial Wallet", ignoreCase = true)) {
+    ""
+  } else {
+    clean
+  }
+}
+
+private fun sanitizeOrderUpiId(raw: String): String {
+  val clean = raw.trim()
+  return if (clean.isBlank() || clean.endsWith("@pnpupi", ignoreCase = true)) {
+    ""
+  } else {
+    clean
+  }
+}
+
+fun resolveEnabledWithdrawalWallet(
+  state: PnpUiState,
+  nowMs: Long = System.currentTimeMillis(),
+): EnabledWithdrawalWallet? {
+  val activeUid = state.activeUserId.ifBlank { state.profile.userId }
+  val enabledUpiAccount =
+    state.upiAccounts
+      .filter { it.isEnabled && !it.isExpired(nowMs) && sanitizeOrderUpiId(it.upiId).isNotEmpty() }
+      .sortedByDescending { it.isVerified }
+      .firstOrNull()
+  if (enabledUpiAccount != null) {
+    return EnabledWithdrawalWallet(
+      providerName = enabledUpiAccount.provider.displayName.trim(),
+      upiId = sanitizeOrderUpiId(enabledUpiAccount.upiId),
+    )
+  }
+
+  val enabledUpiDetail =
+    state.upiDetails
+      .filter {
+        activeUid.isNotBlank() &&
+          it.userId == activeUid &&
+          it.isEnabled &&
+          !it.isExpired(nowMs) &&
+          sanitizeOrderUpiId(it.upiId).isNotEmpty()
+      }
+      .sortedByDescending { it.verificationStatus == BankAccountVerificationStatus.VERIFIED }
+      .firstOrNull()
+  if (enabledUpiDetail != null) {
+    return EnabledWithdrawalWallet(
+      providerName = enabledUpiDetail.providerName.trim().ifBlank { "UPI" },
+      upiId = sanitizeOrderUpiId(enabledUpiDetail.upiId),
+    )
+  }
+
+  return null
+}
+
+fun resolveOrderPayoutDisplay(
+  state: PnpUiState,
+  order: DemoOrder,
+  nowMs: Long = System.currentTimeMillis(),
+): OrderPayoutDisplay {
+  val enabledWallet = resolveEnabledWithdrawalWallet(state, nowMs)
+  val walletName =
+    sanitizeOrderWalletName(order.payoutWallet)
+      .ifBlank { enabledWallet?.providerName.orEmpty() }
+      .ifBlank { sanitizeOrderWalletName(state.profile.payoutWallet) }
+  val accountName = enabledWallet?.providerName.orEmpty()
+  val upiId = enabledWallet?.upiId.orEmpty()
+  return OrderPayoutDisplay(
+    payoutWallet = walletName,
+    payoutAccount = accountName,
+    payoutUpi = upiId,
+  )
+}
+
 

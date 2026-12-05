@@ -1494,3 +1494,91 @@ private fun DrawScope.drawFourPointStar(
   path.close()
   drawPath(path, color = color)
 }
+
+@Composable
+fun YourMoneyIsSafeAlertDialog(
+  onDismiss: () -> Unit,
+) {
+  Dialog(
+    onDismissRequest = onDismiss,
+    properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true, usePlatformDefaultWidth = false),
+  ) {
+    Surface(
+      shape = RoundedCornerShape(22.dp),
+      color = Color.White,
+      border = BorderStroke(1.5.dp, Color(0xFFBFDBFE)),
+      shadowElevation = 14.dp,
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 24.dp)
+          .widthIn(max = 420.dp)
+          .testTag("popup_money_safe"),
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Box(
+          modifier =
+            Modifier
+              .size(60.dp)
+              .clip(CircleShape)
+              .background(
+                Brush.verticalGradient(
+                  listOf(Color(0xFFDBEAFE), Color(0xFFEFF6FF))
+                )
+              )
+              .border(1.5.dp, Color(0xFF1565D8), CircleShape),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.Default.VerifiedUser,
+            contentDescription = "Your Money Is Safe",
+            tint = Color(0xFF1565D8),
+            modifier = Modifier.size(32.dp),
+          )
+        }
+
+        Text(
+          text = "Your Money Is Safe",
+          style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+          color = Color(0xFF0D47A1),
+          textAlign = TextAlign.Center,
+        )
+
+        Text(
+          text =
+            "Your funds and transaction records are protected. Please verify your payment details and keep your transaction receipt safe.",
+          style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+          color = Color(0xFF334155),
+          textAlign = TextAlign.Center,
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Button(
+          onClick = onDismiss,
+          shape = RoundedCornerShape(24.dp),
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = Color(0xFF1565D8),
+              contentColor = Color.White,
+            ),
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .testTag("popup_money_safe_ok_button"),
+        ) {
+          Text(
+            text = "OK",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          )
+        }
+      }
+    }
+  }
+}
+

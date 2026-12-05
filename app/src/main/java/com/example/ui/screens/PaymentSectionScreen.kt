@@ -211,7 +211,7 @@ fun PaymentSectionScreen(
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-          text = "Please use Freecharge or PhonePe or Mobikwik or Paytm or MoneyView wallet!",
+          text = "Please use PhonePe, Navi, Google Pay, MobiKwik, Paytm, Freecharge or Money View wallet!",
           style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
           color = PayNoticeText,
           textAlign = TextAlign.Center,

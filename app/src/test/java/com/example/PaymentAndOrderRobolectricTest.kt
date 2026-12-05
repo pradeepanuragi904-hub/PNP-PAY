@@ -19,8 +19,13 @@ import com.example.model.OrderStatus
 import com.example.model.PAYMENT_SECTION_GROUPS
 import com.example.model.PaymentSectionOrder
 import com.example.model.PnpUiState
+import com.example.model.UpiProvider
+import com.example.ui.components.AccountSecurityPopupDialog
+import com.example.ui.components.HighestCommissionPopupDialog
+import com.example.ui.screens.MyAccountScreen
 import com.example.ui.screens.OrderScreen
 import com.example.ui.screens.PaymentSectionScreen
+import com.example.ui.screens.WalletScreen
 import com.example.ui.theme.PnpPayTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -66,7 +71,7 @@ class PaymentAndOrderRobolectricTest {
 
     composeTestRule.onNodeWithText("Payment Section").assertIsDisplayed()
     composeTestRule
-      .onNodeWithText("Please use Freecharge or PhonePe or Mobikwik or Paytm or MoneyView wallet!")
+      .onNodeWithText("Please use PhonePe, Navi, Google Pay, MobiKwik, Paytm, Freecharge or Money View wallet!")
       .assertIsDisplayed()
     composeTestRule.onNodeWithText("1000 - 50000 Orders").assertIsDisplayed()
 
@@ -201,5 +206,107 @@ class PaymentAndOrderRobolectricTest {
     composeTestRule.onNodeWithText("Create").performClick()
     composeTestRule.waitForIdle()
     assertEquals(pickedAmount, createdPresetAmount, 0.001)
+  }
+
+  @Test
+  fun myAccountAndWalletScreens_removeResetAndPayInWhilePreservingOtherOptions() {
+    composeTestRule.setContent {
+      PnpPayTheme {
+        MyAccountScreen(
+          state = PnpUiState(),
+          onNavigate = {},
+          onCurrencyPreferenceChange = {},
+          onShowMessage = {},
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("account_reset_demo_button").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Reset Account Data").assertDoesNotExist()
+    scrollToTag("account_menu_wallet")
+    composeTestRule.onNodeWithTag("account_menu_wallet").assertIsDisplayed()
+    scrollToTag("account_menu_order")
+    composeTestRule.onNodeWithTag("account_menu_order").assertIsDisplayed()
+    scrollToTag("account_menu_payment")
+    composeTestRule.onNodeWithTag("account_menu_payment").assertIsDisplayed()
+    scrollToTag("account_sign_out_button")
+    composeTestRule.onNodeWithTag("account_sign_out_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun walletScreen_removesPayInCardWhilePreservingPayoutUsdtAndUpiList() {
+    composeTestRule.setContent {
+      PnpPayTheme {
+        WalletScreen(
+          state = PnpUiState(),
+          onRefreshWallet = {},
+          onSaveUpi = { _, _, _ -> },
+          onDeleteUpi = { _, _ -> },
+          onSubmitDeposit = { _, _ -> },
+          onSubmitPayout = { _, _, _ -> },
+          onOpenNotifications = {},
+          onOpenFullHistory = {},
+          onOpenUsdtDeposit = {},
+          onBack = {},
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("wallet_payin_card").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("wallet_payin_button").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Pay In / Add Money").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Add Money").assertDoesNotExist()
+
+    UpiProvider.entries.forEach { provider ->
+      scrollToTag("wallet_provider_row_${provider.id}")
+      composeTestRule.onNodeWithTag("wallet_provider_row_${provider.id}").assertIsDisplayed()
+    }
+    scrollToTag("wallet_payout_button")
+    composeTestRule.onNodeWithTag("wallet_payout_button").assertIsDisplayed()
+    scrollToTag("wallet_usdt_shortcut")
+    composeTestRule.onNodeWithTag("wallet_usdt_shortcut").assertIsDisplayed()
+  }
+
+  @Test
+  fun startupPopups_displayRequiredDetailsAndDismissWithOkOrClose() {
+    var securityDismissedCount = 0
+    var commissionDismissedCount = 0
+    var showSecurity by mutableStateOf(true)
+
+    composeTestRule.setContent {
+      PnpPayTheme {
+        if (showSecurity) {
+          AccountSecurityPopupDialog(
+            onDismiss = {
+              securityDismissedCount += 1
+              showSecurity = false
+            },
+          )
+        } else {
+          HighestCommissionPopupDialog(
+            state = PnpUiState(),
+            onDismiss = { commissionDismissedCount += 1 },
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("popup_account_security").assertIsDisplayed()
+    composeTestRule.onNodeWithText("NO BANK ACCOUNT").assertIsDisplayed()
+    composeTestRule.onNodeWithText("FREEZE!").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("popup_security_close_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("popup_security_ok_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, securityDismissedCount)
+
+    composeTestRule.onNodeWithTag("popup_highest_commission").assertIsDisplayed()
+    composeTestRule.onNodeWithText("HIGHEST").assertIsDisplayed()
+    composeTestRule.onNodeWithText("COMMISSION APP").assertIsDisplayed()
+    composeTestRule.onNodeWithText("₹114").assertIsDisplayed()
+    composeTestRule.onNodeWithText("5.2%").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("popup_commission_close_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, commissionDismissedCount)
   }
 }

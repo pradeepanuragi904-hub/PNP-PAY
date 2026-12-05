@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Stars
@@ -77,7 +76,6 @@ import com.example.model.PnpUiState
 import com.example.model.USDT_RATE_DISPLAY_LABEL
 import com.example.ui.components.DemoBadge
 import com.example.ui.components.PnpCard
-import com.example.ui.components.PnpConfirmDialog
 import com.example.ui.components.PnpRoutes
 import com.example.ui.components.PnpTopBar
 import com.example.ui.components.formatInr
@@ -103,7 +101,7 @@ fun MyAccountScreen(
   state: PnpUiState,
   onNavigate: (String) -> Unit,
   onCurrencyPreferenceChange: (CurrencyType) -> Unit,
-  onResetPreviewData: () -> Unit,
+  onResetPreviewData: () -> Unit = {},
   onLogout: () -> Unit = {},
   onUploadProfilePhoto: (Uri, (Boolean, String) -> Unit) -> Unit = { _, cb ->
     cb(false, "Photo upload unavailable")
@@ -114,7 +112,6 @@ fun MyAccountScreen(
   onShowMessage: (String) -> Unit,
 ) {
   val clipboard = LocalClipboardManager.current
-  var showResetDialog by remember { mutableStateOf(false) }
   var showProfilePhotoDialog by remember { mutableStateOf(false) }
   val photoPickerLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -452,25 +449,6 @@ fun MyAccountScreen(
         }
       }
 
-      // Reset Preview Environment
-      item {
-        OutlinedButton(
-          onClick = { showResetDialog = true },
-          shape = RoundedCornerShape(14.dp),
-          border = BorderStroke(1.dp, PnpError.copy(alpha = 0.65f)),
-          colors =
-            ButtonDefaults.outlinedButtonColors(
-              containerColor = TurqCardWhite,
-              contentColor = PnpError,
-            ),
-          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("account_reset_demo_button"),
-        ) {
-          Icon(Icons.Default.RestartAlt, contentDescription = null)
-          Spacer(modifier = Modifier.width(8.dp))
-          Text("Reset Account Data")
-        }
-      }
-
       item {
         OutlinedButton(
           onClick = onLogout,
@@ -491,21 +469,6 @@ fun MyAccountScreen(
 
       item { Spacer(modifier = Modifier.height(16.dp)) }
     }
-  }
-
-  if (showResetDialog) {
-    PnpConfirmDialog(
-      title = "Reset Account Data?",
-      message = "Restore orders, messages, cashback selections, and score history to initial defaults?",
-      confirmLabel = "Reset",
-      isDestructive = true,
-      useTurquoiseTheme = true,
-      onConfirm = {
-        showResetDialog = false
-        onResetPreviewData()
-      },
-      onDismiss = { showResetDialog = false },
-    )
   }
 
   if (showProfilePhotoDialog) {

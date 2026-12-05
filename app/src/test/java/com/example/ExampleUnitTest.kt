@@ -119,6 +119,8 @@ import com.example.model.registrationCashbackWalletTxId
 import com.example.model.resolveVerifiedUserPayoutDetails
 import com.example.model.validateWithdrawalRequest
 import com.example.ui.components.QrCodeEncoder
+import com.example.ui.components.StartupPopupStage
+import com.example.ui.components.advanceStartupPopup
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpGreen
@@ -1165,8 +1167,8 @@ class ExampleUnitTest {
     advanceUntilIdle()
     val uid = vm.uiState.value.activeUserId
 
-    // 1. UPI validation & all 5 providers exist
-    assertEquals(5, UpiProvider.entries.size)
+    // 1. UPI validation & all 10 existing providers exist
+    assertEquals(10, UpiProvider.entries.size)
     assertTrue(isValidUpiId("priya.patel@okicici"))
     assertFalse(isValidUpiId("invalid-upi-without-at"))
     assertFalse(isValidUpiId("bad upi@ybl"))
@@ -3395,6 +3397,20 @@ class ExampleUnitTest {
     val parsed = ReferralAttributionHelper.parseClipboardReferralToken("pnppay-ref:PNP8899AA")
     assertEquals("PNP8899AA", parsed?.referralCode)
     assertEquals("https://pnppay.example/invite/PNP8899AA", buildReferralLink("PNP8899AA"))
+  }
+
+  @Test
+  fun startupPopupStage_transitionsSequentiallyAndUsesConfiguredRates() {
+    var stage = StartupPopupStage.ACCOUNT_SECURITY
+    stage = advanceStartupPopup(stage)
+    assertEquals(StartupPopupStage.HIGHEST_COMMISSION, stage)
+    stage = advanceStartupPopup(stage)
+    assertEquals(StartupPopupStage.DISMISSED, stage)
+    // Dismissed state remains terminal so popups do not stack or re-trigger
+    assertEquals(StartupPopupStage.DISMISSED, advanceStartupPopup(stage))
+
+    assertEquals(114.0, USDT_TO_INR_RATE, 0.001)
+    assertEquals(5.2, CASHBACK_RATE_PERCENT, 0.001)
   }
 }
 

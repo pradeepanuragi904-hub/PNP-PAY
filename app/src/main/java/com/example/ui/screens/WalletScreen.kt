@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,7 +28,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckCircle
@@ -118,7 +116,6 @@ private val PayoutSoftBorder = TurqBorder
 
 private enum class WalletModalType {
   UPI,
-  DEPOSIT,
   PAYOUT,
 }
 
@@ -463,37 +460,12 @@ fun WalletScreen(
         }
       }
 
-      // Pay In / Add Money & Payout / Withdraw Action Cards
+      // Payout / Withdraw Action Card
       item {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-          val sideBySide = maxWidth >= 340.dp
-          if (sideBySide) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              PayInActionCard(
-                modifier = Modifier.weight(1f),
-                onClick = { openModal(WalletModalType.DEPOSIT) },
-              )
-              PayoutActionCard(
-                modifier = Modifier.weight(1f),
-                onClick = { onOpenWithdrawal?.invoke() ?: openModal(WalletModalType.PAYOUT) },
-              )
-            }
-          } else {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-              PayInActionCard(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { openModal(WalletModalType.DEPOSIT) },
-              )
-              PayoutActionCard(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { onOpenWithdrawal?.invoke() ?: openModal(WalletModalType.PAYOUT) },
-              )
-            }
-          }
-        }
+        PayoutActionCard(
+          modifier = Modifier.fillMaxWidth(),
+          onClick = { onOpenWithdrawal?.invoke() ?: openModal(WalletModalType.PAYOUT) },
+        )
       }
 
       // USDT Deposit quick link card
@@ -682,119 +654,6 @@ fun WalletScreen(
             modifier = Modifier.heightIn(min = 48.dp).testTag("wallet_save_upi_button"),
           ) {
             Text(if (modalLoading) "Saving..." else "Save UPI")
-          }
-        },
-        dismissButton = {
-          OutlinedButton(
-            onClick = { activeModal = null },
-            enabled = !modalLoading,
-            border = BorderStroke(1.dp, TurqPrimary),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
-            modifier = Modifier.heightIn(min = 48.dp),
-          ) {
-            Text("Cancel")
-          }
-        },
-      )
-    }
-
-    WalletModalType.DEPOSIT -> {
-      AlertDialog(
-        onDismissRequest = { if (!modalLoading) activeModal = null },
-        containerColor = TurqCardWhite,
-        title = {
-          Text(
-            text = "Add Money",
-            style = MaterialTheme.typography.titleLarge,
-            color = TurqTextPrimary,
-          )
-        },
-        text = {
-          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-              text = "Enter deposit amount (minimum ₹1). Verified deposits require a live payment gateway backend.",
-              style = MaterialTheme.typography.bodySmall,
-              color = TurqTextSecondary,
-            )
-            OutlinedTextField(
-              value = amountInput,
-              onValueChange = {
-                amountInput = it
-                modalError = null
-              },
-              label = { Text("Amount (₹)") },
-              placeholder = { Text("Enter amount in ₹") },
-              singleLine = true,
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-              isError = modalError != null,
-              colors =
-                OutlinedTextFieldDefaults.colors(
-                  focusedBorderColor = TurqPrimary,
-                  unfocusedBorderColor = TurqBorder,
-                  focusedContainerColor = TurqBackgroundSecondary,
-                  unfocusedContainerColor = TurqBackgroundSecondary,
-                  focusedLabelColor = TurqIcon,
-                  unfocusedLabelColor = TurqTextSecondary,
-                  focusedTextColor = TurqTextPrimary,
-                  unfocusedTextColor = TurqTextPrimary,
-                ),
-              modifier = Modifier.fillMaxWidth().testTag("wallet_deposit_amount_input"),
-            )
-            OutlinedButton(
-              onClick = {
-                activeModal = null
-                onOpenUsdtDeposit()
-              },
-              shape = RoundedCornerShape(10.dp),
-              border = BorderStroke(1.dp, TurqPrimary),
-              colors =
-                ButtonDefaults.outlinedButtonColors(
-                  containerColor = TurqSoft,
-                  contentColor = TurqIcon,
-                ),
-              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-              Text(
-                "Deposit USDT (BEP20 / ERC20 / TON / TRC20) • $10–$1,000",
-                style = MaterialTheme.typography.labelMedium,
-              )
-            }
-            if (modalError != null) {
-              Text(
-                text = modalError!!,
-                color = PnpError,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.testTag("wallet_modal_error"),
-              )
-            }
-          }
-        },
-        confirmButton = {
-          Button(
-            onClick = {
-              val parsed = amountInput.trim().toDoubleOrNull()
-              if (parsed == null || !parsed.isFinite() || parsed < 1.0) {
-                modalError = "Enter a valid amount of at least ₹1."
-                return@Button
-              }
-              modalLoading = true
-              modalError = null
-              onSubmitDeposit(parsed) { ok, msg ->
-                modalLoading = false
-                if (ok) {
-                  activeModal = null
-                  statusIsError = false
-                  statusMessage = msg
-                } else {
-                  modalError = msg
-                }
-              }
-            },
-            enabled = !modalLoading,
-            colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = Color.White),
-            modifier = Modifier.heightIn(min = 48.dp).testTag("wallet_submit_deposit_button"),
-          ) {
-            Text(if (modalLoading) "Please wait..." else "Continue to Pay")
           }
         },
         dismissButton = {
@@ -1272,68 +1131,6 @@ private fun UpiProviderBadge(provider: UpiProvider) {
             ),
           color = if (provider == UpiProvider.NAVI) Color(0xFF22C55E) else Color.White,
         )
-      }
-    }
-  }
-}
-
-@Composable
-private fun PayInActionCard(
-  modifier: Modifier = Modifier,
-  onClick: () -> Unit,
-) {
-  PnpCard(
-    containerColor = TurqCardWhite,
-    borderColor = TurqBorder,
-    useTurquoiseTheme = true,
-    modifier = modifier.testTag("wallet_payin_card"),
-  ) {
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Surface(
-        shape = CircleShape,
-        color = TurqIcon,
-        modifier = Modifier.size(40.dp),
-      ) {
-        Box(contentAlignment = Alignment.Center) {
-          Icon(
-            imageVector = Icons.Default.ArrowDownward,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(22.dp),
-          )
-        }
-      }
-
-      Text(
-        text = "Pay In / Add Money",
-        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-        color = TurqTextPrimary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Text(
-        text = "Add money to your wallet",
-        style = MaterialTheme.typography.bodySmall,
-        color = TurqTextSecondary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-
-      Button(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        colors =
-          ButtonDefaults.buttonColors(
-            containerColor = TurqPrimary,
-            contentColor = Color.White,
-          ),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("wallet_payin_button"),
-      ) {
-        Text("Add Money", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
       }
     }
   }

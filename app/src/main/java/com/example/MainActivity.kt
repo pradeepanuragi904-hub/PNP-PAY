@@ -34,6 +34,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,11 +64,15 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import com.example.ui.components.AccountSecurityPopupDialog
+import com.example.ui.components.HighestCommissionPopupDialog
 import com.example.ui.components.LaunchSplashOverlay
 import com.example.ui.components.LoadingOverlay
 import com.example.ui.components.PnpBottomBar
 import com.example.ui.components.PnpNavigationRail
 import com.example.ui.components.PnpRoutes
+import com.example.ui.components.StartupPopupStage
+import com.example.ui.components.advanceStartupPopup
 import com.example.ui.screens.BuyOrdersHistoryScreen
 import com.example.ui.screens.CashbackScreen
 import com.example.ui.screens.ForgotPasswordScreen
@@ -164,6 +169,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
   var authDraftMobile by remember { mutableStateOf("") }
   var showSplash by remember { mutableStateOf(true) }
   var appContentVisible by remember { mutableStateOf(false) }
+  var startupPopupStage by rememberSaveable { mutableStateOf(StartupPopupStage.ACCOUNT_SECURITY) }
 
   DisposableEffect(Unit) {
     if (!isFirebaseConfigured(context)) {
@@ -543,10 +549,6 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                 state = state,
                 onNavigate = ::navigateTo,
                 onCurrencyPreferenceChange = viewModel::setPreferredCurrency,
-                onResetPreviewData = {
-                  viewModel.resetPreviewData()
-                  showToastMessage("Account data reset to ₹200.00 defaults")
-                },
                 onLogout = {
                   signOutFromFirebase(
                     context = context,
@@ -776,6 +778,23 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
     }
 
     LoadingOverlay(isLoading = state.isLoading, message = state.loadingMessage)
+
+    if (!showSplash) {
+      when (startupPopupStage) {
+        StartupPopupStage.ACCOUNT_SECURITY -> {
+          AccountSecurityPopupDialog(
+            onDismiss = { startupPopupStage = advanceStartupPopup(startupPopupStage) },
+          )
+        }
+        StartupPopupStage.HIGHEST_COMMISSION -> {
+          HighestCommissionPopupDialog(
+            state = state,
+            onDismiss = { startupPopupStage = advanceStartupPopup(startupPopupStage) },
+          )
+        }
+        StartupPopupStage.DISMISSED -> Unit
+      }
+    }
 
     if (showSplash) {
       LaunchSplashOverlay(onSplashFinished = { showSplash = false })

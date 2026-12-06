@@ -10,12 +10,14 @@ import com.example.model.DemoMessage
 import com.example.model.DemoOrder
 import com.example.model.DemoTransaction
 import com.example.model.OrderStatus
+import com.example.model.OrderStatusHistoryEntry
 import com.example.model.REFERRAL_BONUS_INR
 import com.example.model.REFERRAL_DEPOSIT_TARGET_INR
 import com.example.model.ReferralAttributionSource
 import com.example.model.ReferralBonusTransaction
 import com.example.model.ReferralRecord
 import com.example.model.ReferralStatus
+import com.example.model.RewardHistoryRecord
 import com.example.model.ScoreRecord
 import com.example.model.TeamMember
 import com.example.model.TeamStats
@@ -26,6 +28,7 @@ import com.example.model.UpiProvider
 import com.example.model.UsdtDepositRecord
 import com.example.model.UsdtNetwork
 import com.example.model.UserProfile
+import com.example.model.UserUsdtWallet
 import com.example.model.WalletTransactionRecord
 import com.example.model.WalletTxType
 import com.example.model.WithdrawalMethodOption
@@ -354,6 +357,19 @@ object AccountSnapshotSerializer {
             "verificationMessage" to upi.verificationMessage,
           )
         },
+      "usdtWallets" to
+        s.usdtWallets.map { uw ->
+          linkedMapOf(
+            "id" to uw.id,
+            "userId" to uw.userId,
+            "network" to uw.network.name,
+            "walletAddress" to uw.walletAddress,
+            "label" to uw.label,
+            "createdAt" to uw.createdAt,
+            "createdAtEpochMs" to uw.createdAtEpochMs,
+            "updatedAtEpochMs" to uw.updatedAtEpochMs,
+          )
+        },
       "walletTransactions" to
         s.walletTransactions.map { wtx ->
           linkedMapOf(
@@ -382,6 +398,21 @@ object AccountSnapshotSerializer {
             "qualifyingBonusInr" to wdr.qualifyingBonusInr,
             "createdAt" to wdr.createdAt,
             "createdAtEpochMs" to wdr.createdAtEpochMs,
+            "userId" to wdr.userId,
+            "userName" to wdr.userName,
+            "payoutWallet" to wdr.payoutWallet,
+            "transactionId" to wdr.transactionId,
+            "reviewedByAdminEmail" to wdr.reviewedByAdminEmail,
+            "statusHistory" to
+              wdr.statusHistory.map { sh ->
+                linkedMapOf(
+                  "status" to sh.status,
+                  "changedAtLabel" to sh.changedAtLabel,
+                  "changedAtEpochMs" to sh.changedAtEpochMs,
+                  "changedBy" to sh.changedBy,
+                  "note" to sh.note,
+                )
+              },
           )
         },
       "selectedPaymentOrderIds" to s.selectedPaymentOrderIds.toList(),
@@ -389,6 +420,21 @@ object AccountSnapshotSerializer {
       "referredByCode" to s.referredByCode,
       "processedReferralBonusIds" to s.processedReferralBonusIds.toList(),
       "referralBonusTransactions" to s.referralBonusTransactions.map { encodeReferralBonusTx(it) },
+      "rewardHistory" to
+        s.rewardHistory.map { rh ->
+          linkedMapOf(
+            "id" to rh.id,
+            "rewardTxId" to rh.rewardTxId,
+            "userId" to rh.userId,
+            "userName" to rh.userName,
+            "amountInr" to rh.amountInr,
+            "rewardDateTime" to rh.rewardDateTime,
+            "createdAtEpochMs" to rh.createdAtEpochMs,
+            "rewardType" to rh.rewardType,
+            "status" to rh.status,
+            "note" to rh.note,
+          )
+        },
     )
 
   fun encodeReferralRecord(r: ReferralRecord): Map<String, Any?> =
@@ -734,10 +780,36 @@ object AccountSnapshotSerializer {
         k to amt
       }.toMap()
 
+    val usdtWallets =
+      ((map["usdtWallets"] as? List<Any?>).orEmpty()).mapNotNull { item ->
+        val m = item as? Map<String, Any?> ?: return@mapNotNull null
+        UserUsdtWallet(
+          id = m["id"] as? String ?: return@mapNotNull null,
+          userId = (m["userId"] as? String).orEmpty(),
+          network = enumOrDefault(m["network"] as? String, UsdtNetwork.BSC_BEP20),
+          walletAddress = m["walletAddress"] as? String ?: return@mapNotNull null,
+          label = (m["label"] as? String).orEmpty(),
+          createdAt = (m["createdAt"] as? String).orEmpty(),
+          createdAtEpochMs = (m["createdAtEpochMs"] as? Number)?.toLong() ?: 0L,
+          updatedAtEpochMs = (m["updatedAtEpochMs"] as? Number)?.toLong() ?: 0L,
+        )
+      }
+
     val withdrawalRequests =
       ((map["withdrawalRequests"] as? List<Any?>).orEmpty()).mapNotNull { item ->
         val m = item as? Map<String, Any?> ?: return@mapNotNull null
         val netRaw = m["usdtNetwork"] as? String
+        val statusHistory =
+          ((m["statusHistory"] as? List<Any?>).orEmpty()).mapNotNull { shItem ->
+            val sh = shItem as? Map<String, Any?> ?: return@mapNotNull null
+            OrderStatusHistoryEntry(
+              status = (sh["status"] as? String).orEmpty(),
+              changedAtLabel = (sh["changedAtLabel"] as? String).orEmpty(),
+              changedAtEpochMs = (sh["changedAtEpochMs"] as? Number)?.toLong() ?: 0L,
+              changedBy = (sh["changedBy"] as? String).orEmpty(),
+              note = (sh["note"] as? String).orEmpty(),
+            )
+          }
         WithdrawalRecord(
           id = m["id"] as? String ?: return@mapNotNull null,
           requestId = m["requestId"] as? String ?: "",
@@ -752,6 +824,29 @@ object AccountSnapshotSerializer {
           qualifyingBonusInr = (m["qualifyingBonusInr"] as? Number)?.toDouble() ?: 0.0,
           createdAt = m["createdAt"] as? String ?: "",
           createdAtEpochMs = (m["createdAtEpochMs"] as? Number)?.toLong() ?: 0L,
+          userId = (m["userId"] as? String).orEmpty(),
+          userName = (m["userName"] as? String).orEmpty(),
+          payoutWallet = (m["payoutWallet"] as? String).orEmpty(),
+          transactionId = (m["transactionId"] as? String).orEmpty(),
+          reviewedByAdminEmail = m["reviewedByAdminEmail"] as? String,
+          statusHistory = statusHistory,
+        )
+      }
+
+    val rewardHistory =
+      ((map["rewardHistory"] as? List<Any?>).orEmpty()).mapNotNull { item ->
+        val m = item as? Map<String, Any?> ?: return@mapNotNull null
+        RewardHistoryRecord(
+          id = m["id"] as? String ?: return@mapNotNull null,
+          rewardTxId = (m["rewardTxId"] as? String).orEmpty(),
+          userId = (m["userId"] as? String).orEmpty(),
+          userName = (m["userName"] as? String).orEmpty(),
+          amountInr = (m["amountInr"] as? Number)?.toDouble() ?: 0.0,
+          rewardDateTime = (m["rewardDateTime"] as? String).orEmpty(),
+          createdAtEpochMs = (m["createdAtEpochMs"] as? Number)?.toLong() ?: 0L,
+          rewardType = (m["rewardType"] as? String).orEmpty(),
+          status = (m["status"] as? String) ?: "Credited",
+          note = (m["note"] as? String).orEmpty(),
         )
       }
 
@@ -816,6 +911,7 @@ object AccountSnapshotSerializer {
       messages = messages,
       cashbackOffers = cashbackOffers,
       upiAccounts = upiAccounts,
+      usdtWallets = usdtWallets,
       walletTransactions = walletTransactions,
       withdrawalRequests = withdrawalRequests,
       selectedPaymentOrderIds =
@@ -829,6 +925,7 @@ object AccountSnapshotSerializer {
           val m = item as? Map<String, Any?> ?: return@mapNotNull null
           decodeReferralBonusTx(m)
         },
+      rewardHistory = rewardHistory,
     )
   }
 

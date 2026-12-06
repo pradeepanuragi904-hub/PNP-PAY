@@ -123,6 +123,7 @@ fun HomeScreen(
   state: PnpUiState,
   onNavigate: (String) -> Unit,
   onOpenUsdtPayments: () -> Unit,
+  onOpenInrPaymentMethods: () -> Unit = { onNavigate(PnpRoutes.PAYMENT) },
   onDeposit: (Double, String) -> Unit,
   onWithdraw: (Double, String) -> Unit,
   onOpenWithdrawal: (() -> Unit)? = null,
@@ -531,6 +532,10 @@ fun HomeScreen(
       onOpenUsdtNetworks = {
         showDepositDialog = false
         onNavigate(PnpRoutes.USDT_DEPOSIT)
+      },
+      onOpenInrMethods = {
+        showDepositDialog = false
+        onOpenInrPaymentMethods()
       },
       onConfirmDeposit = { amount, method ->
         showDepositDialog = false

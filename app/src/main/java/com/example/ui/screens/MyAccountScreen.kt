@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CurrencyExchange
 import androidx.compose.material.icons.filled.Groups
@@ -396,6 +397,16 @@ fun MyAccountScreen(
             tag = "account_menu_payment",
             onClick = { onNavigate(PnpRoutes.PAYMENT) },
           )
+          if (state.isReferralAdminAuthorized) {
+            HorizontalDivider(color = TurqBorder)
+            AccountMenuRow(
+              icon = Icons.Default.AdminPanelSettings,
+              title = "Admin Panel",
+              subtitle = "Order ID Search, Rewards, Withdrawals & Approvals",
+              tag = "account_menu_admin_panel",
+              onClick = { onNavigate(PnpRoutes.ADMIN_PANEL) },
+            )
+          }
         }
       }
 

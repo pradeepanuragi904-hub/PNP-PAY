@@ -539,6 +539,9 @@ class PnpMarketplaceFirestoreRepository(private val db: FirebaseFirestore) {
       put("createdAt", w.createdAt)
       put("createdAtEpochMs", w.createdAtEpochMs)
       put("updatedAtEpochMs", w.updatedAtEpochMs)
+      put("transactionId", w.transactionId)
+      put("payoutWallet", w.payoutWallet)
+      put("statusHistory", FirestoreWithdrawal.encodeStatusHistory(w.statusHistory))
     }
 
   private fun decodeWithdrawal(d: DocumentSnapshot): ManagedWithdrawalRequest? =
@@ -564,6 +567,19 @@ class PnpMarketplaceFirestoreRepository(private val db: FirebaseFirestore) {
       createdAt = d.getString("createdAt").orEmpty(),
       createdAtEpochMs = d.getLong("createdAtEpochMs") ?: 0L,
       updatedAtEpochMs = d.getLong("updatedAtEpochMs") ?: 0L,
+      transactionId = d.getString("transactionId").orEmpty(),
+      payoutWallet = d.getString("payoutWallet").orEmpty(),
+      statusHistory =
+        ((d.get("statusHistory") as? List<*>) ?: emptyList<Any>()).mapNotNull { raw ->
+          val m = raw as? Map<*, *> ?: return@mapNotNull null
+          OrderStatusHistoryEntry(
+            status = (m["status"] as? String).orEmpty(),
+            changedAtLabel = (m["changedAtLabel"] as? String).orEmpty(),
+            changedAtEpochMs = (m["changedAtEpochMs"] as? Number)?.toLong() ?: 0L,
+            changedBy = (m["changedBy"] as? String).orEmpty(),
+            note = (m["note"] as? String).orEmpty(),
+          )
+        },
     )
 
   private fun encodePublicOrder(o: PublicOrder): Map<String, Any> =

@@ -415,6 +415,44 @@ class MarketplaceCoordinator(
       res
     }
 
+  suspend fun adminCompleteWithdrawal(withdrawalId: String, transactionId: String): EngineResult =
+    opMutex.withLock {
+      val st = uiState.value
+      if (!st.isReferralAdminAuthorized) {
+        return@withLock EngineResult.Error("Unauthorized: Admin access required.")
+      }
+      val adminUid = st.activeUserId.ifBlank { "admin" }
+      val adminEmail = st.adminEmail?.ifBlank { PRIMARY_ADMIN_EMAIL } ?: PRIMARY_ADMIN_EMAIL
+      val res = engine.adminCompleteWithdrawal(withdrawalId, transactionId, adminUid, adminEmail, nowMillis())
+      if (res is EngineResult.Success) {
+        val snap = engine.snapshot()
+        val wdr = snap.managedWithdrawals.firstOrNull { it.id == withdrawalId }
+        if (wdr != null) syncAllAffectedSnapshots(snap, setOf(wdr.userId))
+        authService.saveMarketplaceState(snap)
+        if (hasFirebaseSession() && wdr != null) {
+          val ord = snap.publicOrders.firstOrNull { it.withdrawalId == withdrawalId }
+          val ledger = snap.walletLedger.firstOrNull { it.id == "led_wdr_comp_$withdrawalId" }
+          marketplaceRepo?.syncAdminMarketplaceArtifacts(
+            withdrawals = listOf(wdr),
+            orders = listOfNotNull(ord),
+            ledgerEntries = listOfNotNull(ledger),
+            approval = snap.adminApprovals.firstOrNull(),
+            auditLog = snap.auditLogs.firstOrNull(),
+            userBalanceUpdates =
+              mapOf(
+                wdr.userId to Pair(
+                  snap.userBalances[wdr.userId] ?: 0.0,
+                  snap.userReservedBalances[wdr.userId] ?: 0.0,
+                )
+              ),
+          )
+        }
+        pushEngineStateToUiLocked()
+        onPersistActiveUser()
+      }
+      res
+    }
+
   suspend fun claimPublicOrder(orderId: String): EngineResult =
     opMutex.withLock {
       val st = uiState.value

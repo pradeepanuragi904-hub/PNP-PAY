@@ -117,6 +117,7 @@ data class AccountSnapshot(
   val messages: List<DemoMessage> = emptyList(),
   val cashbackOffers: List<CashbackOffer> = emptyList(),
   val upiAccounts: List<com.example.model.UpiAccount> = emptyList(),
+  val usdtWallets: List<com.example.model.UserUsdtWallet> = emptyList(),
   val walletTransactions: List<WalletTransactionRecord> = emptyList(),
   val withdrawalRequests: List<WithdrawalRecord> = emptyList(),
   val selectedPaymentOrderIds: Set<String> = emptySet(),
@@ -124,6 +125,7 @@ data class AccountSnapshot(
   val referredByCode: String = "",
   val processedReferralBonusIds: Set<String> = emptySet(),
   val referralBonusTransactions: List<ReferralBonusTransaction> = emptyList(),
+  val rewardHistory: List<com.example.model.RewardHistoryRecord> = emptyList(),
 )
 
 /**

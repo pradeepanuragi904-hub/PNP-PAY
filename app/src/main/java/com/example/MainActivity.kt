@@ -73,6 +73,7 @@ import com.example.ui.components.PnpNavigationRail
 import com.example.ui.components.PnpRoutes
 import com.example.ui.components.StartupPopupStage
 import com.example.ui.components.advanceStartupPopup
+import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.BuyOrdersHistoryScreen
 import com.example.ui.screens.CashbackScreen
 import com.example.ui.screens.ForgotPasswordScreen
@@ -436,6 +437,11 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                   viewModel.clearSelectedUsdtDeposit()
                   navigateTo(PnpRoutes.USDT_DEPOSIT)
                 },
+                onOpenInrPaymentMethods = {
+                  paymentCurrencyOverride = null
+                  showPaymentHistory = false
+                  navigateTopLevel(PnpRoutes.PAYMENT)
+                },
                 onDeposit = { amount, method ->
                   viewModel.requestDepositPreview(amount, method, ::showToastMessage)
                 },
@@ -505,6 +511,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                 onSelectOrderByCode = viewModel::selectOrderByCode,
                 onSelectUsdtOrderByCode = viewModel::selectUsdtDepositByCode,
                 onOpenUsdtOrderDetail = { navigateTo(PnpRoutes.USDT_DEPOSIT) },
+                onCopyOrderId = { code -> showToastMessage("Order ID $code copied") },
               )
             }
 
@@ -750,6 +757,18 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                   navigateTo(PnpRoutes.USDT_DEPOSIT)
                 },
                 onOpenWithdrawal = { navigateTo(PnpRoutes.WITHDRAWAL) },
+                onSaveUsdtWallet = { network, address, label, editingWalletId, onDone ->
+                  viewModel.addOrUpdateUsdtWallet(network, address, label, editingWalletId) { ok, msg ->
+                    if (ok) showToastMessage(msg)
+                    onDone(ok, msg)
+                  }
+                },
+                onDeleteUsdtWallet = { walletId, onDone ->
+                  viewModel.deleteUsdtWallet(walletId) { ok, msg ->
+                    showToastMessage(msg)
+                    onDone(ok, msg)
+                  }
+                },
                 onBack = { navController.popBackStack() },
               )
             }
@@ -769,6 +788,23 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                 },
                 onOpenWallet = { navigateTo(PnpRoutes.WALLET) },
                 onOpenNotifications = { navigateTo(PnpRoutes.MESSAGES) },
+                onShowMessage = ::showToastMessage,
+                onBack = { navController.popBackStack() },
+              )
+            }
+
+            composable(PnpRoutes.ADMIN_PANEL) {
+              BackHandler { navController.popBackStack() }
+              AdminPanelScreen(
+                state = state,
+                onSearchOrder = viewModel::adminSearchOrderById,
+                onApproveWithdrawal = viewModel::adminApproveManagedWithdrawal,
+                onRejectWithdrawal = viewModel::adminRejectManagedWithdrawal,
+                onCompleteWithdrawal = viewModel::adminCompleteManagedWithdrawal,
+                onApproveDeposit = viewModel::adminApproveDeposit,
+                onRejectDeposit = viewModel::adminRejectDeposit,
+                onVerifyPublicPayment = viewModel::adminVerifyPublicOrderPayment,
+                onReviewReferral = viewModel::adminReviewReferral,
                 onShowMessage = ::showToastMessage,
                 onBack = { navController.popBackStack() },
               )

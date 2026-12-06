@@ -991,5 +991,165 @@ test("UserBankAccounts & Marketplace: initial bank link succeeds once, user edit
   );
 });
 
+test("USDT Wallets: owner CRUD succeeds with valid address, cross-user access and invalid format denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = pastTimestamp(5000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("usdtWallets").doc("uw_1").set({
+      userId: ALICE_UID,
+      network: "TRON_TRC20",
+      walletAddress: "TELW9TTrcuUeDZLqvQahXzaFLQVEzhCk25",
+      label: "Primary TRC20",
+      createdAtLabel: "2026-12-05 10:00",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Edit wallet
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("usdtWallets").doc("uw_1").update({
+      network: "BSC_BEP20",
+      walletAddress: "0x8ca383a3c5df3a85aa57849cb96133989ce741ad",
+      label: "BEP20 Wallet",
+      updatedAt: pastTimestamp(1000),
+    })
+  );
+
+  // Cross-user read/write blocked
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("usdtWallets").doc("uw_1").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("usdtWallets").doc("uw_2").set({
+      userId: ALICE_UID,
+      network: "BSC_BEP20",
+      walletAddress: "0x8ca383a3c5df3a85aa57849cb96133989ce741ad",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Invalid address format for TRC20 rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("usdtWallets").doc("uw_bad").set({
+      userId: ALICE_UID,
+      network: "TRON_TRC20",
+      walletAddress: "0x8ca383a3c5df3a85aa57849cb96133989ce741ad",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});
+
+test("Unique 8-char Order IDs & OrderRecords: prevents duplicate IDs, allows admin search & timeline update", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: "elonemqx01@gmail.com", email_verified: true })
+    .firestore();
+  const ts = pastTimestamp(5000);
+
+  // Valid 8-char reservation
+  await assertSucceeds(
+    aliceDb.collection("orderIds").doc("A1B2C3D4").set({
+      orderId: "A1B2C3D4",
+      ownerUid: ALICE_UID,
+      orderKind: "INR_ORDER",
+      createdAt: ts,
+    })
+  );
+
+  // Duplicate 8-char reservation rejected even by another user
+  await assertFails(
+    bobDb.collection("orderIds").doc("A1B2C3D4").set({
+      orderId: "A1B2C3D4",
+      ownerUid: BOB_UID,
+      orderKind: "INR_ORDER",
+      createdAt: ts,
+    })
+  );
+
+  // Non-8-char ID rejected
+  await assertFails(
+    aliceDb.collection("orderIds").doc("ORD-12345").set({
+      orderId: "ORD-12345",
+      ownerUid: ALICE_UID,
+      orderKind: "INR_ORDER",
+      createdAt: ts,
+    })
+  );
+
+  // OrderRecord create, owner read, cross-user denial, admin read & update
+  await assertSucceeds(
+    aliceDb.collection("orderRecords").doc("A1B2C3D4").set({
+      orderCode: "A1B2C3D4",
+      userId: ALICE_UID,
+      userName: "Alice",
+      amountInr: 2000.0,
+      orderDate: "05-12-2026",
+      orderTime: "11:00",
+      paymentMethod: "UPI / IMPS",
+      payoutWallet: "PhonePe",
+      payoutUpi: "alice@ybl",
+      transactionId: "",
+      currentStatus: "Pending",
+      statusHistory: [{ status: "Pending", changedAtLabel: "05-12-2026 11:00", changedAtEpochMs: Date.now(), changedBy: ALICE_UID, note: "Order created" }],
+      sourceKind: "INR Order",
+      createdAtEpochMs: Date.now(),
+      updatedAtEpochMs: Date.now(),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertFails(bobDb.collection("orderRecords").doc("A1B2C3D4").get());
+  await assertSucceeds(adminDb.collection("orderRecords").doc("A1B2C3D4").get());
+});
+
+test("RewardHistory: immutable duplicate-free ledger, admin can list, user can read own", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: "elonemqx01@gmail.com", email_verified: true })
+    .firestore();
+  const ts = pastTimestamp(5000);
+
+  await assertSucceeds(
+    aliceDb.collection("rewardHistory").doc("rwd_reg_alice").set({
+      rewardTxId: "rwd_reg_alice",
+      userId: ALICE_UID,
+      userName: "Alice",
+      amountInr: 200.0,
+      rewardDateTime: "05-12-2026 11:05",
+      createdAtEpochMs: Date.now(),
+      rewardType: "Registration Cashback",
+      status: "Credited",
+      note: "New registration cashback ₹200",
+      createdAt: ts,
+    })
+  );
+
+  // Duplicate ID overwrite denied; delete denied
+  await assertFails(
+    aliceDb.collection("rewardHistory").doc("rwd_reg_alice").set({
+      rewardTxId: "rwd_reg_alice",
+      userId: ALICE_UID,
+      userName: "Alice",
+      amountInr: 200.0,
+      rewardDateTime: "05-12-2026 11:05",
+      createdAtEpochMs: Date.now(),
+      rewardType: "Registration Cashback",
+      status: "Credited",
+      createdAt: ts,
+    })
+  );
+  await assertFails(bobDb.collection("rewardHistory").doc("rwd_reg_alice").get());
+  await assertSucceeds(adminDb.collection("rewardHistory").get());
+});
+
+
 
 

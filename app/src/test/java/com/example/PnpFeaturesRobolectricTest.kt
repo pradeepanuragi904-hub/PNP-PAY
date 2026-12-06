@@ -5,6 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasScrollAction
@@ -26,14 +33,21 @@ import com.example.data.ProfilePhotoStorage
 import com.example.data.RegisterResult
 import com.example.data.UnconfiguredSmsOtpGateway
 import com.example.model.AccountRole
+import com.example.model.AdminOrderSearchResult
 import com.example.model.BuyOrderRecord
 import com.example.model.BuyOrderStatus
 import com.example.model.CurrencyType
 import com.example.model.DemoOrder
 import com.example.model.DemoTransaction
 import com.example.model.MINIMUM_WITHDRAWAL_ERROR
+import com.example.model.ManagedWithdrawalRequest
+import com.example.model.ManagedWithdrawalStatus
+import com.example.model.ManualWithdrawalMethod
 import com.example.model.OrderStatus
+import com.example.model.OrderStatusHistoryEntry
+import com.example.model.PRIMARY_ADMIN_EMAIL
 import com.example.model.PnpUiState
+import com.example.model.RewardHistoryRecord
 import com.example.model.TeamStats
 import com.example.model.TransactionTab
 import com.example.model.TxStatus
@@ -41,9 +55,11 @@ import com.example.model.UsdtDepositRecord
 import com.example.model.UsdtNetwork
 import com.example.model.WithdrawalMethodOption
 import com.example.ui.components.PnpRoutes
+import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.BuyOrdersHistoryScreen
 import com.example.ui.screens.CashbackScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.MyAccountScreen
 import com.example.ui.screens.OrderHistoryScreen
 import com.example.ui.screens.StatisticsScreen
 import com.example.ui.screens.TeamScreen
@@ -92,7 +108,15 @@ class PnpFeaturesRobolectricTest {
   }
 
   private fun scrollToTag(tag: String) {
-    composeTestRule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasTestTag(tag))
+    val verticalScrollNodes =
+      composeTestRule.onAllNodes(
+        hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+      )
+    if (verticalScrollNodes.fetchSemanticsNodes().isNotEmpty()) {
+      verticalScrollNodes.onFirst().performScrollToNode(hasTestTag(tag))
+    } else {
+      composeTestRule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasTestTag(tag))
+    }
     composeTestRule.onNodeWithTag(tag).performScrollTo()
   }
 
@@ -613,8 +637,7 @@ class PnpFeaturesRobolectricTest {
   @Test
   fun requestDepositDialog_showsUsdtNetworkBoxInrUsdtInputsAndPreferredApps() {
     var navigatedRoute: String? = null
-    var submittedAmount = 0.0
-    var submittedMethod = ""
+    var openedInrCount = 0
 
     composeTestRule.setContent {
       PnpPayTheme {
@@ -622,10 +645,8 @@ class PnpFeaturesRobolectricTest {
           state = PnpUiState(previewBalanceInr = 200.0),
           onNavigate = { navigatedRoute = it },
           onOpenUsdtPayments = {},
-          onDeposit = { amt, method ->
-            submittedAmount = amt
-            submittedMethod = method
-          },
+          onOpenInrPaymentMethods = { openedInrCount += 1 },
+          onDeposit = { _, _ -> },
           onWithdraw = { _, _ -> },
           onUploadProfilePhoto = { _, _ -> },
           onRemoveProfilePhoto = {},
@@ -646,6 +667,16 @@ class PnpFeaturesRobolectricTest {
       .onNodeWithTag("dialog_switch_usdt_deposit")
       .assertTextContains("Deposit USDT (BEP20 / ERC20 / TON / TRC20) • $10–$1,000")
 
+    // Both INR & USDT boxes exist and are completely non-editable
+    composeTestRule
+      .onNodeWithTag("dialog_amount_input")
+      .assertExists()
+      .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText).not())
+    composeTestRule
+      .onNodeWithTag("deposit_usdt_amount_input")
+      .assertExists()
+      .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText).not())
+
     // INR & USDT apps visible
     composeTestRule.onNodeWithTag("deposit_inr_app_phonepe").assertExists()
     composeTestRule.onNodeWithTag("deposit_inr_app_paytm").assertExists()
@@ -658,21 +689,21 @@ class PnpFeaturesRobolectricTest {
     composeTestRule.onNodeWithTag("deposit_usdt_app_metamask").assertExists()
     composeTestRule.onNodeWithTag("deposit_usdt_app_okx").assertExists()
 
-    // USDT validation rejects below $10, then INR Paytm submission succeeds
-    composeTestRule.onNodeWithTag("deposit_usdt_app_binance").performScrollTo().performClick()
-    composeTestRule.onNodeWithTag("deposit_usdt_amount_input").performScrollTo().performTextReplacement("5")
-    composeTestRule.onNodeWithTag("dialog_submit_amount").performScrollTo().performClick()
+    // Tapping INR box navigates directly to INR payment section
+    composeTestRule.onNodeWithTag("dialog_amount_input").performScrollTo().performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("deposit_dialog_error").performScrollTo().assertExists()
+    assertEquals(1, openedInrCount)
 
-    composeTestRule.onNodeWithTag("deposit_inr_app_paytm").performScrollTo().performClick()
-    composeTestRule.onNodeWithTag("dialog_amount_input").performScrollTo().performTextReplacement("500")
-    composeTestRule.onNodeWithTag("dialog_submit_amount").performScrollTo().performClick()
+    // Reopen and tap USDT box -> navigates directly to USDT Deposit screen
+    scrollToTag("home_deposit_button")
+    composeTestRule.onNodeWithTag("home_deposit_button").performClick()
     composeTestRule.waitForIdle()
-    assertEquals(500.0, submittedAmount, 0.001)
-    assertEquals("Paytm", submittedMethod)
+    composeTestRule.onNodeWithTag("deposit_usdt_amount_input").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(PnpRoutes.USDT_DEPOSIT, navigatedRoute)
 
-    // Reopen and click Green USDT Deposit box -> navigates to existing Network Selection route
+    // Reopen and click Green USDT Deposit box -> also navigates directly to USDT Deposit screen
+    navigatedRoute = null
     scrollToTag("home_deposit_button")
     composeTestRule.onNodeWithTag("home_deposit_button").performClick()
     composeTestRule.waitForIdle()
@@ -727,5 +758,246 @@ class PnpFeaturesRobolectricTest {
 
     assertEquals("R202611281005009999", selectedUsdtCode)
     assertEquals("R202611281005009999", openedUsdtCode)
+  }
+
+  @Test
+  fun orderHistoryScreen_completedAndFailedNotClickableAndCopyOrderIdWorks() {
+    var selectedCode = ""
+    var openedCode = ""
+    var copiedCode = ""
+    val now = System.currentTimeMillis()
+    val pendingOrder =
+      DemoOrder(
+        orderCode = "ORDPEND1",
+        inrAmount = 1000.0,
+        rewardAmount = 52.0,
+        expirySecondsRemaining = 900,
+        instructions = "Pending",
+        payeeAccount = "4797000100100506",
+        payeeName = "Pragesh Anuragi",
+        ifscCode = "PUNB0479700",
+        paymentType = "Payout Verification",
+        payoutWallet = "PhonePe",
+        payoutAccount = "PhonePe",
+        payoutUpi = "u@ybl",
+        status = OrderStatus.AWAITING_PAYMENT,
+        createdAt = "2026-12-06 10:00",
+        createdAtEpochMs = now,
+      )
+    val completedOrder =
+      pendingOrder.copy(
+        orderCode = "ORDCOMP2",
+        status = OrderStatus.COMPLETED,
+        createdAtEpochMs = now - 1_000L,
+      )
+    val failedOrder =
+      pendingOrder.copy(
+        orderCode = "ORDFAIL3",
+        status = OrderStatus.CANCELLED,
+        createdAtEpochMs = now - 2_000L,
+      )
+
+    composeTestRule.setContent {
+      PnpPayTheme {
+        OrderHistoryScreen(
+          state = PnpUiState(orders = listOf(pendingOrder, completedOrder, failedOrder)),
+          onOpenOrderDetail = { openedCode = it },
+          onOpenMessages = {},
+          onOpenProfile = {},
+          onSelectOrderByCode = { code ->
+            selectedCode = code
+            true
+          },
+          onCopyOrderId = { copiedCode = it },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    // Completed and Failed cards MUST NOT have click action; Pending card MUST open details
+    scrollToTag("order_history_card_ORDCOMP2")
+    composeTestRule
+      .onNodeWithTag("order_history_card_ORDCOMP2")
+      .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick).not())
+    scrollToTag("order_history_copy_ORDCOMP2")
+    composeTestRule.onNodeWithTag("order_history_copy_ORDCOMP2").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("ORDCOMP2", copiedCode)
+    assertEquals("", openedCode)
+
+    scrollToTag("order_history_card_ORDFAIL3")
+    composeTestRule
+      .onNodeWithTag("order_history_card_ORDFAIL3")
+      .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick).not())
+
+    scrollToTag("order_history_card_ORDPEND1")
+    composeTestRule.onNodeWithTag("order_history_card_ORDPEND1").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("ORDPEND1", selectedCode)
+    assertEquals("ORDPEND1", openedCode)
+  }
+
+  @Test
+  fun myAccountScreen_hidesAdminPanelForNonAdminAndShowsForAdmin() {
+    var navigatedRoute = ""
+    var uiState by mutableStateOf(PnpUiState(accountRole = AccountRole.USER, adminEmail = null))
+    composeTestRule.setContent {
+      PnpPayTheme {
+        MyAccountScreen(
+          state = uiState,
+          onNavigate = { navigatedRoute = it },
+          onCurrencyPreferenceChange = {},
+          onShowMessage = {},
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("account_menu_admin_panel").assertDoesNotExist()
+
+    uiState = PnpUiState(accountRole = AccountRole.ADMIN, adminEmail = PRIMARY_ADMIN_EMAIL)
+    composeTestRule.waitForIdle()
+    scrollToTag("account_menu_admin_panel")
+    composeTestRule.onNodeWithTag("account_menu_admin_panel").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(PnpRoutes.ADMIN_PANEL, navigatedRoute)
+  }
+
+  @Test
+  fun adminPanelScreen_searchOrderRewardsAndWithdrawals() {
+    val sampleResult =
+      AdminOrderSearchResult(
+        orderCode = "A7K9M2P4",
+        userId = "PNP-USR-10",
+        userName = "Aarav Sharma",
+        amountInr = 2500.0,
+        orderDate = "2026-12-06",
+        orderTime = "10:15",
+        paymentMethod = "IMPS",
+        payoutWallet = "PhonePe",
+        payoutUpi = "aarav@ybl",
+        transactionId = "TXN123456",
+        currentStatus = "Completed",
+        statusHistory =
+          listOf(
+            OrderStatusHistoryEntry(
+              status = "Pending",
+              changedAtLabel = "2026-12-06 10:15",
+              changedAtEpochMs = 1000L,
+              changedBy = "PNP-USR-10",
+              note = "Created",
+            ),
+            OrderStatusHistoryEntry(
+              status = "Completed",
+              changedAtLabel = "2026-12-06 10:25",
+              changedAtEpochMs = 2000L,
+              changedBy = PRIMARY_ADMIN_EMAIL,
+              note = "Verified",
+            ),
+          ),
+      )
+    val rewardRecord =
+      RewardHistoryRecord(
+        id = "rew-1",
+        rewardTxId = "tx_reg_cb_PNP-USR-10",
+        userId = "PNP-USR-10",
+        userName = "Aarav Sharma",
+        amountInr = 200.0,
+        rewardDateTime = "2026-12-06 09:00",
+        createdAtEpochMs = 1000L,
+        rewardType = "Registration Cashback",
+        status = "Credited",
+      )
+    val withdrawal =
+      ManagedWithdrawalRequest(
+        id = "WDR90001",
+        requestId = "REQ-90001",
+        userId = "PNP-USR-10",
+        userName = "Aarav Sharma",
+        isAutomatic = false,
+        method = ManualWithdrawalMethod.UPI_ID,
+        amountInr = 1200.0,
+        upiId = "aarav@ybl",
+        payoutWallet = "PhonePe",
+        status = ManagedWithdrawalStatus.PENDING,
+        createdAt = "2026-12-06 10:30",
+        createdAtEpochMs = 3000L,
+      )
+
+    var approvedWithdrawalId = ""
+    var completedWithdrawalId = ""
+    var completedTxId = ""
+
+    composeTestRule.setContent {
+      PnpPayTheme {
+        AdminPanelScreen(
+          state =
+            PnpUiState(
+              accountRole = AccountRole.ADMIN,
+              adminEmail = PRIMARY_ADMIN_EMAIL,
+              allRewardHistoryForAdmin = listOf(rewardRecord),
+              managedWithdrawals = listOf(withdrawal),
+            ),
+          onSearchOrder = { code, cb ->
+            if (code == "A7K9M2P4") cb(sampleResult, null) else cb(null, "Order Not Found")
+          },
+          onApproveWithdrawal = { id, cb ->
+            approvedWithdrawalId = id
+            cb(true, "Approved")
+          },
+          onRejectWithdrawal = { _, _, cb -> cb(true, "Rejected") },
+          onCompleteWithdrawal = { id, tx, cb ->
+            completedWithdrawalId = id
+            completedTxId = tx
+            cb(true, "Completed")
+          },
+          onApproveDeposit = { _, cb -> cb(true, "Approved") },
+          onRejectDeposit = { _, _, cb -> cb(true, "Rejected") },
+          onVerifyPublicPayment = { _, _, _, cb -> cb(true, "Verified") },
+          onReviewReferral = { _, _, _, cb -> cb(true, "Reviewed") },
+          onShowMessage = {},
+          onBack = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    // Missing 8-char order -> "Order Not Found"
+    composeTestRule.onNodeWithTag("admin_order_search_input").performTextReplacement("ZZZZ9999")
+    composeTestRule.onNodeWithTag("admin_order_search_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_order_not_found").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Order Not Found").assertIsDisplayed()
+
+    // Existing 8-char order -> displays details and status history
+    composeTestRule.onNodeWithTag("admin_order_search_input").performTextReplacement("A7K9M2P4")
+    composeTestRule.onNodeWithTag("admin_order_search_button").performClick()
+    composeTestRule.waitForIdle()
+    scrollToTag("admin_order_result_card")
+    composeTestRule.onNodeWithTag("admin_order_result_card").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Aarav Sharma").assertExists()
+    composeTestRule.onNodeWithText("Status Change History").assertExists()
+
+    // Rewards tab
+    composeTestRule.onNodeWithTag("admin_tab_rewards").performClick()
+    composeTestRule.waitForIdle()
+    scrollToTag("admin_reward_card_tx_reg_cb_PNP-USR-10")
+    composeTestRule.onNodeWithTag("admin_reward_card_tx_reg_cb_PNP-USR-10").assertIsDisplayed()
+
+    // Withdrawals tab -> Approve + Mark Completed with TXN ID
+    composeTestRule.onNodeWithTag("admin_tab_withdrawals").performClick()
+    composeTestRule.waitForIdle()
+    scrollToTag("admin_wdr_approve_WDR90001")
+    composeTestRule.onNodeWithTag("admin_wdr_approve_WDR90001").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("WDR90001", approvedWithdrawalId)
+
+    scrollToTag("admin_wdr_complete_WDR90001")
+    composeTestRule.onNodeWithTag("admin_wdr_complete_WDR90001").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_complete_tx_input").performTextReplacement("TXN99887766")
+    composeTestRule.onNodeWithTag("admin_complete_confirm_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("WDR90001", completedWithdrawalId)
+    assertEquals("TXN99887766", completedTxId)
   }
 }

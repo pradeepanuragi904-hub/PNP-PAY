@@ -1,11 +1,90 @@
 package com.example.model
 
+import java.security.SecureRandom
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.round
+
+object OrderIdGenerator {
+  private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+  private const val LENGTH = 8
+  private val random = SecureRandom()
+  val REGEX: Regex = Regex("^[A-Z0-9]{8}$")
+
+  fun normalize(raw: String): String = raw.trim().uppercase(Locale.US)
+
+  fun isValidOrderCode(raw: String): Boolean = REGEX.matches(normalize(raw))
+
+  fun generateUniqueOrderCode(existingCodes: Set<String> = emptySet()): String {
+    val normalizedExisting = existingCodes.mapTo(HashSet()) { normalize(it) }
+    repeat(128) {
+      val sb = StringBuilder(LENGTH)
+      repeat(LENGTH) {
+        sb.append(ALPHABET[random.nextInt(ALPHABET.length)])
+      }
+      val candidate = sb.toString()
+      if (candidate !in normalizedExisting) return candidate
+    }
+    val fallback = StringBuilder(LENGTH)
+    repeat(LENGTH) {
+      fallback.append(ALPHABET[random.nextInt(ALPHABET.length)])
+    }
+    return fallback.toString()
+  }
+}
+
+data class OrderStatusHistoryEntry(
+  val status: String,
+  val changedAtLabel: String,
+  val changedAtEpochMs: Long,
+  val changedBy: String = "",
+  val note: String = "",
+)
+
+data class UserUsdtWallet(
+  val id: String,
+  val userId: String,
+  val network: UsdtNetwork,
+  val walletAddress: String,
+  val label: String = "",
+  val createdAt: String = "",
+  val createdAtEpochMs: Long = 0L,
+  val updatedAtEpochMs: Long = createdAtEpochMs,
+)
+
+data class RewardHistoryRecord(
+  val id: String,
+  val rewardTxId: String,
+  val userId: String,
+  val userName: String = "",
+  val amountInr: Double,
+  val rewardDateTime: String,
+  val createdAtEpochMs: Long,
+  val rewardType: String,
+  val status: String = "Credited",
+  val note: String = "",
+)
+
+data class AdminOrderSearchResult(
+  val orderCode: String,
+  val userId: String,
+  val userName: String,
+  val amountInr: Double,
+  val orderDate: String,
+  val orderTime: String,
+  val paymentMethod: String,
+  val payoutWallet: String = "",
+  val payoutUpi: String = "",
+  val transactionId: String = "",
+  val currentStatus: String,
+  val statusHistory: List<OrderStatusHistoryEntry> = emptyList(),
+  val sourceKind: String = "Order",
+  val createdAtEpochMs: Long = 0L,
+  val updatedAtEpochMs: Long = 0L,
+)
 
 const val CASHBACK_RATE_PERCENT = 5.2
 const val TEAM_B_COMMISSION_RATE_PERCENT = 2.0
@@ -765,6 +844,12 @@ data class WithdrawalRecord(
   val qualifyingBonusInr: Double = 0.0,
   val createdAt: String,
   val createdAtEpochMs: Long,
+  val userId: String = "",
+  val userName: String = "",
+  val payoutWallet: String = "",
+  val transactionId: String = "",
+  val reviewedByAdminEmail: String? = null,
+  val statusHistory: List<OrderStatusHistoryEntry> = emptyList(),
 )
 
 sealed class WithdrawalValidationResult {
@@ -1045,6 +1130,7 @@ data class PnpUiState(
   val claimedLifetimeRewards: Set<String> = emptySet(),
   val claimedDailyReward: Boolean = false,
   val upiAccounts: List<UpiAccount> = emptyList(),
+  val usdtWallets: List<UserUsdtWallet> = emptyList(),
   val walletTransactions: List<WalletTransactionRecord> = emptyList(),
   val withdrawalRequests: List<WithdrawalRecord> = emptyList(),
   val selectedPaymentOrderIds: Set<String> = emptySet(),
@@ -1059,6 +1145,10 @@ data class PnpUiState(
   val allReferralRecordsForAdmin: List<ReferralRecord> = emptyList(),
   val referralBonusTransactions: List<ReferralBonusTransaction> = emptyList(),
   val processedReferralBonusIds: Set<String> = emptySet(),
+  val rewardHistory: List<RewardHistoryRecord> = emptyList(),
+  val allRewardHistoryForAdmin: List<RewardHistoryRecord> = emptyList(),
+  val orderRecords: Map<String, AdminOrderSearchResult> = emptyMap(),
+  val adminWithdrawalsAll: List<WithdrawalRecord> = emptyList(),
   val bankAccounts: List<UserBankAccount> = emptyList(),
   val upiDetails: List<UserUpiDetail> = emptyList(),
   val depositRequests: List<DepositRequest> = emptyList(),
@@ -1359,6 +1449,9 @@ fun buildOrderHistoryEntries(
         OrderStatus.COMPLETED -> OrderHistoryBadgeStatus.SUCCESS
         OrderStatus.CANCELLED -> OrderHistoryBadgeStatus.FAILED
       }
+    val isOpenable =
+      badge == OrderHistoryBadgeStatus.PENDING_NO_SCREENSHOT ||
+        badge == OrderHistoryBadgeStatus.UNDER_REVIEW
     val tab =
       if (ord.orderCode.startsWith("RCV-", ignoreCase = true) ||
         ord.paymentType.contains("Payout Verification", ignoreCase = true)
@@ -1379,7 +1472,7 @@ fun buildOrderHistoryEntries(
         tab = tab,
         badgeStatus = badge,
         hasScreenshot = hasScreenshot,
-        isClickableOrder = true,
+        isClickableOrder = isOpenable,
         createdAtEpochMs = ts,
         currency = CurrencyType.INR,
         depositAmount = ord.inrAmount,
@@ -1408,6 +1501,9 @@ fun buildOrderHistoryEntries(
           else OrderHistoryBadgeStatus.PENDING_NO_SCREENSHOT
         UsdtDepositStage.UNDER_REVIEW -> OrderHistoryBadgeStatus.UNDER_REVIEW
       }
+    val isOpenableUsdt =
+      badge == OrderHistoryBadgeStatus.PENDING_NO_SCREENSHOT ||
+        badge == OrderHistoryBadgeStatus.UNDER_REVIEW
     val usdtDisplayAmount = dep.verifiedAmountUsdt ?: dep.requestedAmountUsdt
     val convertedInr = convertUsdtToInr(usdtDisplayAmount)
     val ts = parseRecordTimestampEpochMs(dep.createdAtEpochMs, dep.createdAt)
@@ -1423,7 +1519,7 @@ fun buildOrderHistoryEntries(
         tab = OrderHistoryTab.RECEIVED,
         badgeStatus = badge,
         hasScreenshot = hasScreenshot,
-        isClickableOrder = true,
+        isClickableOrder = isOpenableUsdt,
         createdAtEpochMs = ts,
         currency = CurrencyType.USDT,
         depositAmount = usdtDisplayAmount,
@@ -1698,12 +1794,16 @@ fun resolveOrderPayoutDisplay(
   nowMs: Long = System.currentTimeMillis(),
 ): OrderPayoutDisplay {
   val enabledWallet = resolveEnabledWithdrawalWallet(state, nowMs)
+  val savedOrderUpi = sanitizeOrderUpiId(order.payoutUpi)
+  val savedOrderWallet = sanitizeOrderWalletName(order.payoutWallet)
   val walletName =
-    sanitizeOrderWalletName(order.payoutWallet)
+    savedOrderWallet
       .ifBlank { enabledWallet?.providerName.orEmpty() }
       .ifBlank { sanitizeOrderWalletName(state.profile.payoutWallet) }
   val accountName = enabledWallet?.providerName.orEmpty()
-  val upiId = enabledWallet?.upiId.orEmpty()
+  val upiId =
+    savedOrderUpi
+      .ifBlank { enabledWallet?.upiId.orEmpty() }
   return OrderPayoutDisplay(
     payoutWallet = walletName,
     payoutAccount = accountName,

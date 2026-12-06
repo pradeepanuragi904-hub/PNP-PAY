@@ -1,17 +1,21 @@
 package com.example.firebase
 
 import androidx.annotation.Keep
+import com.example.model.AdminOrderSearchResult
 import com.example.model.BuyOrderRecord
 import com.example.model.CurrencyType
 import com.example.model.DemoOrder
 import com.example.model.DemoTransaction
 import com.example.model.OrderStatus
+import com.example.model.OrderStatusHistoryEntry
+import com.example.model.RewardHistoryRecord
 import com.example.model.TransactionTab
 import com.example.model.TxStatus
 import com.example.model.UpiAccount
 import com.example.model.UpiProvider
 import com.example.model.UsdtDepositRecord
 import com.example.model.UsdtNetwork
+import com.example.model.UserUsdtWallet
 import com.example.model.WithdrawalMethodOption
 import com.example.model.WithdrawalRecord
 import com.example.model.WithdrawalStatusStage
@@ -309,6 +313,11 @@ data class FirestoreWithdrawal(
   val statusMessage: String = "",
   val qualifyingBonusInr: Double = 0.0,
   val createdAtLabel: String = "",
+  val userName: String = "",
+  val payoutWallet: String = "",
+  val transactionId: String = "",
+  val reviewedByAdminEmail: String? = null,
+  val statusHistory: List<Map<String, Any>> = emptyList(),
   val createdAt: Timestamp? = null,
   val updatedAt: Timestamp? = null,
 ) {
@@ -327,9 +336,35 @@ data class FirestoreWithdrawal(
       qualifyingBonusInr = qualifyingBonusInr,
       createdAt = createdAtLabel,
       createdAtEpochMs = createdAt?.toDate()?.time ?: 0L,
+      userId = userId,
+      userName = userName,
+      payoutWallet = payoutWallet,
+      transactionId = transactionId,
+      reviewedByAdminEmail = reviewedByAdminEmail,
+      statusHistory =
+        statusHistory.map { m ->
+          OrderStatusHistoryEntry(
+            status = (m["status"] as? String).orEmpty(),
+            changedAtLabel = (m["changedAtLabel"] as? String).orEmpty(),
+            changedAtEpochMs = (m["changedAtEpochMs"] as? Number)?.toLong() ?: 0L,
+            changedBy = (m["changedBy"] as? String).orEmpty(),
+            note = (m["note"] as? String).orEmpty(),
+          )
+        },
     )
 
   companion object {
+    fun encodeStatusHistory(entries: List<OrderStatusHistoryEntry>): List<Map<String, Any>> =
+      entries.takeLast(30).map { sh ->
+        mapOf(
+          "status" to sh.status.take(64),
+          "changedAtLabel" to sh.changedAtLabel.take(32),
+          "changedAtEpochMs" to sh.changedAtEpochMs.coerceAtLeast(0L),
+          "changedBy" to sh.changedBy.take(160),
+          "note" to sh.note.take(240),
+        )
+      }
+
     fun toCreateMap(uid: String, record: WithdrawalRecord): Map<String, Any> =
       linkedMapOf<String, Any?>(
         "userId" to uid,
@@ -344,6 +379,11 @@ data class FirestoreWithdrawal(
         "statusMessage" to record.statusMessage.take(300),
         "qualifyingBonusInr" to record.qualifyingBonusInr.coerceAtLeast(0.0),
         "createdAtLabel" to record.createdAt.take(32),
+        "userName" to record.userName.take(80),
+        "payoutWallet" to record.payoutWallet.take(128),
+        "transactionId" to record.transactionId.take(128),
+        "reviewedByAdminEmail" to record.reviewedByAdminEmail?.take(160),
+        "statusHistory" to encodeStatusHistory(record.statusHistory),
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp(),
       ).filterValues { it != null }.mapValues { it.value!! }
@@ -638,6 +678,175 @@ data class FirestoreReferralBonus(
         "createdAtLabel" to createdAtLabel.take(32),
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp(),
+      )
+  }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreUsdtWallet(
+  @DocumentId val id: String = "",
+  val userId: String = "",
+  val network: String = UsdtNetwork.TRON_TRC20.name,
+  val walletAddress: String = "",
+  val label: String = "",
+  val createdAtLabel: String = "",
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
+) {
+  fun toDomain(): UserUsdtWallet {
+    val createdMs = createdAt?.toDate()?.time ?: 0L
+    val updatedMs = updatedAt?.toDate()?.time ?: createdMs
+    return UserUsdtWallet(
+      id = id,
+      userId = userId,
+      network = safeEnumValue(network, UsdtNetwork.TRON_TRC20),
+      walletAddress = walletAddress,
+      label = label,
+      createdAt = createdAtLabel,
+      createdAtEpochMs = createdMs,
+      updatedAtEpochMs = updatedMs,
+    )
+  }
+
+  companion object {
+    fun toCreateMap(uid: String, wallet: UserUsdtWallet): Map<String, Any> =
+      linkedMapOf<String, Any?>(
+        "userId" to uid,
+        "network" to wallet.network.name,
+        "walletAddress" to wallet.walletAddress.trim().take(128),
+        "label" to wallet.label.trim().take(64),
+        "createdAtLabel" to wallet.createdAt.take(32),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      ).filterValues { it != null }.mapValues { it.value!! }
+
+    fun toUpdateMap(wallet: UserUsdtWallet): Map<String, Any> =
+      mapOf(
+        "network" to wallet.network.name,
+        "walletAddress" to wallet.walletAddress.trim().take(128),
+        "label" to wallet.label.trim().take(64),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )
+  }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreOrderRecord(
+  @DocumentId val id: String = "",
+  val orderCode: String = "",
+  val userId: String = "",
+  val userName: String = "",
+  val amountInr: Double = 0.0,
+  val orderDate: String = "",
+  val orderTime: String = "",
+  val paymentMethod: String = "",
+  val payoutWallet: String = "",
+  val payoutUpi: String = "",
+  val transactionId: String = "",
+  val currentStatus: String = "Pending",
+  val statusHistory: List<Map<String, Any>> = emptyList(),
+  val sourceKind: String = "Order",
+  val createdAtEpochMs: Long = 0L,
+  val updatedAtEpochMs: Long = 0L,
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
+) {
+  fun toDomain(): AdminOrderSearchResult =
+    AdminOrderSearchResult(
+      orderCode = orderCode.ifBlank { id },
+      userId = userId,
+      userName = userName,
+      amountInr = amountInr,
+      orderDate = orderDate,
+      orderTime = orderTime,
+      paymentMethod = paymentMethod,
+      payoutWallet = payoutWallet,
+      payoutUpi = payoutUpi,
+      transactionId = transactionId,
+      currentStatus = currentStatus,
+      statusHistory =
+        statusHistory.map { m ->
+          OrderStatusHistoryEntry(
+            status = (m["status"] as? String).orEmpty(),
+            changedAtLabel = (m["changedAtLabel"] as? String).orEmpty(),
+            changedAtEpochMs = (m["changedAtEpochMs"] as? Number)?.toLong() ?: 0L,
+            changedBy = (m["changedBy"] as? String).orEmpty(),
+            note = (m["note"] as? String).orEmpty(),
+          )
+        },
+      sourceKind = sourceKind,
+      createdAtEpochMs = createdAtEpochMs.takeIf { it > 0L } ?: (createdAt?.toDate()?.time ?: 0L),
+      updatedAtEpochMs = updatedAtEpochMs.takeIf { it > 0L } ?: (updatedAt?.toDate()?.time ?: 0L),
+    )
+
+  companion object {
+    fun toCreateMap(summary: AdminOrderSearchResult): Map<String, Any> =
+      linkedMapOf<String, Any>(
+        "orderCode" to summary.orderCode.trim().take(64),
+        "userId" to summary.userId.trim().take(128),
+        "userName" to summary.userName.trim().take(80).ifEmpty { "PNP Member" },
+        "amountInr" to summary.amountInr.coerceAtLeast(0.0),
+        "orderDate" to summary.orderDate.take(32),
+        "orderTime" to summary.orderTime.take(32),
+        "paymentMethod" to summary.paymentMethod.take(80),
+        "payoutWallet" to summary.payoutWallet.take(128),
+        "payoutUpi" to summary.payoutUpi.take(128),
+        "transactionId" to summary.transactionId.take(128),
+        "currentStatus" to summary.currentStatus.take(64),
+        "statusHistory" to FirestoreWithdrawal.encodeStatusHistory(summary.statusHistory),
+        "sourceKind" to summary.sourceKind.take(64),
+        "createdAtEpochMs" to summary.createdAtEpochMs.coerceAtLeast(0L),
+        "updatedAtEpochMs" to summary.updatedAtEpochMs.coerceAtLeast(0L),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )
+  }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreRewardHistory(
+  @DocumentId val id: String = "",
+  val rewardTxId: String = "",
+  val userId: String = "",
+  val userName: String = "",
+  val amountInr: Double = 0.0,
+  val rewardDateTime: String = "",
+  val createdAtEpochMs: Long = 0L,
+  val rewardType: String = "",
+  val status: String = "Credited",
+  val note: String = "",
+  val createdAt: Timestamp? = null,
+) {
+  fun toDomain(): RewardHistoryRecord =
+    RewardHistoryRecord(
+      id = id,
+      rewardTxId = rewardTxId.ifBlank { id },
+      userId = userId,
+      userName = userName,
+      amountInr = amountInr,
+      rewardDateTime = rewardDateTime,
+      createdAtEpochMs = createdAtEpochMs.takeIf { it > 0L } ?: (createdAt?.toDate()?.time ?: 0L),
+      rewardType = rewardType,
+      status = status,
+      note = note,
+    )
+
+  companion object {
+    fun toCreateMap(record: RewardHistoryRecord): Map<String, Any> =
+      linkedMapOf<String, Any>(
+        "rewardTxId" to record.rewardTxId.trim().take(128),
+        "userId" to record.userId.trim().take(128),
+        "userName" to record.userName.trim().take(80).ifEmpty { "PNP Member" },
+        "amountInr" to record.amountInr.coerceAtLeast(0.01),
+        "rewardDateTime" to record.rewardDateTime.take(32),
+        "createdAtEpochMs" to record.createdAtEpochMs.coerceAtLeast(0L),
+        "rewardType" to record.rewardType.take(80),
+        "status" to (record.status.takeIf { it in setOf("Credited", "Pending", "Completed") } ?: "Credited"),
+        "note" to record.note.take(240),
+        "createdAt" to FieldValue.serverTimestamp(),
       )
   }
 }

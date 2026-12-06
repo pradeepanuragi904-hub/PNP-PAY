@@ -417,11 +417,23 @@ class CoreOperationsEngine {
             it.userId == userId && it.verificationStatus == BankAccountVerificationStatus.VERIFIED
           }
         if (eligibleAutoAmount > 0.0 && (savedBank != null || savedUpi != null)) {
-          val wdrId = "auto_wdr_${dep.id}"
-          val ordId = "PUB-${nowMs.toString().takeLast(6)}-${seq.getAndIncrement()}"
+          val wdrId = OrderIdGenerator.generateUniqueOrderCode(state.managedWithdrawals.map { it.id }.toSet())
+          val ordId = OrderIdGenerator.generateUniqueOrderCode(state.publicOrders.map { it.orderId }.toSet())
           val method =
             if (savedBank != null) ManualWithdrawalMethod.BANK_ACCOUNT else ManualWithdrawalMethod.UPI_ID
           val rewardInr = calculateCashbackReward(eligibleAutoAmount)
+          val initialWalletName =
+            if (savedBank != null) savedBank.bankName else savedUpi?.providerName.orEmpty().ifBlank { "UPI" }
+          val initialHistory =
+            listOf(
+              OrderStatusHistoryEntry(
+                status = "Approved",
+                changedAtEpochMs = nowMs,
+                changedAtLabel = formatTs(nowMs),
+                note = "Auto-Withdrawal approved & published to Public Order List ($ordId)",
+                changedBy = adminEmail,
+              )
+            )
           val newWdr =
             ManagedWithdrawalRequest(
               id = wdrId,
@@ -440,6 +452,8 @@ class CoreOperationsEngine {
               status = ManagedWithdrawalStatus.PUBLISHED,
               publicOrderId = ordId,
               reviewedByAdminEmail = adminEmail,
+              payoutWallet = initialWalletName,
+              statusHistory = initialHistory,
               createdAt = formatTs(nowMs),
               createdAtEpochMs = nowMs,
               updatedAtEpochMs = nowMs,
@@ -720,9 +734,19 @@ class CoreOperationsEngine {
         }
       }
 
-      val wdrId = "mwdr_${nowMs}_${seq.getAndIncrement()}"
+      val existingIds = state.managedWithdrawals.flatMap { listOf(it.id, it.requestId) }.toSet()
+      val wdrId = OrderIdGenerator.generateUniqueOrderCode(existingIds)
       val newAvail = round2((avail - roundedAmount).coerceAtLeast(0.0))
       val newRes = round2((state.userReservedBalances[userId] ?: 0.0) + roundedAmount)
+      val resolvedWalletName =
+        when (method) {
+          ManualWithdrawalMethod.BANK_ACCOUNT -> bankName.trim().ifBlank { "Bank Transfer" }
+          ManualWithdrawalMethod.UPI_ID,
+          ManualWithdrawalMethod.UPI_QR ->
+            state.upiDetails.firstOrNull {
+              it.userId == userId && it.upiId.equals(upiId.trim(), ignoreCase = true)
+            }?.providerName.orEmpty().ifBlank { "UPI" }
+        }
       val req =
         ManagedWithdrawalRequest(
           id = wdrId,
@@ -739,6 +763,17 @@ class CoreOperationsEngine {
           upiId = upiId.trim(),
           qrPayload = qrPayload.trim().ifBlank { if (upiId.isNotBlank()) "upi://pay?pa=${upiId.trim()}" else "" },
           status = ManagedWithdrawalStatus.PENDING,
+          payoutWallet = resolvedWalletName,
+          statusHistory =
+            listOf(
+              OrderStatusHistoryEntry(
+                status = "Pending",
+                changedAtEpochMs = nowMs,
+                changedAtLabel = formatTs(nowMs),
+                note = "Manual withdrawal (${method.label}) submitted for Admin approval",
+                changedBy = userId,
+              )
+            ),
           createdAt = formatTs(nowMs),
           createdAtEpochMs = nowMs,
           updatedAtEpochMs = nowMs,
@@ -796,7 +831,7 @@ class CoreOperationsEngine {
         return EngineResult.Error("Public order already exists for withdrawal ${wdr.id}.")
       }
 
-      val ordId = "PUB-${nowMs.toString().takeLast(6)}-${seq.getAndIncrement()}"
+      val ordId = OrderIdGenerator.generateUniqueOrderCode(state.publicOrders.map { it.orderId }.toSet())
       val order =
         PublicOrder(
           id = ordId,
@@ -825,6 +860,15 @@ class CoreOperationsEngine {
           status = ManagedWithdrawalStatus.PUBLISHED,
           publicOrderId = ordId,
           reviewedByAdminEmail = adminEmail,
+          statusHistory =
+            wdr.statusHistory +
+              OrderStatusHistoryEntry(
+                status = "Approved",
+                changedAtEpochMs = nowMs,
+                changedAtLabel = formatTs(nowMs),
+                note = "Approved and published to Public Order List ($ordId)",
+                changedBy = adminEmail,
+              ),
           updatedAtEpochMs = nowMs,
         )
       val newWdrs = state.managedWithdrawals.toMutableList().also { it[idx] = updatedWdr }
@@ -903,6 +947,15 @@ class CoreOperationsEngine {
           status = ManagedWithdrawalStatus.REJECTED,
           rejectionReason = cleanReason,
           reviewedByAdminEmail = adminEmail,
+          statusHistory =
+            wdr.statusHistory +
+              OrderStatusHistoryEntry(
+                status = "Rejected",
+                changedAtEpochMs = nowMs,
+                changedAtLabel = formatTs(nowMs),
+                note = cleanReason,
+                changedBy = adminEmail,
+              ),
           updatedAtEpochMs = nowMs,
         )
       val newWdrs = state.managedWithdrawals.toMutableList().also { it[idx] = updatedWdr }
@@ -976,6 +1029,127 @@ class CoreOperationsEngine {
             ) + state.auditLogs,
         )
       EngineResult.Success("Withdrawal ${wdr.id} rejected and ₹${formatAmt(wdr.amountInr)} refunded.", wdr.id)
+    }
+
+  fun adminCompleteWithdrawal(
+    withdrawalId: String,
+    transactionId: String,
+    adminUid: String,
+    adminEmail: String,
+    nowMs: Long = System.currentTimeMillis(),
+  ): EngineResult =
+    synchronized(lock) {
+      val idx = state.managedWithdrawals.indexOfFirst { it.id == withdrawalId }
+      if (idx < 0) return EngineResult.Error("Withdrawal request not found.")
+      val wdr = state.managedWithdrawals[idx]
+      if (wdr.status == ManagedWithdrawalStatus.SUCCESS) {
+        return EngineResult.Error("Withdrawal ${wdr.id} is already marked Completed.")
+      }
+      if (wdr.status == ManagedWithdrawalStatus.REJECTED) {
+        return EngineResult.Error("Rejected withdrawal cannot be marked Completed.")
+      }
+      val cleanTx = transactionId.trim()
+      if (cleanTx.length !in 6..128) {
+        return EngineResult.Error("Enter a valid Transaction Confirmation ID (6–128 characters).")
+      }
+      if (state.managedWithdrawals.any {
+          it.id != wdr.id &&
+            it.status == ManagedWithdrawalStatus.SUCCESS &&
+            it.transactionId.equals(cleanTx, ignoreCase = true)
+        }
+      ) {
+        return EngineResult.Error("Duplicate Transaction ID ($cleanTx) is already used on another completed withdrawal.")
+      }
+
+      val res = state.userReservedBalances[wdr.userId] ?: 0.0
+      val updatedRes = round2((res - wdr.amountInr).coerceAtLeast(0.0))
+      val avail = state.userBalances[wdr.userId] ?: 0.0
+      val updatedWdr =
+        wdr.copy(
+          status = ManagedWithdrawalStatus.SUCCESS,
+          transactionId = cleanTx,
+          reviewedByAdminEmail = adminEmail,
+          statusHistory =
+            wdr.statusHistory +
+              OrderStatusHistoryEntry(
+                status = "Completed",
+                changedAtEpochMs = nowMs,
+                changedAtLabel = formatTs(nowMs),
+                note = "Completed with Transaction ID: $cleanTx",
+                changedBy = adminEmail,
+              ),
+          updatedAtEpochMs = nowMs,
+        )
+      val newWdrs = state.managedWithdrawals.toMutableList().also { it[idx] = updatedWdr }
+      val newOrders =
+        state.publicOrders.map { ord ->
+          if (ord.withdrawalId == wdr.id && ord.status != PublicOrderStatus.SUCCESS) {
+            ord.copy(status = PublicOrderStatus.SUCCESS, updatedAtEpochMs = nowMs)
+          } else ord
+        }
+      val debitLedger =
+        WalletLedgerEntry(
+          id = "led_wdr_comp_${wdr.id}",
+          userId = wdr.userId,
+          referenceId = wdr.id,
+          entryType = LedgerEntryType.WITHDRAWAL_DEBIT,
+          direction = LedgerDirection.DEBIT,
+          amountInr = wdr.amountInr,
+          balanceAfterInr = avail,
+          note = "Withdrawal ${wdr.id} completed by admin (TXN: $cleanTx)",
+          createdAt = formatTs(nowMs),
+          createdAtEpochMs = nowMs,
+        )
+      state =
+        state.copy(
+          userReservedBalances = state.userReservedBalances + (wdr.userId to updatedRes),
+          managedWithdrawals = newWdrs,
+          publicOrders = newOrders,
+          walletLedger = listOf(debitLedger) + state.walletLedger,
+          notificationsByUser =
+            appendNotificationLocked(
+              wdr.userId,
+              DemoMessage(
+                id = "msg_wdr_comp_${nowMs}_${seq.getAndIncrement()}",
+                title = "Withdrawal ${wdr.id} Completed",
+                preview = "₹${formatAmt(wdr.amountInr)} completed (TXN: $cleanTx).",
+                body = "Your withdrawal ${wdr.id} for ₹${formatAmt(wdr.amountInr)} has been marked Completed. Transaction ID: $cleanTx.",
+                timestamp = formatTs(nowMs),
+                category = "Withdrawal",
+                isUnread = true,
+              ),
+            ),
+          adminApprovals =
+            listOf(
+              AdminApprovalRecord(
+                id = "appr_${nowMs}_${seq.getAndIncrement()}",
+                targetType = "WITHDRAWAL",
+                targetId = wdr.id,
+                userId = wdr.userId,
+                decision = "COMPLETED",
+                amountInr = wdr.amountInr,
+                adminEmail = adminEmail,
+                note = "Completed with Transaction ID $cleanTx",
+                createdAt = formatTs(nowMs),
+                createdAtEpochMs = nowMs,
+              )
+            ) + state.adminApprovals,
+          auditLogs =
+            listOf(
+              AuditLogEntry(
+                id = "aud_${nowMs}_${seq.getAndIncrement()}",
+                actorUid = adminUid,
+                actorEmail = adminEmail,
+                action = "WITHDRAWAL_COMPLETED",
+                entityType = "withdrawals",
+                entityId = wdr.id,
+                summary = "Completed withdrawal ${wdr.id} (₹${formatAmt(wdr.amountInr)}) TXN=$cleanTx",
+                createdAt = formatTs(nowMs),
+                createdAtEpochMs = nowMs,
+              )
+            ) + state.auditLogs,
+        )
+      EngineResult.Success("Withdrawal ${wdr.id} marked Completed (TXN: $cleanTx).", wdr.id)
     }
 
   fun claimPublicOrder(
@@ -1160,7 +1334,19 @@ class CoreOperationsEngine {
         val newWdrs =
           state.managedWithdrawals.map { w ->
             if (w.id == ptx.withdrawalId && w.status == ManagedWithdrawalStatus.PAYMENT_PENDING) {
-              w.copy(status = ManagedWithdrawalStatus.PUBLISHED, updatedAtEpochMs = nowMs)
+              w.copy(
+                status = ManagedWithdrawalStatus.PUBLISHED,
+                statusHistory =
+                  w.statusHistory +
+                    OrderStatusHistoryEntry(
+                      status = "Approved",
+                      changedAtEpochMs = nowMs,
+                      changedAtLabel = formatTs(nowMs),
+                      note = "Payment proof rejected; returned to Public Order List ($cleanReason)",
+                      changedBy = adminEmail,
+                    ),
+                updatedAtEpochMs = nowMs,
+              )
             } else w
           }
         state =
@@ -1259,7 +1445,23 @@ class CoreOperationsEngine {
         }
       val newWdrs =
         state.managedWithdrawals.map { w ->
-          if (w.id == ptx.withdrawalId) w.copy(status = ManagedWithdrawalStatus.SUCCESS, updatedAtEpochMs = nowMs) else w
+          if (w.id == ptx.withdrawalId) {
+            w.copy(
+              status = ManagedWithdrawalStatus.SUCCESS,
+              transactionId = ptx.transactionId,
+              reviewedByAdminEmail = adminEmail,
+              statusHistory =
+                w.statusHistory +
+                  OrderStatusHistoryEntry(
+                    status = "Completed",
+                    changedAtEpochMs = nowMs,
+                    changedAtLabel = formatTs(nowMs),
+                    note = "Settled via Public Order ${ptx.orderId} (TXN: ${ptx.transactionId})",
+                    changedBy = adminEmail,
+                  ),
+              updatedAtEpochMs = nowMs,
+            )
+          } else w
         }
 
       var notifMap =

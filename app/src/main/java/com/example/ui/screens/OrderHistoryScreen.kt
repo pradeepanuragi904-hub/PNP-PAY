@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.ReceiptLong
@@ -56,8 +57,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,6 +110,7 @@ fun OrderHistoryScreen(
   onSelectOrderByCode: (String) -> Boolean,
   onSelectUsdtOrderByCode: (String) -> Boolean = { false },
   onOpenUsdtOrderDetail: (String) -> Unit = {},
+  onCopyOrderId: (String) -> Unit = {},
 ) {
   var selectedTab by remember { mutableStateOf(OrderHistoryTab.RECEIVED) }
   var selectedFilter by remember { mutableStateOf(OrderHistoryFilter.ALL) }
@@ -446,6 +450,7 @@ fun OrderHistoryScreen(
         items(filteredEntries, key = { it.id }) { entry ->
           OrderHistoryEntryCard(
             entry = entry,
+            onCopyOrderId = onCopyOrderId,
             onClick = {
               if (entry.isClickableOrder) {
                 if (entry.currency == CurrencyType.USDT) {
@@ -529,8 +534,10 @@ private fun OrderHistoryTabButton(
 @Composable
 private fun OrderHistoryEntryCard(
   entry: OrderHistoryEntry,
+  onCopyOrderId: (String) -> Unit,
   onClick: () -> Unit,
 ) {
+  val clipboard = LocalClipboardManager.current
   PnpCard(
     useTurquoiseTheme = true,
     onClick = if (entry.isClickableOrder) onClick else null,
@@ -562,17 +569,37 @@ private fun OrderHistoryEntryCard(
         modifier = Modifier.weight(1f),
         verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
-        Text(
-          text = "Order ID: #${entry.orderCode}",
-          style =
-            MaterialTheme.typography.labelLarge.copy(
-              fontFamily = JetBrainsMono,
-              fontWeight = FontWeight.Bold,
-            ),
-          color = TurqTextPrimary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Text(
+            text = "Order ID: #${entry.orderCode}",
+            style =
+              MaterialTheme.typography.labelLarge.copy(
+                fontFamily = JetBrainsMono,
+                fontWeight = FontWeight.Bold,
+              ),
+            color = TurqTextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+          )
+          IconButton(
+            onClick = {
+              clipboard.setText(AnnotatedString(entry.orderCode))
+              onCopyOrderId(entry.orderCode)
+            },
+            modifier = Modifier.size(30.dp).testTag("order_history_copy_${entry.orderCode}"),
+          ) {
+            Icon(
+              imageVector = Icons.Default.ContentCopy,
+              contentDescription = "Copy Order ID ${entry.orderCode}",
+              tint = TurqIcon,
+              modifier = Modifier.size(14.dp),
+            )
+          }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
             text = "Amount: ",

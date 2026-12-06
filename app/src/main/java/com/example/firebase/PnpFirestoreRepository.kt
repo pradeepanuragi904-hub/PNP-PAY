@@ -3,22 +3,28 @@ package com.example.firebase
 import android.content.Context
 import com.example.R
 import com.example.data.AccountSnapshot
+import com.example.model.AdminOrderSearchResult
 import com.example.model.CurrencyType
 import com.example.model.DemoOrder
 import com.example.model.DemoTransaction
 import com.example.model.NEW_USER_REGISTRATION_CASHBACK_INR
+import com.example.model.OrderIdGenerator
 import com.example.model.OrderStatus
+import com.example.model.OrderStatusHistoryEntry
 import com.example.model.REGISTRATION_CASHBACK_TITLE
+import com.example.model.RewardHistoryRecord
 import com.example.model.TransactionTab
 import com.example.model.TxStatus
 import com.example.model.UpiAccount
 import com.example.model.UsdtDepositRecord
 import com.example.model.UsdtDepositStage
 import com.example.model.UsdtNetwork
+import com.example.model.UserUsdtWallet
 import com.example.model.WithdrawalRecord
 import com.example.model.WithdrawalStatusStage
 import com.example.model.convertInrToUsdt
 import com.example.model.deduplicateTransactionsByOrderCode
+import com.example.model.isValidUsdtWithdrawalAddress
 import com.example.model.registrationCashbackOrderCode
 import com.example.model.registrationCashbackTxId
 import com.google.firebase.Firebase
@@ -71,7 +77,15 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
 
   private fun upiAccountsCol(uid: String) = userDocRef(uid).collection("upiAccounts")
 
+  private fun usdtWalletsCol(uid: String) = userDocRef(uid).collection("usdtWallets")
+
   private fun registrationCashbacksCol() = db.collection("registrationCashbacks")
+
+  private fun orderIdsCol() = db.collection("orderIds")
+
+  private fun orderRecordsCol() = db.collection("orderRecords")
+
+  private fun rewardHistoryCol() = db.collection("rewardHistory")
 
   fun observeUserAccount(expectedUid: String): Flow<FirestoreSyncState<FirestoreUserAccount?>> = flow {
     val uid = requireUserId()
@@ -287,6 +301,9 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
         db.runTransaction { tx ->
           val existingUserSnap = tx.get(ref)
           val existingCashbackSnap = tx.get(cashbackRef)
+          val regRewardTxId = sanitizeFirestoreDocId("reward_reg_cb_$uid")
+          val regRewardRef = rewardHistoryCol().document(regRewardTxId)
+          val existingRegRewardSnap = tx.get(regRewardRef)
           if (existingUserSnap.exists()) {
             return@runTransaction existingUserSnap.toObject(
               FirestoreUserAccount::class.java,
@@ -366,6 +383,25 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
                 note = "$REGISTRATION_CASHBACK_TITLE (₹200)",
               ),
             )
+            if (!existingRegRewardSnap.exists()) {
+              tx.set(
+                regRewardRef,
+                FirestoreRewardHistory.toCreateMap(
+                  RewardHistoryRecord(
+                    id = regRewardTxId,
+                    rewardTxId = regRewardTxId,
+                    userId = uid,
+                    userName = model.displayName,
+                    amountInr = creditInr,
+                    rewardDateTime = dateLabel,
+                    createdAtEpochMs = nowMs,
+                    rewardType = "Registration Cashback",
+                    status = "Credited",
+                    note = "$REGISTRATION_CASHBACK_TITLE (₹200)",
+                  )
+                ),
+              )
+            }
           }
 
           snapshot.orders.forEach { order ->
@@ -1424,9 +1460,13 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
           val referrerDoc = userDocRef(rec.referrerUid)
           val referrerSnap = tx.get(referrerDoc)
           if (!referrerSnap.exists()) return@runTransaction false
+          val refRewardTxId = sanitizeFirestoreDocId("reward_ref_$referralId")
+          val refRewardDoc = rewardHistoryCol().document(refRewardTxId)
+          val refRewardSnap = tx.get(refRewardDoc)
           val currentInr = (referrerSnap.getDouble("balanceInr") ?: 0.0)
           val nextInr = kotlin.math.round((currentInr + com.example.model.REFERRAL_BONUS_INR) * 100.0) / 100.0
           val nextUsdt = com.example.model.convertInrToUsdt(nextInr)
+          val referrerName = referrerSnap.getString("displayName").orEmpty().ifBlank { rec.referrerPnpId }
 
           tx.set(
             bonusDoc,
@@ -1457,6 +1497,28 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
               "updatedAt" to FieldValue.serverTimestamp(),
             ),
           )
+          if (!refRewardSnap.exists()) {
+            tx.set(
+              refRewardDoc,
+              FirestoreRewardHistory.toCreateMap(
+                RewardHistoryRecord(
+                  id = refRewardTxId,
+                  rewardTxId = refRewardTxId,
+                  userId = rec.referrerUid,
+                  userName = referrerName,
+                  amountInr = com.example.model.REFERRAL_BONUS_INR,
+                  rewardDateTime = createdAtLabel.ifBlank {
+                    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+                      .format(java.util.Date())
+                  },
+                  createdAtEpochMs = System.currentTimeMillis(),
+                  rewardType = "Referral Bonus",
+                  status = "Credited",
+                  note = "₹400 Referral Bonus for ${rec.referredPnpId.ifBlank { rec.referredUid }}",
+                )
+              ),
+            )
+          }
           true
         }.await()
       val _unused = actorUid
@@ -1623,5 +1685,315 @@ class PnpFirestoreRepository(private val db: FirebaseFirestore) {
           emit(emptyList())
         }
     )
+  }
+
+  // --- USDT Wallets (/users/{uid}/usdtWallets) ---
+
+  fun observeUserUsdtWallets(expectedUid: String): Flow<List<UserUsdtWallet>> = flow {
+    val uid = requireUserId()
+    require(uid == expectedUid) { "Authenticated UID mismatch" }
+    val path = "users/$uid/usdtWallets"
+    emitAll(
+      usdtWalletsCol(uid)
+        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .snapshots()
+        .map { snap ->
+          snap
+            .toObjects(
+              FirestoreUsdtWallet::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            )
+            .map { it.toDomain() }
+        }
+        .catch { error ->
+          val firestoreError =
+            generateSequence(error) { it.cause }
+              .filterIsInstance<FirebaseFirestoreException>()
+              .firstOrNull()
+          if (firestoreError == null && error is CancellationException) throw error
+          val exceptionToLog = firestoreError ?: (error as? Exception)
+          if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+            handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+          }
+          emit(emptyList())
+        }
+    )
+  }
+
+  suspend fun saveUsdtWallet(wallet: UserUsdtWallet): Result<Unit> {
+    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/usdtWallets"
+    return try {
+      val uid = requireUserId()
+      require(isValidUsdtWithdrawalAddress(wallet.walletAddress, wallet.network)) {
+        "Invalid ${wallet.network.shortName} USDT wallet address."
+      }
+      val docId = sanitizeFirestoreDocId(wallet.id.ifBlank { "uw_${System.currentTimeMillis()}" })
+      val ref = usdtWalletsCol(uid).document(docId)
+      docPath = ref.path
+      db.runTransaction { tx ->
+        val existing = tx.get(ref)
+        if (existing.exists()) {
+          tx.update(ref, FirestoreUsdtWallet.toUpdateMap(wallet))
+        } else {
+          tx.set(ref, FirestoreUsdtWallet.toCreateMap(uid, wallet))
+        }
+      }.await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteUsdtWallet(walletId: String): Result<Unit> {
+    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/usdtWallets/$walletId"
+    return try {
+      val uid = requireUserId()
+      val docId = sanitizeFirestoreDocId(walletId)
+      val ref = usdtWalletsCol(uid).document(docId)
+      docPath = ref.path
+      ref.delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  // --- Atomic Global 8-Character Order ID Reservation (/orderIds/{orderId}) ---
+
+  suspend fun allocateUniqueOrderId(
+    orderKind: String,
+    localExistingCodes: Set<String> = emptySet(),
+  ): String {
+    val uid = auth.currentUser?.uid ?: return OrderIdGenerator.generateUniqueOrderCode(localExistingCodes)
+    val tried = localExistingCodes.toMutableSet()
+    repeat(12) {
+      val candidate = OrderIdGenerator.generateUniqueOrderCode(tried)
+      tried.add(candidate)
+      val ref = orderIdsCol().document(candidate)
+      val reserved =
+        runCatching {
+          db.runTransaction { tx ->
+            if (tx.get(ref).exists()) return@runTransaction false
+            tx.set(
+              ref,
+              mapOf(
+                "orderId" to candidate,
+                "ownerUid" to uid,
+                "orderKind" to orderKind.take(32).ifBlank { "ORDER" },
+                "createdAt" to FieldValue.serverTimestamp(),
+              ),
+            )
+            true
+          }.await()
+        }.getOrNull()
+      if (reserved == true) return candidate
+    }
+    return OrderIdGenerator.generateUniqueOrderCode(tried)
+  }
+
+  // --- Global Searchable Order Records & Status History (/orderRecords/{orderCode}) ---
+
+  suspend fun upsertOrderRecord(summary: AdminOrderSearchResult): Result<Unit> {
+    val code = summary.orderCode.trim()
+    if (code.isEmpty()) return Result.success(Unit)
+    val docId = sanitizeFirestoreDocId(code)
+    val ref = orderRecordsCol().document(docId)
+    return try {
+      val uid = requireUserId()
+      val ownerUid = summary.userId.ifBlank { uid }
+      db.runTransaction { tx ->
+        val snap = tx.get(ref)
+        if (!snap.exists()) {
+          tx.set(ref, FirestoreOrderRecord.toCreateMap(summary.copy(orderCode = docId, userId = ownerUid)))
+        } else {
+          val existingModel = snap.toObject(FirestoreOrderRecord::class.java)?.toDomain()
+          val mergedHistory =
+            if (summary.statusHistory.size >= (existingModel?.statusHistory?.size ?: 0)) {
+              summary.statusHistory
+            } else {
+              existingModel?.statusHistory.orEmpty()
+            }
+          tx.update(
+            ref,
+            mapOf(
+              "currentStatus" to summary.currentStatus.take(64),
+              "statusHistory" to FirestoreWithdrawal.encodeStatusHistory(mergedHistory),
+              "transactionId" to summary.transactionId.ifBlank { existingModel?.transactionId.orEmpty() }.take(128),
+              "payoutWallet" to summary.payoutWallet.ifBlank { existingModel?.payoutWallet.orEmpty() }.take(128),
+              "payoutUpi" to summary.payoutUpi.ifBlank { existingModel?.payoutUpi.orEmpty() }.take(128),
+              "paymentMethod" to summary.paymentMethod.ifBlank { existingModel?.paymentMethod.orEmpty() }.take(80),
+              "updatedAtEpochMs" to summary.updatedAtEpochMs.coerceAtLeast(System.currentTimeMillis()),
+              "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+          )
+        }
+      }.await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun searchOrderRecordByCodeForAdmin(rawCode: String): Result<AdminOrderSearchResult?> {
+    val cleanCode = OrderIdGenerator.normalize(rawCode)
+    if (cleanCode.isEmpty()) return Result.success(null)
+    val docId = sanitizeFirestoreDocId(cleanCode)
+    return try {
+      requireUserId()
+      val exactSnap = orderRecordsCol().document(docId).get().await()
+      if (exactSnap.exists()) {
+        val model = exactSnap.toObject(FirestoreOrderRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        if (model != null) return Result.success(model.toDomain())
+      }
+      val byField =
+        orderRecordsCol().whereEqualTo("orderCode", cleanCode).limit(1).get().await()
+      val matchDoc = byField.documents.firstOrNull()
+      if (matchDoc != null) {
+        val model = matchDoc.toObject(FirestoreOrderRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        if (model != null) return Result.success(model.toDomain())
+      }
+      Result.success(null)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.GET, "orderRecords/$docId")
+      Result.failure(e)
+    }
+  }
+
+  fun observeAllOrderRecordsForAdmin(): Flow<List<AdminOrderSearchResult>> = flow {
+    requireUserId()
+    emitAll(
+      orderRecordsCol()
+        .orderBy("updatedAtEpochMs", Query.Direction.DESCENDING)
+        .snapshots()
+        .map { snap ->
+          snap
+            .toObjects(
+              FirestoreOrderRecord::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            )
+            .map { it.toDomain() }
+        }
+        .catch { error ->
+          if (error is CancellationException) throw error
+          emit(emptyList())
+        }
+    )
+  }
+
+  // --- Immutable Reward History Ledger (/rewardHistory/{rewardTxId}) ---
+
+  suspend fun recordRewardHistoryAtomically(record: RewardHistoryRecord): Result<Boolean> {
+    if (record.amountInr <= 0.0 || record.rewardTxId.isBlank()) return Result.success(false)
+    val docId = sanitizeFirestoreDocId(record.rewardTxId)
+    val ref = rewardHistoryCol().document(docId)
+    return try {
+      val uid = requireUserId()
+      val ownerUid = record.userId.ifBlank { uid }
+      val inserted =
+        db.runTransaction { tx ->
+          if (tx.get(ref).exists()) return@runTransaction false
+          tx.set(
+            ref,
+            FirestoreRewardHistory.toCreateMap(
+              record.copy(id = docId, rewardTxId = docId, userId = ownerUid)
+            ),
+          )
+          true
+        }.await()
+      Result.success(inserted)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  fun observeMyRewardHistory(expectedUid: String): Flow<List<RewardHistoryRecord>> = flow {
+    val uid = requireUserId()
+    require(uid == expectedUid) { "Authenticated UID mismatch" }
+    emitAll(
+      rewardHistoryCol()
+        .whereEqualTo("userId", uid)
+        .snapshots()
+        .map { snap ->
+          snap
+            .toObjects(
+              FirestoreRewardHistory::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            )
+            .map { it.toDomain() }
+            .sortedByDescending { it.createdAtEpochMs }
+        }
+        .catch { error ->
+          if (error is CancellationException) throw error
+          emit(emptyList())
+        }
+    )
+  }
+
+  fun observeAllRewardHistoryForAdmin(): Flow<List<RewardHistoryRecord>> = flow {
+    requireUserId()
+    emitAll(
+      rewardHistoryCol()
+        .snapshots()
+        .map { snap ->
+          snap
+            .toObjects(
+              FirestoreRewardHistory::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            )
+            .map { it.toDomain() }
+            .sortedByDescending { it.createdAtEpochMs }
+        }
+        .catch { error ->
+          if (error is CancellationException) throw error
+          emit(emptyList())
+        }
+    )
+  }
+
+  suspend fun adminUpdateUserWithdrawalStage(
+    targetUid: String,
+    withdrawalId: String,
+    status: WithdrawalStatusStage,
+    statusMessage: String,
+    transactionId: String,
+    adminEmail: String,
+    statusHistory: List<OrderStatusHistoryEntry>,
+  ): Result<Unit> {
+    val cleanUid = targetUid.trim()
+    val docId = sanitizeFirestoreDocId(withdrawalId)
+    val ref = withdrawalsCol(cleanUid).document(docId)
+    return try {
+      requireUserId()
+      ref.update(
+        mapOf(
+          "status" to status.name,
+          "statusMessage" to statusMessage.take(300),
+          "transactionId" to transactionId.trim().take(128),
+          "reviewedByAdminEmail" to adminEmail.trim().take(160),
+          "statusHistory" to FirestoreWithdrawal.encodeStatusHistory(statusHistory),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, ref.path)
+      Result.failure(e)
+    }
   }
 }

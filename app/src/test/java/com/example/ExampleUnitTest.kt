@@ -61,6 +61,7 @@ import com.example.model.ORDER_LIST_MAX_AMOUNT_INR
 import com.example.model.ORDER_LIST_MIN_AMOUNT_INR
 import com.example.model.OrderHistoryBadgeStatus
 import com.example.model.OrderHistoryTab
+import com.example.model.OrderIdGenerator
 import com.example.model.OrderStatus
 import com.example.model.PAYMENT_SECTION_GROUPS
 import com.example.model.PaymentSectionOrder
@@ -3537,6 +3538,73 @@ class ExampleUnitTest {
     advanceUntilIdle()
     assertEquals(selectedQtyBefore, vm.uiState.value.cashbackOffers.first().selectedQuantity)
     assertEquals(expectedFirstQty, getPaymentSectionOrders(0).first().quantity)
+  }
+
+  @Test
+  fun orderIdGenerator_producesUniqueEightCharAlphanumericCodes() {
+    val generated = LinkedHashSet<String>()
+    repeat(200) {
+      val code = OrderIdGenerator.generateUniqueOrderCode(generated)
+      assertEquals(8, code.length)
+      assertTrue(OrderIdGenerator.isValidOrderCode(code))
+      assertTrue(generated.add(code))
+    }
+    assertFalse(OrderIdGenerator.isValidOrderCode("SHORT77"))
+    assertFalse(OrderIdGenerator.isValidOrderCode("ORD-1234"))
+    assertTrue(OrderIdGenerator.isValidOrderCode("a7k9m2p4"))
+  }
+
+  @Test
+  fun viewModel_adminOrderSearchAndUsdtWalletValidationWorkCorrectly() = runTest {
+    val db = InMemoryAuthDatabaseBackend()
+    val authService =
+      DefaultAuthAccountService(
+        database = db,
+        smsGateway = UnconfiguredSmsOtpGateway(),
+        ioDispatcher = testDispatcher,
+      )
+    val vm = PnpPayViewModel(enableCountdownTicker = false, authAccountService = authService)
+    vm.registerAccount(
+      fullName = "Test Member",
+      fullMobile = "+919800001111",
+      password = "StrongPass1",
+      confirmPassword = "StrongPass1",
+      otpCode = "",
+      referralCode = "",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+    ) { _, _ -> }
+    advanceUntilIdle()
+
+    vm.receivePaymentSectionOrder(getPaymentSectionOrders(0).first()) {}
+    advanceUntilIdle()
+    val createdOrderCode = vm.uiState.value.activeOrder!!.orderCode
+    assertTrue(OrderIdGenerator.isValidOrderCode(createdOrderCode))
+
+    // Non-admin user cannot call adminSearchOrderById
+    var unauthError: String? = null
+    vm.adminSearchOrderById(createdOrderCode) { _, err -> unauthError = err }
+    advanceUntilIdle()
+    assertTrue(unauthError?.contains("Unauthorized") == true)
+
+    // Save USDT wallet & check duplicate rejection
+    var walletAddOk = false
+    vm.addOrUpdateUsdtWallet(
+      network = UsdtNetwork.TRON_TRC20,
+      rawAddress = "TELW9TTrcuUeDZLqvQahXzaFLQVEzhCk25",
+      label = "Main TRC20",
+    ) { ok, _ -> walletAddOk = ok }
+    advanceUntilIdle()
+    assertTrue(walletAddOk)
+    assertEquals(1, vm.uiState.value.usdtWallets.size)
+
+    var dupWalletOk = true
+    vm.addOrUpdateUsdtWallet(
+      network = UsdtNetwork.TRON_TRC20,
+      rawAddress = "TELW9TTrcuUeDZLqvQahXzaFLQVEzhCk25",
+      label = "Duplicate TRC20",
+    ) { ok, _ -> dupWalletOk = ok }
+    advanceUntilIdle()
+    assertFalse(dupWalletOk)
   }
 }
 

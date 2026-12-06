@@ -135,6 +135,9 @@ data class ManagedWithdrawalRequest(
   val createdAt: String,
   val createdAtEpochMs: Long,
   val updatedAtEpochMs: Long = createdAtEpochMs,
+  val transactionId: String = "",
+  val payoutWallet: String = "",
+  val statusHistory: List<OrderStatusHistoryEntry> = emptyList(),
 ) {
   val maskedDestination: String
     get() =

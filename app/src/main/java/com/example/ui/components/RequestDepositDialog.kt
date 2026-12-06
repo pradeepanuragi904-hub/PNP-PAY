@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -44,19 +42,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -107,20 +103,12 @@ private val USDT_DEPOSIT_APPS = DepositAppBrand.entries.filter { it.isUsdt }
 @Composable
 fun RequestDepositDialog(
   onOpenUsdtNetworks: () -> Unit,
-  onConfirmDeposit: (amountInr: Double, methodLabel: String) -> Unit,
+  onOpenInrMethods: () -> Unit = {},
+  onConfirmDeposit: (amountInr: Double, methodLabel: String) -> Unit = { _, _ -> },
   onDismiss: () -> Unit,
 ) {
   var activeCurrency by remember { mutableStateOf(CurrencyType.INR) }
-  var inrInput by remember { mutableStateOf("") }
-  var usdtInput by remember { mutableStateOf("") }
   var selectedBrand by remember { mutableStateOf(DepositAppBrand.PHONEPE) }
-  var errorText by remember { mutableStateOf<String?>(null) }
-
-  val inrFocusRequester = remember { FocusRequester() }
-  val usdtFocusRequester = remember { FocusRequester() }
-
-  val parsedInr = inrInput.trim().toDoubleOrNull()
-  val parsedUsdt = usdtInput.trim().toDoubleOrNull()
 
   Dialog(
     onDismissRequest = onDismiss,
@@ -216,12 +204,12 @@ fun RequestDepositDialog(
           )
         }
 
-        // Side-by-side INR / USDT Amount Cards
+        // Side-by-side non-editable INR / USDT selector cards -> direct navigation
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          // INR Box
+          // INR Box (non-editable, navigates to PaymentSectionScreen)
           Surface(
             shape = RoundedCornerShape(12.dp),
             color = Color(0xFFF3F8FF),
@@ -233,12 +221,15 @@ fun RequestDepositDialog(
             modifier =
               Modifier
                 .weight(1f)
+                .heightIn(min = 56.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable {
                   activeCurrency = CurrencyType.INR
                   if (selectedBrand.isUsdt) selectedBrand = DepositAppBrand.PHONEPE
-                  inrFocusRequester.requestFocus()
-                },
+                  onOpenInrMethods()
+                }
+                .semantics { contentDescription = "INR Deposit Option" }
+                .testTag("dialog_amount_input"),
           ) {
             Row(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
@@ -248,51 +239,22 @@ fun RequestDepositDialog(
               Spacer(modifier = Modifier.width(8.dp))
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "INR",
+                  text = "INR Amount",
                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 12.5.sp),
                   color = TurqTextPrimary,
                 )
-                Box(contentAlignment = Alignment.CenterStart) {
-                  if (inrInput.isEmpty()) {
-                    Text(
-                      text = "Enter Amount",
-                      style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                      color = TurqTextSecondary,
-                      maxLines = 1,
-                    )
-                  }
-                  BasicTextField(
-                    value = inrInput,
-                    onValueChange = { raw ->
-                      inrInput = raw
-                      activeCurrency = CurrencyType.INR
-                      if (selectedBrand.isUsdt) {
-                        selectedBrand = DepositAppBrand.PHONEPE
-                      }
-                      errorText = null
-                    },
-                    singleLine = true,
-                    cursorBrush = SolidColor(TurqPrimary),
-                    textStyle =
-                      MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = JetBrainsMono,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = TurqTextPrimary,
-                      ),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier =
-                      Modifier
-                        .fillMaxWidth()
-                        .focusRequester(inrFocusRequester)
-                        .testTag("dialog_amount_input"),
-                  )
-                }
+                Text(
+                  text = "Tap for INR payment",
+                  style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                  color = TurqIcon,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
             }
           }
 
-          // USDT Box
+          // USDT Box (non-editable, navigates to UsdtDepositScreen)
           Surface(
             shape = RoundedCornerShape(12.dp),
             color = Color(0xFFF3F8FF),
@@ -304,12 +266,15 @@ fun RequestDepositDialog(
             modifier =
               Modifier
                 .weight(1f)
+                .heightIn(min = 56.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable {
                   activeCurrency = CurrencyType.USDT
                   if (!selectedBrand.isUsdt) selectedBrand = DepositAppBrand.BINANCE
-                  usdtFocusRequester.requestFocus()
-                },
+                  onOpenUsdtNetworks()
+                }
+                .semantics { contentDescription = "USDT Deposit Option" }
+                .testTag("deposit_usdt_amount_input"),
           ) {
             Row(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
@@ -319,66 +284,20 @@ fun RequestDepositDialog(
               Spacer(modifier = Modifier.width(8.dp))
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "USDT",
+                  text = "USDT Amount",
                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 12.5.sp),
                   color = TurqTextPrimary,
                 )
-                Box(contentAlignment = Alignment.CenterStart) {
-                  if (usdtInput.isEmpty()) {
-                    Text(
-                      text = "Enter Amount",
-                      style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                      color = TurqTextSecondary,
-                      maxLines = 1,
-                    )
-                  }
-                  BasicTextField(
-                    value = usdtInput,
-                    onValueChange = { raw ->
-                      usdtInput = raw
-                      activeCurrency = CurrencyType.USDT
-                      if (!selectedBrand.isUsdt) {
-                        selectedBrand = DepositAppBrand.BINANCE
-                      }
-                      errorText = null
-                    },
-                    singleLine = true,
-                    cursorBrush = SolidColor(TurqPrimary),
-                    textStyle =
-                      MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = JetBrainsMono,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = TurqTextPrimary,
-                      ),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier =
-                      Modifier
-                        .fillMaxWidth()
-                        .focusRequester(usdtFocusRequester)
-                        .testTag("deposit_usdt_amount_input"),
-                  )
-                }
+                Text(
+                  text = "Tap for USDT deposit",
+                  style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                  color = TurqIcon,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
             }
           }
-        }
-
-        // Conversion estimate line when positive input exists
-        val conversionHint =
-          when {
-            activeCurrency == CurrencyType.USDT && parsedUsdt != null && parsedUsdt > 0.0 ->
-              "Estimated value: ${formatInr(convertUsdtToInr(parsedUsdt))} • Min \$10 – Max \$1,000"
-            activeCurrency == CurrencyType.INR && parsedInr != null && parsedInr > 0.0 ->
-              "Estimated value: ${formatUsdt(convertInrToUsdt(parsedInr))}"
-            else -> null
-          }
-        if (conversionHint != null) {
-          Text(
-            text = conversionHint,
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono, fontSize = 11.sp),
-            color = TurqIcon,
-          )
         }
 
         // Preferred Method Divider
@@ -415,7 +334,6 @@ fun RequestDepositDialog(
                 onClick = {
                   selectedBrand = app
                   activeCurrency = CurrencyType.INR
-                  errorText = null
                 },
               )
             }
@@ -441,23 +359,13 @@ fun RequestDepositDialog(
                 onClick = {
                   selectedBrand = app
                   activeCurrency = CurrencyType.USDT
-                  errorText = null
                 },
               )
             }
           }
         }
 
-        if (errorText != null) {
-          Text(
-            text = errorText!!,
-            color = PnpError,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag("deposit_dialog_error"),
-          )
-        }
-
-        // Bottom Buttons: Cancel + Submit Request
+        // Bottom Buttons: Cancel + Continue
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -477,39 +385,10 @@ fun RequestDepositDialog(
 
           Button(
             onClick = {
-              val useUsdt =
-                activeCurrency == CurrencyType.USDT ||
-                  (inrInput.isBlank() && usdtInput.isNotBlank())
-              if (useUsdt) {
-                val usdtAmt = usdtInput.trim().toDoubleOrNull()
-                when {
-                  usdtAmt == null || !usdtAmt.isFinite() || usdtAmt <= 0.0 ->
-                    errorText = "Enter a valid positive USDT amount."
-                  usdtAmt < MINIMUM_USDT_DEPOSIT ->
-                    errorText = MINIMUM_USDT_DEPOSIT_ERROR
-                  usdtAmt > MAXIMUM_USDT_DEPOSIT ->
-                    errorText = MAXIMUM_USDT_DEPOSIT_ERROR
-                  else -> {
-                    val methodTitle =
-                      if (selectedBrand.isUsdt) "${selectedBrand.id} • ${formatUsdt(usdtAmt)}"
-                      else "${DepositAppBrand.BINANCE.id} • ${formatUsdt(usdtAmt)}"
-                    onConfirmDeposit(convertUsdtToInr(usdtAmt), methodTitle)
-                  }
-                }
+              if (activeCurrency == CurrencyType.USDT || selectedBrand.isUsdt) {
+                onOpenUsdtNetworks()
               } else {
-                val inrAmt = inrInput.trim().toDoubleOrNull()
-                when {
-                  inrAmt == null || !inrAmt.isFinite() || inrAmt <= 0.0 ->
-                    errorText = "Enter a valid positive amount."
-                  inrAmt > 50000.0 ->
-                    errorText = "Amount exceeds single request limit (₹50,000)."
-                  else -> {
-                    val methodTitle =
-                      if (!selectedBrand.isUsdt) selectedBrand.id
-                      else DepositAppBrand.PHONEPE.id
-                    onConfirmDeposit(inrAmt, methodTitle)
-                  }
-                }
+                onOpenInrMethods()
               }
             },
             shape = RoundedCornerShape(50),

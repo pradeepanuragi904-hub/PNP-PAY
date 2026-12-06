@@ -31,8 +31,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CurrencyExchange
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
@@ -44,6 +46,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,7 +73,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,9 +85,12 @@ import com.example.model.MINIMUM_WITHDRAWAL_ERROR
 import com.example.model.PnpUiState
 import com.example.model.UpiAccount
 import com.example.model.UpiProvider
+import com.example.model.UsdtNetwork
+import com.example.model.UserUsdtWallet
 import com.example.model.WalletTransactionRecord
 import com.example.model.WalletTxType
 import com.example.model.isValidUpiId
+import com.example.model.isValidUsdtWithdrawalAddress
 import com.example.model.isValidWithdrawalAmount
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpConfirmDialog
@@ -117,6 +126,7 @@ private val PayoutSoftBorder = TurqBorder
 private enum class WalletModalType {
   UPI,
   PAYOUT,
+  USDT_WALLET,
 }
 
 @Composable
@@ -137,8 +147,14 @@ fun WalletScreen(
   onOpenFullHistory: () -> Unit,
   onOpenUsdtDeposit: () -> Unit,
   onOpenWithdrawal: (() -> Unit)? = null,
+  onSaveUsdtWallet: (UsdtNetwork, String, String, String?, (Boolean, String) -> Unit) -> Unit =
+    { _, _, _, _, cb -> cb(false, "USDT wallet saving unavailable.") },
+  onDeleteUsdtWallet: (String, (Boolean, String) -> Unit) -> Unit = { _, cb ->
+    cb(false, "USDT wallet deletion unavailable.")
+  },
   onBack: () -> Unit,
 ) {
+  val clipboard = LocalClipboardManager.current
   var activeModal by remember { mutableStateOf<WalletModalType?>(null) }
   var selectedProvider by remember { mutableStateOf(UpiProvider.PHONEPE) }
   var upiInput by remember { mutableStateOf("") }
@@ -155,6 +171,11 @@ fun WalletScreen(
   var statusMessage by remember { mutableStateOf<String?>(null) }
   var statusIsError by remember { mutableStateOf(false) }
   var pendingDeleteUpi by remember { mutableStateOf<UpiAccount?>(null) }
+  var pendingDeleteUsdtWallet by remember { mutableStateOf<UserUsdtWallet?>(null) }
+  var selectedUsdtNetwork by remember { mutableStateOf(UsdtNetwork.BSC_BEP20) }
+  var usdtAddressInput by remember { mutableStateOf("") }
+  var usdtLabelInput by remember { mutableStateOf("") }
+  var editingUsdtWalletId by remember { mutableStateOf<String?>(null) }
 
   fun openModal(type: WalletModalType, provider: UpiProvider = selectedProvider) {
     modalError = null
@@ -163,13 +184,24 @@ fun WalletScreen(
     selectedProvider = provider
     if (type == WalletModalType.UPI) {
       upiInput = ""
-    } else {
+    } else if (type == WalletModalType.PAYOUT) {
       amountInput = ""
-      if (type == WalletModalType.PAYOUT && selectedUpiId.isBlank()) {
+      if (selectedUpiId.isBlank()) {
         selectedUpiId = state.upiAccounts.firstOrNull()?.id.orEmpty()
       }
     }
     activeModal = type
+  }
+
+  fun openUsdtWalletModal(existing: UserUsdtWallet? = null) {
+    modalError = null
+    statusMessage = null
+    statusIsError = false
+    editingUsdtWalletId = existing?.id
+    selectedUsdtNetwork = existing?.network ?: UsdtNetwork.BSC_BEP20
+    usdtAddressInput = existing?.walletAddress.orEmpty()
+    usdtLabelInput = existing?.label.orEmpty()
+    activeModal = WalletModalType.USDT_WALLET
   }
 
   Column(modifier = Modifier.fillMaxSize().background(TurqBackground)) {
@@ -455,6 +487,173 @@ fun WalletScreen(
                   statusMessage = msg
                 }
               },
+            )
+          }
+        }
+      }
+
+      // USDT Wallet Section (below Add UPI Account, above Payout / Withdraw)
+      item {
+        PnpCard(useTurquoiseTheme = true, modifier = Modifier.testTag("wallet_usdt_section")) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Surface(
+              shape = CircleShape,
+              color = Color(0xFF26A17B),
+              modifier = Modifier.size(44.dp),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Text(
+                  text = "₮",
+                  style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                  color = Color.White,
+                )
+              }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "USDT Wallet",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = TurqTextPrimary,
+              )
+              Text(
+                text = "Add your USDT wallet address",
+                style = MaterialTheme.typography.bodySmall,
+                color = TurqTextSecondary,
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.height(12.dp))
+
+          if (state.usdtWallets.isEmpty()) {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = TurqSoft,
+              border = BorderStroke(1.dp, TurqBorder),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = "No USDT wallet saved yet. Add a BEP20, ERC20, TON, or TRC20 address.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TurqTextSecondary,
+                modifier = Modifier.padding(10.dp),
+              )
+            }
+          } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              state.usdtWallets.forEach { wallet ->
+                Surface(
+                  shape = RoundedCornerShape(12.dp),
+                  color = TurqSoft,
+                  border = BorderStroke(1.dp, TurqBorder),
+                  modifier = Modifier.fillMaxWidth().testTag("wallet_usdt_item_${wallet.id}"),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                      ) {
+                        Surface(
+                          shape = RoundedCornerShape(50),
+                          color = TurqPrimary.copy(alpha = 0.14f),
+                        ) {
+                          Text(
+                            text = wallet.network.shortName,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = TurqIcon,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                          )
+                        }
+                        if (wallet.label.isNotBlank()) {
+                          Text(
+                            text = wallet.label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = TurqTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        }
+                      }
+                      Text(
+                        text = wallet.walletAddress,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                        color = TurqTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                    IconButton(
+                      onClick = {
+                        clipboard.setText(AnnotatedString(wallet.walletAddress))
+                        statusIsError = false
+                        statusMessage = "USDT wallet address copied"
+                      },
+                      modifier = Modifier.size(36.dp).testTag("wallet_copy_usdt_${wallet.id}"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = "Copy USDT wallet address",
+                        tint = TurqIcon,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    }
+                    IconButton(
+                      onClick = { openUsdtWalletModal(wallet) },
+                      modifier = Modifier.size(36.dp).testTag("wallet_edit_usdt_${wallet.id}"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Edit USDT wallet",
+                        tint = TurqIcon,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    }
+                    IconButton(
+                      onClick = { pendingDeleteUsdtWallet = wallet },
+                      modifier = Modifier.size(36.dp).testTag("wallet_delete_usdt_${wallet.id}"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = "Delete USDT wallet",
+                        tint = PnpError,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(12.dp))
+
+          Button(
+            onClick = { openUsdtWalletModal(null) },
+            shape = RoundedCornerShape(50),
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = TurqPrimary,
+                contentColor = Color.White,
+              ),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("wallet_add_usdt_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Default.Add,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "Add USDT Wallet",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
             )
           }
         }
@@ -871,6 +1070,165 @@ fun WalletScreen(
       )
     }
 
+    WalletModalType.USDT_WALLET -> {
+      AlertDialog(
+        onDismissRequest = { if (!modalLoading) activeModal = null },
+        containerColor = TurqCardWhite,
+        title = {
+          Text(
+            text = if (editingUsdtWalletId != null) "Edit USDT Wallet" else "Add USDT Wallet",
+            style = MaterialTheme.typography.titleLarge,
+            color = TurqTextPrimary,
+          )
+        },
+        text = {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+              text = "Select network and enter your USDT wallet address",
+              style = MaterialTheme.typography.bodySmall,
+              color = TurqTextSecondary,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              UsdtNetwork.entries.forEach { net ->
+                val selected = selectedUsdtNetwork == net
+                FilterChip(
+                  selected = selected,
+                  onClick = {
+                    selectedUsdtNetwork = net
+                    modalError = null
+                  },
+                  label = { Text(net.shortName, maxLines = 1) },
+                  colors =
+                    FilterChipDefaults.filterChipColors(
+                      containerColor = TurqSoft,
+                      labelColor = TurqTextPrimary,
+                      selectedContainerColor = TurqPrimary,
+                      selectedLabelColor = Color.White,
+                    ),
+                  border =
+                    FilterChipDefaults.filterChipBorder(
+                      enabled = true,
+                      selected = selected,
+                      borderColor = TurqBorder,
+                      selectedBorderColor = TurqPrimary,
+                    ),
+                  modifier = Modifier.testTag("wallet_usdt_network_${net.shortName}"),
+                )
+              }
+            }
+
+            OutlinedTextField(
+              value = usdtLabelInput,
+              onValueChange = { usdtLabelInput = it },
+              label = { Text("Wallet Label (Optional)") },
+              placeholder = { Text("e.g. Binance Main") },
+              singleLine = true,
+              colors =
+                OutlinedTextFieldDefaults.colors(
+                  focusedBorderColor = TurqPrimary,
+                  unfocusedBorderColor = TurqBorder,
+                  focusedContainerColor = TurqBackgroundSecondary,
+                  unfocusedContainerColor = TurqBackgroundSecondary,
+                  focusedLabelColor = TurqIcon,
+                  unfocusedLabelColor = TurqTextSecondary,
+                  focusedTextColor = TurqTextPrimary,
+                  unfocusedTextColor = TurqTextPrimary,
+                ),
+              modifier = Modifier.fillMaxWidth().testTag("wallet_usdt_label_input"),
+            )
+
+            OutlinedTextField(
+              value = usdtAddressInput,
+              onValueChange = {
+                usdtAddressInput = it
+                modalError = null
+              },
+              label = { Text("${selectedUsdtNetwork.shortName} Wallet Address") },
+              placeholder = {
+                Text(
+                  when (selectedUsdtNetwork) {
+                    UsdtNetwork.TRON_TRC20 -> "T..."
+                    UsdtNetwork.BSC_BEP20, UsdtNetwork.ETH_ERC20 -> "0x..."
+                    UsdtNetwork.TON -> "UQ..."
+                  }
+                )
+              },
+              singleLine = true,
+              isError = modalError != null,
+              colors =
+                OutlinedTextFieldDefaults.colors(
+                  focusedBorderColor = TurqPrimary,
+                  unfocusedBorderColor = TurqBorder,
+                  focusedContainerColor = TurqBackgroundSecondary,
+                  unfocusedContainerColor = TurqBackgroundSecondary,
+                  focusedLabelColor = TurqIcon,
+                  unfocusedLabelColor = TurqTextSecondary,
+                  focusedTextColor = TurqTextPrimary,
+                  unfocusedTextColor = TurqTextPrimary,
+                ),
+              modifier = Modifier.fillMaxWidth().testTag("wallet_usdt_address_input"),
+            )
+
+            if (modalError != null) {
+              Text(
+                text = modalError!!,
+                color = PnpError,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("wallet_modal_error"),
+              )
+            }
+          }
+        },
+        confirmButton = {
+          Button(
+            onClick = {
+              val trimmed = usdtAddressInput.trim()
+              if (!isValidUsdtWithdrawalAddress(trimmed, selectedUsdtNetwork)) {
+                modalError = "Invalid ${selectedUsdtNetwork.shortName} (${selectedUsdtNetwork.fullNetworkName}) wallet address."
+                return@Button
+              }
+              modalLoading = true
+              modalError = null
+              onSaveUsdtWallet(
+                selectedUsdtNetwork,
+                trimmed,
+                usdtLabelInput.trim(),
+                editingUsdtWalletId,
+              ) { ok, msg ->
+                modalLoading = false
+                if (ok) {
+                  activeModal = null
+                  statusIsError = false
+                  statusMessage = msg
+                } else {
+                  modalError = msg
+                }
+              }
+            },
+            enabled = !modalLoading,
+            colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = Color.White),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("wallet_save_usdt_button"),
+          ) {
+            Text(if (modalLoading) "Saving..." else "Save Wallet")
+          }
+        },
+        dismissButton = {
+          OutlinedButton(
+            onClick = { activeModal = null },
+            enabled = !modalLoading,
+            border = BorderStroke(1.dp, TurqPrimary),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+            modifier = Modifier.heightIn(min = 48.dp),
+          ) {
+            Text("Cancel")
+          }
+        },
+      )
+    }
+
     null -> Unit
   }
 
@@ -890,6 +1248,25 @@ fun WalletScreen(
         }
       },
       onDismiss = { pendingDeleteUpi = null },
+    )
+  }
+
+  pendingDeleteUsdtWallet?.let { target ->
+    PnpConfirmDialog(
+      title = "Delete USDT Wallet?",
+      message = "Remove ${target.network.shortName} address ${target.walletAddress} from your wallet?",
+      confirmLabel = "Delete",
+      isDestructive = true,
+      useTurquoiseTheme = true,
+      onConfirm = {
+        val toDelete = target
+        pendingDeleteUsdtWallet = null
+        onDeleteUsdtWallet(toDelete.id) { ok, msg ->
+          statusIsError = !ok
+          statusMessage = msg
+        }
+      },
+      onDismiss = { pendingDeleteUsdtWallet = null },
     )
   }
 }

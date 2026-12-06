@@ -61,6 +61,7 @@ import com.example.firebase.FirestoreUserAccount
 import com.example.firebase.PnpFirestoreRepository
 import com.example.firebase.PnpMarketplaceFirestoreRepository
 import com.example.model.AccountRole
+import com.example.model.AdminOrderSearchResult
 import com.example.model.AdminReferralFilter
 import com.example.model.AppConfiguration
 import com.example.model.BankAccountVerificationStatus
@@ -83,7 +84,9 @@ import com.example.model.MIN_REDEEMABLE_COINS
 import com.example.model.MIN_REDEEMABLE_POINTS
 import com.example.model.ManualWithdrawalMethod
 import com.example.model.NEW_USER_REGISTRATION_CASHBACK_INR
+import com.example.model.OrderIdGenerator
 import com.example.model.OrderStatus
+import com.example.model.OrderStatusHistoryEntry
 import com.example.model.PRIMARY_ADMIN_EMAIL
 import com.example.model.PaymentSectionOrder
 import com.example.model.PendingReferralAttribution
@@ -94,6 +97,7 @@ import com.example.model.REGISTRATION_CASHBACK_TITLE
 import com.example.model.ReferralAttributionSource
 import com.example.model.ReferralRecord
 import com.example.model.ReferralStatus
+import com.example.model.RewardHistoryRecord
 import com.example.model.RewardType
 import com.example.model.ScoreRecord
 import com.example.model.TEAM_B_COMMISSION_RATE_PERCENT
@@ -110,6 +114,7 @@ import com.example.model.UpiProvider
 import com.example.model.UsdtDepositRecord
 import com.example.model.UsdtNetwork
 import com.example.model.UserProfile
+import com.example.model.UserUsdtWallet
 import com.example.model.WalletTransactionRecord
 import com.example.model.WalletTxType
 import com.example.model.WithdrawalMethodOption
@@ -117,7 +122,9 @@ import com.example.model.WithdrawalRecord
 import com.example.model.WithdrawalStatusStage
 import com.example.model.WithdrawalValidationResult
 import com.example.model.calculateCashbackReward
+import com.example.model.calculateCoinRedemptionInr
 import com.example.model.calculatePurchaseCoins
+import com.example.model.calculateRedemptionInr
 import com.example.model.computeQualifyingFirstDepositBonus
 import com.example.model.convertInrToUsdt
 import com.example.model.convertUsdtToInr
@@ -128,12 +135,14 @@ import com.example.model.getAssignedBankAccountForOrderIndex
 import com.example.model.getAssignedBankAccountForPaymentOrder
 import com.example.model.isCashbackOrderRecord
 import com.example.model.isLegacyDemoBankAccount
+import com.example.model.isValidUsdtWithdrawalAddress
 import com.example.model.isValidWithdrawalAmount
 import com.example.model.normalizeReferralCode
 import com.example.model.registrationCashbackOrderCode
 import com.example.model.registrationCashbackTxId
 import com.example.model.registrationCashbackWalletTxId
 import com.example.model.resolveEnabledWithdrawalWallet
+import com.example.model.resolveOrderPayoutDisplay
 import com.example.model.resolveVerifiedUserPayoutDetails
 import com.example.model.upsertTransactionInList
 import com.example.model.validateWithdrawalRequest
@@ -366,6 +375,31 @@ class PnpPayViewModel(
               }
             }
           }
+          launch {
+            repo.observeAllRewardHistoryForAdmin().collect { allRewards ->
+              _uiState.update { cur ->
+                cur.copy(
+                  allRewardHistoryForAdmin =
+                    (allRewards + cur.allRewardHistoryForAdmin).distinctBy { it.rewardTxId }
+                      .sortedByDescending { it.createdAtEpochMs }
+                )
+              }
+            }
+          }
+          launch {
+            repo.observeAllOrderRecordsForAdmin().collect { cloudOrderRecords ->
+              _uiState.update { cur ->
+                val merged = cur.orderRecords.toMutableMap()
+                cloudOrderRecords.forEach { rec ->
+                  val existing = merged[rec.orderCode]
+                  if (existing == null || rec.updatedAtEpochMs >= existing.updatedAtEpochMs) {
+                    merged[rec.orderCode] = rec
+                  }
+                }
+                cur.copy(orderRecords = merged)
+              }
+            }
+          }
         }
         launch {
           repo.observeOrders(user.uid).catch { }.collect { cloudOrders ->
@@ -392,6 +426,20 @@ class PnpPayViewModel(
         launch {
           repo.observeTransactions(user.uid).catch { }.collect { cloudTxs ->
             _uiState.update { it.copy(transactions = deduplicateTransactionsByOrderCode(cloudTxs)) }
+          }
+        }
+        launch {
+          repo.observeUserUsdtWallets(user.uid).catch { }.collect { cloudUsdtWallets ->
+            _uiState.update { it.copy(usdtWallets = cloudUsdtWallets) }
+          }
+        }
+        launch {
+          repo.observeMyRewardHistory(user.uid).catch { }.collect { myRewards ->
+            _uiState.update { cur ->
+              val merged = (myRewards + cur.rewardHistory).distinctBy { it.rewardTxId }
+                .sortedByDescending { it.createdAtEpochMs }
+              cur.copy(rewardHistory = merged)
+            }
           }
         }
         launch {
@@ -584,6 +632,30 @@ class PnpPayViewModel(
         doc.payoutUpi.trim().takeIf {
           it.isNotBlank() && !it.endsWith("@pnpupi", ignoreCase = true)
         }.orEmpty()
+      val regRewardId = "reward_reg_cb_$effectiveUid"
+      val nextRewardHistory =
+        if (doc.registrationCashbackCredited && effectiveUid.isNotBlank() &&
+          current.rewardHistory.none { it.rewardTxId == regRewardId }
+        ) {
+          (
+            listOf(
+              RewardHistoryRecord(
+                id = regRewardId,
+                rewardTxId = regRewardId,
+                userId = effectiveUid,
+                userName = doc.displayName.ifBlank { current.profile.displayName.ifBlank { "PNP Member" } },
+                amountInr = NEW_USER_REGISTRATION_CASHBACK_INR,
+                rewardDateTime = dateLabel,
+                createdAtEpochMs = nowMs,
+                rewardType = "Registration Cashback",
+                status = "Credited",
+                note = "₹200 New User Registration Cashback",
+              )
+            ) + current.rewardHistory
+          ).distinctBy { it.rewardTxId }
+        } else {
+          current.rewardHistory
+        }
       val baseUpdated =
         current.copy(
           isAuthenticated = true,
@@ -626,6 +698,7 @@ class PnpPayViewModel(
           claimedLifetimeRewards = doc.claimedLifetimeRewards.toSet(),
           walletTransactions = nextWalletTxs,
           transactions = nextTxs,
+          rewardHistory = nextRewardHistory,
         )
       val (resolvedWallet, resolvedAccount, resolvedUpi) =
         resolveVerifiedUserPayoutDetails(baseUpdated, nowMs)
@@ -1367,6 +1440,34 @@ class PnpPayViewModel(
           messages = account.messages.ifEmpty { createInitialState().messages },
           cashbackOffers = account.cashbackOffers.ifEmpty { createInitialState().cashbackOffers },
           upiAccounts = normalizedUpis,
+          usdtWallets = account.usdtWallets.ifEmpty { state.usdtWallets },
+          rewardHistory =
+            run {
+              val combined = (account.rewardHistory + state.rewardHistory).distinctBy { it.rewardTxId }
+              val regRewardId = "reward_reg_cb_${account.userId}"
+              if (account.registrationBonusAwarded && account.userId.isNotBlank() &&
+                combined.none { it.rewardTxId == regRewardId }
+              ) {
+                (
+                  listOf(
+                    RewardHistoryRecord(
+                      id = regRewardId,
+                      rewardTxId = regRewardId,
+                      userId = account.userId,
+                      userName = account.profile.displayName.ifBlank { "PNP Member" },
+                      amountInr = NEW_USER_REGISTRATION_CASHBACK_INR,
+                      rewardDateTime = currentTimestampLabel(),
+                      createdAtEpochMs = account.createdAtEpochMs.takeIf { it > 0L } ?: nowMs,
+                      rewardType = "Registration Cashback",
+                      status = "Credited",
+                      note = "₹200 New User Registration Cashback",
+                    )
+                  ) + combined
+                ).distinctBy { it.rewardTxId }
+              } else {
+                combined
+              }
+            },
           walletTransactions = account.walletTransactions,
           withdrawalRequests = account.withdrawalRequests,
           selectedPaymentOrderIds = account.selectedPaymentOrderIds,
@@ -1482,8 +1583,10 @@ class PnpPayViewModel(
       messages = state.messages,
       cashbackOffers = state.cashbackOffers,
       upiAccounts = state.upiAccounts,
+      usdtWallets = state.usdtWallets,
       walletTransactions = state.walletTransactions,
       withdrawalRequests = state.withdrawalRequests,
+      rewardHistory = state.rewardHistory,
       selectedPaymentOrderIds = state.selectedPaymentOrderIds,
     )
   }
@@ -1667,7 +1770,18 @@ class PnpPayViewModel(
               )
           ) {
             is PointsRedeemResult.Success -> {
+              val uidNow = state.activeUserId.ifBlank { state.profile.userId }
+              val uNameNow = state.profile.displayName.ifBlank { "PNP Member" }
               applyAccountSnapshot(res.snapshot)
+              recordRealReward(
+                rewardTxId = "reward_pts_$requestId",
+                userId = uidNow,
+                userName = uNameNow,
+                amountInr = calculateRedemptionInr(pointsToRedeem),
+                rewardType = "Points Redemption",
+                status = "Credited",
+                note = "$pointsToRedeem pts redeemed",
+              )
               onDone(true, res.message)
             }
             is PointsRedeemResult.DuplicateRequest -> {
@@ -1679,7 +1793,7 @@ class PnpPayViewModel(
             }
           }
         } else {
-          val now = System.currentTimeMillis()
+          val now = nowMillis()
           when (
             val res =
               applyPointsRedemptionToSnapshot(
@@ -1705,6 +1819,16 @@ class PnpPayViewModel(
                   scoreHistory = res.snapshot.scoreHistory,
                 )
               }
+              recordRealReward(
+                rewardTxId = "reward_pts_$requestId",
+                userId = state.activeUserId.ifBlank { state.profile.userId },
+                userName = state.profile.displayName.ifBlank { "PNP Member" },
+                amountInr = calculateRedemptionInr(pointsToRedeem),
+                rewardType = "Points Redemption",
+                status = "Credited",
+                note = "$pointsToRedeem pts redeemed",
+                createdAtEpochMs = now,
+              )
               onDone(true, res.message)
             }
             is PointsRedeemResult.DuplicateRequest -> onDone(false, res.message)
@@ -1747,7 +1871,18 @@ class PnpPayViewModel(
               )
           ) {
             is CoinRedeemResult.Success -> {
+              val uidNow = state.activeUserId.ifBlank { state.profile.userId }
+              val uNameNow = state.profile.displayName.ifBlank { "PNP Member" }
               applyAccountSnapshot(res.snapshot)
+              recordRealReward(
+                rewardTxId = "reward_coin_$requestId",
+                userId = uidNow,
+                userName = uNameNow,
+                amountInr = calculateCoinRedemptionInr(coinsToRedeem),
+                rewardType = "Coin Redemption",
+                status = "Credited",
+                note = "$coinsToRedeem Coins redeemed",
+              )
               onDone(true, res.message)
             }
             is CoinRedeemResult.DuplicateRequest -> {
@@ -1757,7 +1892,7 @@ class PnpPayViewModel(
             is CoinRedeemResult.Rejected -> onDone(false, res.reason)
           }
         } else {
-          val now = System.currentTimeMillis()
+          val now = nowMillis()
           when (
             val res =
               applyCoinRedemptionToSnapshot(
@@ -1783,6 +1918,16 @@ class PnpPayViewModel(
                   scoreHistory = res.snapshot.scoreHistory,
                 )
               }
+              recordRealReward(
+                rewardTxId = "reward_coin_$requestId",
+                userId = state.activeUserId.ifBlank { state.profile.userId },
+                userName = state.profile.displayName.ifBlank { "PNP Member" },
+                amountInr = calculateCoinRedemptionInr(coinsToRedeem),
+                rewardType = "Coin Redemption",
+                status = "Credited",
+                note = "$coinsToRedeem Coins redeemed",
+                createdAtEpochMs = now,
+              )
               onDone(true, res.message)
             }
             is CoinRedeemResult.DuplicateRequest -> onDone(false, res.message)
@@ -2144,13 +2289,8 @@ class PnpPayViewModel(
     _uiState.update { it.copy(selectedUsdtDepositId = null) }
   }
 
-  private fun generateUsdtOrderCode(): String {
-    val now =
-      java.text.SimpleDateFormat("yyyyMMddHHmmss", java.util.Locale.US)
-        .format(java.util.Date(nowMillis()))
-    val suffix = (1000..9999).random()
-    return "R$now$suffix"
-  }
+  private fun generateUsdtOrderCode(): String =
+    OrderIdGenerator.generateUniqueOrderCode(collectAllKnownOrderCodes(_uiState.value))
 
   private fun currentTimestampLabel(): String =
     java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
@@ -2221,6 +2361,23 @@ class PnpPayViewModel(
         usdtDeposits = listOf(record) + state.usdtDeposits,
       )
     }
+    val curSnap = _uiState.value
+    upsertLocalAndCloudOrderRecord(
+      orderCode = code,
+      userId = curSnap.activeUserId.ifBlank { curSnap.profile.userId },
+      userName = curSnap.profile.displayName.ifBlank { "PNP Member" },
+      amountInr = convertUsdtToInr(roundedUsdt),
+      createdAtEpochMs = nowMs,
+      createdAtLabel = record.createdAt,
+      paymentMethod = "USDT ${network.shortName}",
+      payoutWallet = network.displayName,
+      payoutUpi = network.walletAddress,
+      transactionId = "",
+      status = "Pending",
+      note = "USDT deposit created (${formatAmount(roundedUsdt)} USDT)",
+      actor = curSnap.activeUserId.ifBlank { "user" },
+      sourceKind = "USDT_DEPOSIT",
+    )
     viewModelScope.launch {
       if (hasActiveFirebaseSession()) {
         firestoreRepo?.createUsdtDeposit(record)
@@ -2433,6 +2590,23 @@ class PnpPayViewModel(
                 depositAmountInr = addedInr,
                 txStatus = TxStatus.SUCCESS,
               )
+              val stAfter = _uiState.value
+              upsertLocalAndCloudOrderRecord(
+                orderCode = code,
+                userId = stAfter.activeUserId.ifBlank { stAfter.profile.userId },
+                userName = stAfter.profile.displayName.ifBlank { "PNP Member" },
+                amountInr = addedInr,
+                createdAtEpochMs = preservedCreatedAtEpoch,
+                createdAtLabel = existingOrder?.createdAt ?: nowLabel,
+                paymentMethod = "USDT ${targetNetwork.shortName}",
+                payoutWallet = targetNetwork.displayName,
+                payoutUpi = result.recipientAddress,
+                transactionId = result.normalizedTxHash,
+                status = "Success",
+                note = "USDT payment verified and credited",
+                actor = stAfter.activeUserId.ifBlank { "system" },
+                sourceKind = "USDT_DEPOSIT",
+              )
               persistCurrentAccountSnapshot()
               val ptsMsg =
                 if (earnedPts > 0.0) " +${formatAmount(earnedPts)} pts earned." else ""
@@ -2509,6 +2683,23 @@ class PnpPayViewModel(
               }
               firestoreRepo?.createTransaction(newTx)
             }
+            val stReview = _uiState.value
+            upsertLocalAndCloudOrderRecord(
+              orderCode = code,
+              userId = stReview.activeUserId.ifBlank { stReview.profile.userId },
+              userName = stReview.profile.displayName.ifBlank { "PNP Member" },
+              amountInr = convertUsdtToInr(roundedUsdt),
+              createdAtEpochMs = preservedCreatedAtEpoch,
+              createdAtLabel = depositRecord.createdAt,
+              paymentMethod = "USDT ${targetNetwork.shortName}",
+              payoutWallet = targetNetwork.displayName,
+              payoutUpi = depositRecord.recipientAddress,
+              transactionId = depositRecord.txHash.orEmpty(),
+              status = "Under Review",
+              note = "TXID & screenshot submitted; under 2h admin review",
+              actor = stReview.activeUserId.ifBlank { "user" },
+              sourceKind = "USDT_DEPOSIT",
+            )
             persistCurrentAccountSnapshot()
             onDone(true, "Order #$code submitted. Under Review for up to 2 hours.")
           }
@@ -2585,6 +2776,23 @@ class PnpPayViewModel(
                 }
                 firestoreRepo?.createTransaction(failedTx)
               }
+              val stFailed = _uiState.value
+              upsertLocalAndCloudOrderRecord(
+                orderCode = code,
+                userId = stFailed.activeUserId.ifBlank { stFailed.profile.userId },
+                userName = stFailed.profile.displayName.ifBlank { "PNP Member" },
+                amountInr = convertUsdtToInr(roundedUsdt),
+                createdAtEpochMs = preservedCreatedAtEpoch,
+                createdAtLabel = depositRecord.createdAt,
+                paymentMethod = "USDT ${targetNetwork.shortName}",
+                payoutWallet = targetNetwork.displayName,
+                payoutUpi = depositRecord.recipientAddress,
+                transactionId = depositRecord.txHash.orEmpty(),
+                status = "Failed",
+                note = result.reason,
+                actor = "system",
+                sourceKind = "USDT_DEPOSIT",
+              )
               persistCurrentAccountSnapshot()
             } else {
               _uiState.update { it.copy(isLoading = false, loadingMessage = "") }
@@ -2694,6 +2902,23 @@ class PnpPayViewModel(
               depositAmountInr = addedInr,
               txStatus = TxStatus.SUCCESS,
             )
+            val stOk = _uiState.value
+            upsertLocalAndCloudOrderRecord(
+              orderCode = target.orderCode,
+              userId = stOk.activeUserId.ifBlank { stOk.profile.userId },
+              userName = stOk.profile.displayName.ifBlank { "PNP Member" },
+              amountInr = addedInr,
+              createdAtEpochMs = target.createdAtEpochMs.takeIf { it > 0L } ?: nowMs,
+              createdAtLabel = target.createdAt,
+              paymentMethod = "USDT ${target.network.shortName}",
+              payoutWallet = target.network.displayName,
+              payoutUpi = target.recipientAddress,
+              transactionId = result.normalizedTxHash,
+              status = "Success",
+              note = "USDT deposit verified on recheck",
+              actor = "system",
+              sourceKind = "USDT_DEPOSIT",
+            )
           }
           persistCurrentAccountSnapshot()
           val ptsMsg = if (earnedPts > 0.0) " +${formatAmount(earnedPts)} pts earned." else ""
@@ -2745,6 +2970,23 @@ class PnpPayViewModel(
               verificationMessage = result.reason,
             )
           }
+          val stRej = _uiState.value
+          upsertLocalAndCloudOrderRecord(
+            orderCode = target.orderCode,
+            userId = stRej.activeUserId.ifBlank { stRej.profile.userId },
+            userName = stRej.profile.displayName.ifBlank { "PNP Member" },
+            amountInr = convertUsdtToInr(target.requestedAmountUsdt),
+            createdAtEpochMs = target.createdAtEpochMs.takeIf { it > 0L } ?: nowMillis(),
+            createdAtLabel = target.createdAt,
+            paymentMethod = "USDT ${target.network.shortName}",
+            payoutWallet = target.network.displayName,
+            payoutUpi = target.recipientAddress,
+            transactionId = target.txHash.orEmpty(),
+            status = "Failed",
+            note = result.reason,
+            actor = "system",
+            sourceKind = "USDT_DEPOSIT",
+          )
           persistCurrentAccountSnapshot()
           onDone(false, result.reason)
         }
@@ -3767,22 +4009,46 @@ class PnpPayViewModel(
             0.0
           }
         val currency = if (mode.isUsdt) CurrencyType.USDT else CurrencyType.INR
+        val uidSnapshot = state.activeUserId.ifBlank { state.profile.userId }
+        val userNameSnapshot = state.profile.displayName.ifBlank { "PNP Member" }
+        val walletAppLabel =
+          if (mode.isUsdt) {
+            usdtNetwork.displayName
+          } else {
+            state.upiAccounts.firstOrNull { it.upiId.equals(cleanDestination, ignoreCase = true) }
+              ?.provider?.displayName
+              ?: state.profile.payoutWallet.ifBlank { "UPI" }
+          }
 
         if (!walletService.isBackendConfigured) {
+          val pendingId = generateOrderCode("WDR")
           val pendingRecord =
             WithdrawalRecord(
-              id = "wdr-${idSeq.getAndIncrement()}",
+              id = pendingId,
               requestId = requestId,
+              userId = uidSnapshot,
+              userName = userNameSnapshot,
               mode = mode,
               currency = currency,
               amount = roundedAmount,
               amountInrEquivalent = amountInrEquivalent,
               destination = cleanDestination,
+              payoutWallet = walletAppLabel,
               usdtNetwork = if (mode.isUsdt) usdtNetwork else null,
               status = WithdrawalStatusStage.PENDING,
               statusMessage =
                 "Pending backend verification (AUTH_API_BASE_URL not configured). Balance unchanged.",
               qualifyingBonusInr = bonusInr,
+              statusHistory =
+                listOf(
+                  OrderStatusHistoryEntry(
+                    status = "Pending",
+                    changedAtEpochMs = nowMs,
+                    changedAtLabel = dateLabel,
+                    note = "${mode.title} withdrawal requested",
+                    changedBy = uidSnapshot,
+                  )
+                ),
               createdAt = dateLabel,
               createdAtEpochMs = nowMs,
             )
@@ -3792,6 +4058,22 @@ class PnpPayViewModel(
               withdrawalRequests = listOf(pendingRecord) + current.withdrawalRequests,
             )
           }
+          upsertLocalAndCloudOrderRecord(
+            orderCode = pendingId,
+            userId = uidSnapshot,
+            userName = userNameSnapshot,
+            amountInr = amountInrEquivalent,
+            createdAtEpochMs = nowMs,
+            createdAtLabel = dateLabel,
+            paymentMethod = mode.title,
+            payoutWallet = walletAppLabel,
+            payoutUpi = cleanDestination,
+            transactionId = "",
+            status = "Pending",
+            note = pendingRecord.statusMessage,
+            actor = uidSnapshot,
+            sourceKind = "WITHDRAWAL",
+          )
           if (hasActiveFirebaseSession()) {
             firestoreRepo?.createWithdrawal(pendingRecord)
           }
@@ -3911,26 +4193,47 @@ class PnpPayViewModel(
                 mode.isAutomatic -> WithdrawalStatusStage.PROCESSING
                 else -> WithdrawalStatusStage.PENDING
               }
+            val orderCode = generateOrderCode("WDR")
+            val stageLabel =
+              when (stage) {
+                WithdrawalStatusStage.WITHDRAWAL_RECEIVED,
+                WithdrawalStatusStage.COMPLETED -> "Completed"
+                else -> "Pending"
+              }
             val record =
               WithdrawalRecord(
-                id = result.transaction.id,
+                id = orderCode,
                 requestId = requestId,
+                userId = uidSnapshot,
+                userName = userNameSnapshot,
                 mode = mode,
                 currency = currency,
                 amount = roundedAmount,
                 amountInrEquivalent = amountInrEquivalent,
                 destination = cleanDestination,
+                payoutWallet = walletAppLabel,
                 usdtNetwork = if (mode.isUsdt) usdtNetwork else null,
                 status = stage,
                 statusMessage = result.message,
                 qualifyingBonusInr = bonusInr,
+                transactionId = result.transaction.id,
+                statusHistory =
+                  listOf(
+                    OrderStatusHistoryEntry(
+                      status = stageLabel,
+                      changedAtEpochMs = nowMs,
+                      changedAtLabel = result.transaction.createdAt.ifBlank { dateLabel },
+                      note = result.message,
+                      changedBy = uidSnapshot,
+                    )
+                  ),
                 createdAt = result.transaction.createdAt.ifBlank { dateLabel },
                 createdAtEpochMs = nowMs,
               )
             val ledgerTx =
               DemoTransaction(
                 id = "tx-pwdr-$nowMs-${idSeq.getAndIncrement()}",
-                orderCode = generateOrderCode("WDR"),
+                orderCode = orderCode,
                 title = "${mode.title} ($cleanDestination)",
                 tab = TransactionTab.PURCHASE,
                 currency = currency,
@@ -3963,6 +4266,22 @@ class PnpPayViewModel(
                 loadingMessage = "",
               )
             }
+            upsertLocalAndCloudOrderRecord(
+              orderCode = orderCode,
+              userId = uidSnapshot,
+              userName = userNameSnapshot,
+              amountInr = amountInrEquivalent,
+              createdAtEpochMs = nowMs,
+              createdAtLabel = record.createdAt,
+              paymentMethod = mode.title,
+              payoutWallet = walletAppLabel,
+              payoutUpi = cleanDestination,
+              transactionId = result.transaction.id,
+              status = stageLabel,
+              note = result.message,
+              actor = uidSnapshot,
+              sourceKind = "WITHDRAWAL",
+            )
             if (hasActiveFirebaseSession()) {
               firestoreRepo?.createWithdrawal(record)
               firestoreRepo?.createTransaction(ledgerTx)
@@ -4005,26 +4324,40 @@ class PnpPayViewModel(
                 }
               }
             }
+            val failedOrderCode = generateOrderCode("WDR")
             val failedRecord =
               WithdrawalRecord(
-                id = "wdr-fail-$nowMs-${idSeq.getAndIncrement()}",
+                id = failedOrderCode,
                 requestId = requestId,
+                userId = uidSnapshot,
+                userName = userNameSnapshot,
                 mode = mode,
                 currency = currency,
                 amount = roundedAmount,
                 amountInrEquivalent = amountInrEquivalent,
                 destination = cleanDestination,
+                payoutWallet = walletAppLabel,
                 usdtNetwork = if (mode.isUsdt) usdtNetwork else null,
                 status = WithdrawalStatusStage.FAILED,
                 statusMessage = "${result.reason} ₹${formatAmount(amountInrEquivalent)} refunded automatically.",
                 qualifyingBonusInr = bonusInr,
+                statusHistory =
+                  listOf(
+                    OrderStatusHistoryEntry(
+                      status = "Rejected",
+                      changedAtEpochMs = nowMs,
+                      changedAtLabel = dateLabel,
+                      note = result.reason,
+                      changedBy = "system",
+                    )
+                  ),
                 createdAt = dateLabel,
                 createdAtEpochMs = nowMs,
               )
             val failedLedgerTx =
               DemoTransaction(
                 id = "tx-pwdr-fail-$nowMs-${idSeq.getAndIncrement()}",
-                orderCode = generateOrderCode("WDR"),
+                orderCode = failedOrderCode,
                 title = "${mode.title} Failed ($cleanDestination • Refunded)",
                 tab = TransactionTab.PURCHASE,
                 currency = currency,
@@ -4042,6 +4375,22 @@ class PnpPayViewModel(
                 loadingMessage = "",
               )
             }
+            upsertLocalAndCloudOrderRecord(
+              orderCode = failedOrderCode,
+              userId = uidSnapshot,
+              userName = userNameSnapshot,
+              amountInr = amountInrEquivalent,
+              createdAtEpochMs = nowMs,
+              createdAtLabel = dateLabel,
+              paymentMethod = mode.title,
+              payoutWallet = walletAppLabel,
+              payoutUpi = cleanDestination,
+              transactionId = "",
+              status = "Rejected",
+              note = failedRecord.statusMessage,
+              actor = "system",
+              sourceKind = "WITHDRAWAL",
+            )
             if (hasActiveFirebaseSession()) {
               firestoreRepo?.createWithdrawal(failedRecord)
               firestoreRepo?.createTransaction(failedLedgerTx)
@@ -4156,6 +4505,22 @@ class PnpPayViewModel(
             loadingMessage = "",
           )
         }
+        upsertLocalAndCloudOrderRecord(
+          orderCode = code,
+          userId = stateSnap.activeUserId.ifBlank { stateSnap.profile.userId },
+          userName = stateSnap.profile.displayName.ifBlank { "PNP Member" },
+          amountInr = roundedAmount,
+          createdAtEpochMs = createNowMs,
+          createdAtLabel = nowLabel,
+          paymentMethod = newOrder.paymentType,
+          payoutWallet = savedWallet,
+          payoutUpi = enabledWallet?.upiId.orEmpty(),
+          transactionId = "",
+          status = "Pending",
+          note = "INR deposit order created (awaiting payment)",
+          actor = stateSnap.activeUserId.ifBlank { "user" },
+          sourceKind = "INR_ORDER",
+        )
         if (hasActiveFirebaseSession()) {
           firestoreRepo?.createOrder(newOrder)
         }
@@ -4223,6 +4588,22 @@ class PnpPayViewModel(
         previewPendingInr = (state.previewPendingInr + paymentOrder.amount).roundToTwoDecimals(),
       )
     }
+    upsertLocalAndCloudOrderRecord(
+      orderCode = code,
+      userId = stateSnapshot.activeUserId.ifBlank { stateSnapshot.profile.userId },
+      userName = stateSnapshot.profile.displayName.ifBlank { "PNP Member" },
+      amountInr = paymentOrder.amount,
+      createdAtEpochMs = nowMs,
+      createdAtLabel = nowLabel,
+      paymentMethod = newOrder.paymentType,
+      payoutWallet = savedWallet,
+      payoutUpi = enabledWallet?.upiId.orEmpty(),
+      transactionId = "",
+      status = "Pending",
+      note = "Order received from Payment Section (${paymentOrder.sectionName})",
+      actor = stateSnapshot.activeUserId.ifBlank { "user" },
+      sourceKind = "INR_ORDER",
+    )
     viewModelScope.launch {
       if (hasActiveFirebaseSession()) {
         firestoreRepo?.createOrder(newOrder)
@@ -4371,6 +4752,25 @@ class PnpPayViewModel(
               )
             }
           }
+        }
+        updatedOrderSnapshot?.let { ord ->
+          val stNow = _uiState.value
+          upsertLocalAndCloudOrderRecord(
+            orderCode = ord.orderCode,
+            userId = stNow.activeUserId.ifBlank { stNow.profile.userId },
+            userName = stNow.profile.displayName.ifBlank { "PNP Member" },
+            amountInr = ord.inrAmount,
+            createdAtEpochMs = ord.createdAtEpochMs.takeIf { it > 0L } ?: nowMs,
+            createdAtLabel = ord.createdAt,
+            paymentMethod = ord.paymentType,
+            payoutWallet = ord.payoutWallet,
+            payoutUpi = ord.payoutUpi,
+            transactionId = "",
+            status = if (ord.status == OrderStatus.PENDING_REVIEW) "Under Review" else ord.status.name,
+            note = "Payment receipt uploaded",
+            actor = stNow.activeUserId.ifBlank { "user" },
+            sourceKind = "INR_ORDER",
+          )
         }
         persistCurrentAccountSnapshot()
       }
@@ -4546,6 +4946,26 @@ class PnpPayViewModel(
             loadingMessage = "",
           )
         }
+        val stUp = _uiState.value
+        val updatedOrd = stUp.orders.firstOrNull { it.orderCode == orderCode }
+        if (updatedOrd != null) {
+          upsertLocalAndCloudOrderRecord(
+            orderCode = updatedOrd.orderCode,
+            userId = stUp.activeUserId.ifBlank { stUp.profile.userId },
+            userName = stUp.profile.displayName.ifBlank { "PNP Member" },
+            amountInr = updatedOrd.inrAmount,
+            createdAtEpochMs = updatedOrd.createdAtEpochMs.takeIf { it > 0L } ?: nowMs,
+            createdAtLabel = updatedOrd.createdAt,
+            paymentMethod = updatedOrd.paymentType,
+            payoutWallet = updatedOrd.payoutWallet,
+            payoutUpi = updatedOrd.payoutUpi,
+            transactionId = "",
+            status = "Under Review",
+            note = "Payment screenshot uploaded ($savedPath)",
+            actor = stUp.activeUserId.ifBlank { "user" },
+            sourceKind = "INR_ORDER",
+          )
+        }
         persistCurrentAccountSnapshot()
         onDone(true, "Screenshot uploaded for $orderCode. Waiting for payment verification.")
       }
@@ -4649,6 +5069,23 @@ class PnpPayViewModel(
         firestoreRepo?.cancelOrder(orderCode)
         cancelledTxCloud?.let { firestoreRepo?.createTransaction(it) }
       }
+      val cancelledOrd = _uiState.value.orders.firstOrNull { it.orderCode == orderCode }
+      upsertLocalAndCloudOrderRecord(
+        orderCode = orderCode,
+        userId = stateAfterCancel.activeUserId.ifBlank { stateAfterCancel.profile.userId },
+        userName = stateAfterCancel.profile.displayName.ifBlank { "PNP Member" },
+        amountInr = cancelledAmount,
+        createdAtEpochMs = cancelledOrd?.createdAtEpochMs?.takeIf { it > 0L } ?: nowMs,
+        createdAtLabel = cancelledOrd?.createdAt ?: dateLabel,
+        paymentMethod = cancelledOrd?.paymentType ?: "UPI / IMPS",
+        payoutWallet = cancelledOrd?.payoutWallet.orEmpty(),
+        payoutUpi = cancelledOrd?.payoutUpi.orEmpty(),
+        transactionId = "",
+        status = "Failed",
+        note = "Order cancelled by user",
+        actor = stateAfterCancel.activeUserId.ifBlank { "user" },
+        sourceKind = "INR_ORDER",
+      )
       persistCurrentAccountSnapshot()
       onDone("Order $orderCode cancelled.$refundMsg".trim())
     }
@@ -4748,6 +5185,25 @@ class PnpPayViewModel(
           }
           pendingTxCloud?.let { firestoreRepo?.createTransaction(it) }
         }
+        updatedOrderCloud?.let { ord ->
+          val stCont = _uiState.value
+          upsertLocalAndCloudOrderRecord(
+            orderCode = ord.orderCode,
+            userId = stCont.activeUserId.ifBlank { stCont.profile.userId },
+            userName = stCont.profile.displayName.ifBlank { "PNP Member" },
+            amountInr = ord.inrAmount,
+            createdAtEpochMs = ord.createdAtEpochMs.takeIf { it > 0L } ?: nowMs,
+            createdAtLabel = ord.createdAt,
+            paymentMethod = ord.paymentType,
+            payoutWallet = ord.payoutWallet,
+            payoutUpi = ord.payoutUpi,
+            transactionId = "",
+            status = "Under Review",
+            note = "Submitted for backend verification",
+            actor = stCont.activeUserId.ifBlank { "user" },
+            sourceKind = "INR_ORDER",
+          )
+        }
         persistCurrentAccountSnapshot()
         onDone(
           "Order $orderCode moved to Pending Backend Review. Actual settlement requires an authorized payment provider."
@@ -4826,6 +5282,22 @@ class PnpPayViewModel(
           loadingMessage = "",
         )
       }
+      upsertLocalAndCloudOrderRecord(
+        orderCode = code,
+        userId = stateSnap.activeUserId.ifBlank { stateSnap.profile.userId },
+        userName = stateSnap.profile.displayName.ifBlank { "PNP Member" },
+        amountInr = totalAmount,
+        createdAtEpochMs = nowMs,
+        createdAtLabel = nowLabel,
+        paymentMethod = newOrder.paymentType,
+        payoutWallet = newOrder.payoutWallet,
+        payoutUpi = newOrder.payoutUpi,
+        transactionId = "",
+        status = "Pending",
+        note = "Cashback order prepared (${offer.title})",
+        actor = stateSnap.activeUserId.ifBlank { stateSnap.profile.userId },
+        sourceKind = "CASHBACK_ORDER",
+      )
       if (hasActiveFirebaseSession()) {
         firestoreRepo?.createOrder(newOrder)
       }
@@ -4927,6 +5399,16 @@ class PnpPayViewModel(
           if (hasActiveFirebaseSession()) {
             firestoreRepo?.createTransaction(newTx)
           }
+          val stPendingTsk = _uiState.value
+          recordRealReward(
+            rewardTxId = "reward_task_${result.rewardId}_${stPendingTsk.activeUserId.ifBlank { "user" }}",
+            userId = stPendingTsk.activeUserId.ifBlank { stPendingTsk.profile.userId },
+            userName = stPendingTsk.profile.displayName.ifBlank { "PNP Member" },
+            amountInr = result.rewardAmountInr,
+            rewardType = "Task Reward (${result.rewardType.name})",
+            status = "Pending",
+            note = "Task ${result.rewardId} claimed (pending settlement)",
+          )
           prefsRepository?.saveClaimedTaskRewards(updatedLifetime, updatedDaily)
           persistCurrentAccountSnapshot()
           onDone(true, result.message)
@@ -4948,7 +5430,7 @@ class PnpPayViewModel(
               currency = CurrencyType.INR,
               amount = result.rewardAmountInr,
               rewardAmount = result.rewardAmountInr,
-              date = "2026-11-25 02:36",
+              date = currentTimestampLabel(),
               status = TxStatus.SUCCESS,
             )
           _uiState.update { state ->
@@ -4966,6 +5448,16 @@ class PnpPayViewModel(
           if (hasActiveFirebaseSession()) {
             firestoreRepo?.createTransaction(newTx)
           }
+          val stVerifiedTsk = _uiState.value
+          recordRealReward(
+            rewardTxId = "reward_task_${result.rewardId}_${stVerifiedTsk.activeUserId.ifBlank { "user" }}",
+            userId = stVerifiedTsk.activeUserId.ifBlank { stVerifiedTsk.profile.userId },
+            userName = stVerifiedTsk.profile.displayName.ifBlank { "PNP Member" },
+            amountInr = result.rewardAmountInr,
+            rewardType = "Task Reward (${result.rewardType.name})",
+            status = "Credited",
+            note = "Task ${result.rewardId} verified & credited",
+          )
           prefsRepository?.saveClaimedTaskRewards(updatedLifetime, updatedDaily)
           persistCurrentAccountSnapshot()
           onDone(true, result.message)
@@ -4983,8 +5475,8 @@ class PnpPayViewModel(
         ScoreRecord(
           id = "sc-${System.currentTimeMillis()}",
           title = "Score Roll Out Request",
-          date = "2026-11-24 09:55",
-          monthTag = "Nov 2026",
+          date = currentTimestampLabel(),
+          monthTag = currentMonthTagLabel(),
           reference = ref,
           pointsDelta = -pointsToRollOut,
           isRollOut = true,
@@ -5028,9 +5520,142 @@ class PnpPayViewModel(
     _uiState.update { it.copy(isLoading = loading, loadingMessage = message) }
   }
 
-  private fun generateOrderCode(prefix: String): String {
-    val suffix = (100000..999999).random()
-    return "$prefix-2026-$suffix"
+  private fun generateOrderCode(@Suppress("UNUSED_PARAMETER") prefix: String = ""): String =
+    OrderIdGenerator.generateUniqueOrderCode(collectAllKnownOrderCodes(_uiState.value))
+
+  private fun collectAllKnownOrderCodes(state: PnpUiState): Set<String> =
+    buildSet {
+      state.orders.forEach { add(it.orderCode.uppercase()) }
+      state.usdtDeposits.forEach { add(it.orderCode.uppercase()) }
+      state.transactions.forEach { add(it.orderCode.uppercase()) }
+      state.buyOrders.forEach { add(it.orderCode.uppercase()) }
+      state.publicOrders.forEach { add(it.orderId.uppercase()) }
+      state.managedWithdrawals.forEach {
+        add(it.id.uppercase())
+        add(it.requestId.uppercase())
+      }
+      state.withdrawalRequests.forEach {
+        add(it.id.uppercase())
+        add(it.requestId.uppercase())
+      }
+      state.orderRecords.keys.forEach { add(it.uppercase()) }
+    }
+
+  private fun recordRealReward(
+    rewardTxId: String,
+    userId: String,
+    userName: String,
+    amountInr: Double,
+    rewardType: String,
+    status: String = "Credited",
+    note: String = "",
+    createdAtEpochMs: Long = nowMillis(),
+    createdAtLabel: String = currentTimestampLabel(),
+  ) {
+    if (amountInr <= 0.0 || rewardTxId.isBlank()) return
+    val cleanUid = userId.ifBlank { _uiState.value.activeUserId.ifBlank { _uiState.value.profile.userId } }
+    val cleanName = userName.ifBlank { _uiState.value.profile.displayName.ifBlank { "PNP Member" } }
+    val record =
+      RewardHistoryRecord(
+        id = rewardTxId,
+        rewardTxId = rewardTxId,
+        userId = cleanUid,
+        userName = cleanName,
+        amountInr = amountInr.roundToTwoDecimals(),
+        rewardDateTime = createdAtLabel,
+        createdAtEpochMs = createdAtEpochMs,
+        rewardType = rewardType,
+        status = status,
+        note = note,
+      )
+    var inserted = false
+    _uiState.update { cur ->
+      if (cur.rewardHistory.any { it.rewardTxId == rewardTxId }) {
+        cur
+      } else {
+        inserted = true
+        cur.copy(
+          rewardHistory = (listOf(record) + cur.rewardHistory).sortedByDescending { it.createdAtEpochMs },
+          allRewardHistoryForAdmin =
+            if (cur.isReferralAdminAuthorized) {
+              (listOf(record) + cur.allRewardHistoryForAdmin)
+                .distinctBy { it.rewardTxId }
+                .sortedByDescending { it.createdAtEpochMs }
+            } else {
+              cur.allRewardHistoryForAdmin
+            },
+        )
+      }
+    }
+    if (inserted && hasActiveFirebaseSession()) {
+      viewModelScope.launch { firestoreRepo?.recordRewardHistoryAtomically(record) }
+    }
+  }
+
+  private fun upsertLocalAndCloudOrderRecord(
+    orderCode: String,
+    userId: String,
+    userName: String,
+    amountInr: Double,
+    createdAtEpochMs: Long,
+    createdAtLabel: String,
+    paymentMethod: String,
+    payoutWallet: String,
+    payoutUpi: String,
+    transactionId: String,
+    status: String,
+    note: String,
+    actor: String,
+    sourceKind: String,
+  ) {
+    val cleanCode = OrderIdGenerator.normalize(orderCode)
+    if (cleanCode.isEmpty()) return
+    val nowMs = nowMillis()
+    val nowLabel = currentTimestampLabel()
+    val datePart = createdAtLabel.substringBefore(' ').ifBlank { nowLabel.substringBefore(' ') }
+    val timePart = createdAtLabel.substringAfter(' ', "").ifBlank { nowLabel.substringAfter(' ', "00:00") }
+    val newEntry =
+      OrderStatusHistoryEntry(
+        status = status,
+        changedAtEpochMs = nowMs,
+        changedAtLabel = nowLabel,
+        note = note,
+        changedBy = actor,
+      )
+    var toSync: AdminOrderSearchResult? = null
+    _uiState.update { cur ->
+      val existing = cur.orderRecords[cleanCode]
+      val prevHistory = existing?.statusHistory.orEmpty()
+      val updatedHistory =
+        if (prevHistory.lastOrNull()?.status == status && prevHistory.lastOrNull()?.note == note) {
+          prevHistory
+        } else {
+          prevHistory + newEntry
+        }
+      val merged =
+        AdminOrderSearchResult(
+          orderCode = cleanCode,
+          userId = userId.ifBlank { existing?.userId.orEmpty() },
+          userName = userName.ifBlank { existing?.userName.orEmpty() }.ifBlank { "PNP Member" },
+          amountInr = if (amountInr > 0.0) amountInr else (existing?.amountInr ?: 0.0),
+          orderDate = existing?.orderDate?.ifBlank { datePart } ?: datePart,
+          orderTime = existing?.orderTime?.ifBlank { timePart } ?: timePart,
+          paymentMethod = paymentMethod.ifBlank { existing?.paymentMethod.orEmpty() },
+          payoutWallet = payoutWallet.ifBlank { existing?.payoutWallet.orEmpty() },
+          payoutUpi = payoutUpi.ifBlank { existing?.payoutUpi.orEmpty() },
+          transactionId = transactionId.ifBlank { existing?.transactionId.orEmpty() },
+          currentStatus = status,
+          statusHistory = updatedHistory,
+          sourceKind = sourceKind.ifBlank { existing?.sourceKind ?: "ORDER" },
+          createdAtEpochMs = existing?.createdAtEpochMs?.takeIf { it > 0L } ?: createdAtEpochMs,
+          updatedAtEpochMs = nowMs,
+        )
+      toSync = merged
+      cur.copy(orderRecords = cur.orderRecords + (cleanCode to merged))
+    }
+    if (hasActiveFirebaseSession()) {
+      toSync?.let { rec -> viewModelScope.launch { firestoreRepo?.upsertOrderRecord(rec) } }
+    }
   }
 
   private fun Double.roundToTwoDecimals(): Double = (this * 100.0).roundToInt() / 100.0
@@ -5121,7 +5746,28 @@ class PnpPayViewModel(
             qrPayload = qrPayload,
           )
       ) {
-        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Success -> {
+          val wdr = _uiState.value.managedWithdrawals.firstOrNull { it.id == res.referenceId }
+          if (wdr != null) {
+            upsertLocalAndCloudOrderRecord(
+              orderCode = wdr.id,
+              userId = wdr.userId,
+              userName = wdr.userName,
+              amountInr = wdr.amountInr,
+              createdAtEpochMs = wdr.createdAtEpochMs,
+              createdAtLabel = wdr.createdAt,
+              paymentMethod = wdr.method.label,
+              payoutWallet = wdr.payoutWallet,
+              payoutUpi = wdr.upiId.ifBlank { wdr.bankAccountNumber },
+              transactionId = wdr.transactionId,
+              status = "Pending",
+              note = "Manual withdrawal submitted for Admin approval",
+              actor = wdr.userId,
+              sourceKind = "WITHDRAWAL",
+            )
+          }
+          onDone(true, res.message)
+        }
         is EngineResult.Error -> onDone(false, res.reason)
       }
     }
@@ -5162,7 +5808,28 @@ class PnpPayViewModel(
   fun adminApproveDeposit(depositId: String, onDone: (Boolean, String) -> Unit) {
     viewModelScope.launch {
       when (val res = marketplaceCoordinator.adminApproveDeposit(depositId)) {
-        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Success -> {
+          val dep = _uiState.value.depositRequests.firstOrNull { it.id == depositId }
+          if (dep != null) {
+            upsertLocalAndCloudOrderRecord(
+              orderCode = dep.depositCode,
+              userId = dep.userId,
+              userName = dep.userName,
+              amountInr = dep.amountInr,
+              createdAtEpochMs = dep.createdAtEpochMs,
+              createdAtLabel = dep.createdAt,
+              paymentMethod = dep.paymentMethod,
+              payoutWallet = "",
+              payoutUpi = dep.submittedUid,
+              transactionId = dep.transactionId,
+              status = "Approved",
+              note = "Deposit approved by ${_uiState.value.adminEmail ?: PRIMARY_ADMIN_EMAIL}",
+              actor = _uiState.value.adminEmail ?: PRIMARY_ADMIN_EMAIL,
+              sourceKind = "DEPOSIT",
+            )
+          }
+          onDone(true, res.message)
+        }
         is EngineResult.Error -> onDone(false, res.reason)
       }
     }
@@ -5171,7 +5838,28 @@ class PnpPayViewModel(
   fun adminRejectDeposit(depositId: String, reason: String, onDone: (Boolean, String) -> Unit) {
     viewModelScope.launch {
       when (val res = marketplaceCoordinator.adminRejectDeposit(depositId, reason)) {
-        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Success -> {
+          val dep = _uiState.value.depositRequests.firstOrNull { it.id == depositId }
+          if (dep != null) {
+            upsertLocalAndCloudOrderRecord(
+              orderCode = dep.depositCode,
+              userId = dep.userId,
+              userName = dep.userName,
+              amountInr = dep.amountInr,
+              createdAtEpochMs = dep.createdAtEpochMs,
+              createdAtLabel = dep.createdAt,
+              paymentMethod = dep.paymentMethod,
+              payoutWallet = "",
+              payoutUpi = dep.submittedUid,
+              transactionId = dep.transactionId,
+              status = "Rejected",
+              note = reason,
+              actor = _uiState.value.adminEmail ?: PRIMARY_ADMIN_EMAIL,
+              sourceKind = "DEPOSIT",
+            )
+          }
+          onDone(true, res.message)
+        }
         is EngineResult.Error -> onDone(false, res.reason)
       }
     }
@@ -5180,7 +5868,28 @@ class PnpPayViewModel(
   fun adminApproveManagedWithdrawal(withdrawalId: String, onDone: (Boolean, String) -> Unit) {
     viewModelScope.launch {
       when (val res = marketplaceCoordinator.adminApproveWithdrawal(withdrawalId)) {
-        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Success -> {
+          val wdr = _uiState.value.managedWithdrawals.firstOrNull { it.id == withdrawalId }
+          if (wdr != null) {
+            upsertLocalAndCloudOrderRecord(
+              orderCode = wdr.id,
+              userId = wdr.userId,
+              userName = wdr.userName,
+              amountInr = wdr.amountInr,
+              createdAtEpochMs = wdr.createdAtEpochMs,
+              createdAtLabel = wdr.createdAt,
+              paymentMethod = wdr.method.label,
+              payoutWallet = wdr.payoutWallet,
+              payoutUpi = wdr.upiId.ifBlank { wdr.bankAccountNumber },
+              transactionId = wdr.transactionId,
+              status = "Approved",
+              note = "Approved and published to Public Order List (${wdr.publicOrderId.orEmpty()})",
+              actor = _uiState.value.adminEmail ?: PRIMARY_ADMIN_EMAIL,
+              sourceKind = "WITHDRAWAL",
+            )
+          }
+          onDone(true, res.message)
+        }
         is EngineResult.Error -> onDone(false, res.reason)
       }
     }
@@ -5189,7 +5898,62 @@ class PnpPayViewModel(
   fun adminRejectManagedWithdrawal(withdrawalId: String, reason: String, onDone: (Boolean, String) -> Unit) {
     viewModelScope.launch {
       when (val res = marketplaceCoordinator.adminRejectWithdrawal(withdrawalId, reason)) {
-        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Success -> {
+          val wdr = _uiState.value.managedWithdrawals.firstOrNull { it.id == withdrawalId }
+          if (wdr != null) {
+            upsertLocalAndCloudOrderRecord(
+              orderCode = wdr.id,
+              userId = wdr.userId,
+              userName = wdr.userName,
+              amountInr = wdr.amountInr,
+              createdAtEpochMs = wdr.createdAtEpochMs,
+              createdAtLabel = wdr.createdAt,
+              paymentMethod = wdr.method.label,
+              payoutWallet = wdr.payoutWallet,
+              payoutUpi = wdr.upiId.ifBlank { wdr.bankAccountNumber },
+              transactionId = wdr.transactionId,
+              status = "Rejected",
+              note = reason.ifBlank { "Rejected by admin" },
+              actor = _uiState.value.adminEmail ?: PRIMARY_ADMIN_EMAIL,
+              sourceKind = "WITHDRAWAL",
+            )
+          }
+          onDone(true, res.message)
+        }
+        is EngineResult.Error -> onDone(false, res.reason)
+      }
+    }
+  }
+
+  fun adminCompleteManagedWithdrawal(
+    withdrawalId: String,
+    transactionId: String,
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      when (val res = marketplaceCoordinator.adminCompleteWithdrawal(withdrawalId, transactionId)) {
+        is EngineResult.Success -> {
+          val wdr = _uiState.value.managedWithdrawals.firstOrNull { it.id == withdrawalId }
+          if (wdr != null) {
+            upsertLocalAndCloudOrderRecord(
+              orderCode = wdr.id,
+              userId = wdr.userId,
+              userName = wdr.userName,
+              amountInr = wdr.amountInr,
+              createdAtEpochMs = wdr.createdAtEpochMs,
+              createdAtLabel = wdr.createdAt,
+              paymentMethod = wdr.method.label,
+              payoutWallet = wdr.payoutWallet,
+              payoutUpi = wdr.upiId.ifBlank { wdr.bankAccountNumber },
+              transactionId = transactionId.trim(),
+              status = "Completed",
+              note = "Completed by Admin (TXN: ${transactionId.trim()})",
+              actor = _uiState.value.adminEmail ?: PRIMARY_ADMIN_EMAIL,
+              sourceKind = "WITHDRAWAL",
+            )
+          }
+          onDone(true, res.message)
+        }
         is EngineResult.Error -> onDone(false, res.reason)
       }
     }
@@ -5210,7 +5974,31 @@ class PnpPayViewModel(
             rejectionReason = rejectionReason,
           )
       ) {
-        is EngineResult.Success -> onDone(true, res.message)
+        is EngineResult.Success -> {
+          val ptx = _uiState.value.orderPaymentTransactions.firstOrNull { it.id == paymentTxId }
+          val wdr = ptx?.let { p -> _uiState.value.managedWithdrawals.firstOrNull { it.id == p.withdrawalId } }
+          if (wdr != null && ptx != null) {
+            upsertLocalAndCloudOrderRecord(
+              orderCode = wdr.id,
+              userId = wdr.userId,
+              userName = wdr.userName,
+              amountInr = wdr.amountInr,
+              createdAtEpochMs = wdr.createdAtEpochMs,
+              createdAtLabel = wdr.createdAt,
+              paymentMethod = wdr.method.label,
+              payoutWallet = wdr.payoutWallet,
+              payoutUpi = wdr.upiId.ifBlank { wdr.bankAccountNumber },
+              transactionId = if (approve) ptx.transactionId else "",
+              status = if (approve) "Completed" else "Approved",
+              note =
+                if (approve) "Public order settled (TXN: ${ptx.transactionId})"
+                else "Payment proof rejected: $rejectionReason",
+              actor = _uiState.value.adminEmail ?: PRIMARY_ADMIN_EMAIL,
+              sourceKind = "WITHDRAWAL",
+            )
+          }
+          onDone(true, res.message)
+        }
         is EngineResult.Error -> onDone(false, res.reason)
       }
     }
@@ -5341,9 +6129,20 @@ class PnpPayViewModel(
       is ReferralDepositProgressResult.Progressed -> {
         val activeUid = _uiState.value.activeUserId
         refreshReferralRecordsLocked(activeUid)
-        if (res.bonusCreditedNow && res.referral.referrerUserId == activeUid) {
-          val updated = res.updatedReferrerSnapshot ?: authService.restoreAccountByUserId(activeUid)
-          updated?.let { applyAccountSnapshot(it) }
+        if (res.bonusCreditedNow) {
+          recordRealReward(
+            rewardTxId = "reward_ref_${res.referral.referralId}",
+            userId = res.referral.referrerUserId,
+            userName = res.updatedReferrerSnapshot?.profile?.displayName ?: "PNP Member",
+            amountInr = REFERRAL_BONUS_INR,
+            rewardType = "Referral Bonus",
+            status = "Credited",
+            note = "₹400 Referral Bonus for ${res.referral.referredDisplayName}",
+          )
+          if (res.referral.referrerUserId == activeUid) {
+            val updated = res.updatedReferrerSnapshot ?: authService.restoreAccountByUserId(activeUid)
+            updated?.let { applyAccountSnapshot(it) }
+          }
         }
       }
       is ReferralDepositProgressResult.DuplicateOrIgnored,
@@ -5465,6 +6264,258 @@ class PnpPayViewModel(
         is AdminReferralReviewResult.Unauthorized -> onDone(false, res.reason)
         is AdminReferralReviewResult.Rejected -> onDone(false, res.reason)
       }
+    }
+  }
+
+  fun addOrUpdateUsdtWallet(
+    network: UsdtNetwork,
+    rawAddress: String,
+    label: String = "",
+    editingWalletId: String? = null,
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    val cleanAddress = rawAddress.trim()
+    val cleanLabel = label.trim().take(48)
+    if (!isValidUsdtWithdrawalAddress(cleanAddress, network)) {
+      onDone(
+        false,
+        "Invalid ${network.shortName} (${network.fullNetworkName}) wallet address format.",
+      )
+      return
+    }
+    val curState = _uiState.value
+    val duplicate =
+      curState.usdtWallets.any { existing ->
+        existing.id != editingWalletId &&
+          existing.network == network &&
+          existing.walletAddress.equals(cleanAddress, ignoreCase = network != UsdtNetwork.TRON_TRC20 && network != UsdtNetwork.TON)
+      }
+    if (duplicate) {
+      onDone(false, "This ${network.shortName} wallet address is already saved.")
+      return
+    }
+    val nowMs = nowMillis()
+    val nowLabel = currentTimestampLabel()
+    val uid = curState.activeUserId.ifBlank { curState.profile.userId }
+    val existingItem = editingWalletId?.let { eid -> curState.usdtWallets.firstOrNull { it.id == eid } }
+    val savedWallet =
+      UserUsdtWallet(
+        id = existingItem?.id ?: "uw_${nowMs}_${idSeq.getAndIncrement()}",
+        userId = uid,
+        network = network,
+        walletAddress = cleanAddress,
+        label = cleanLabel,
+        createdAt = existingItem?.createdAt ?: nowLabel,
+        createdAtEpochMs = existingItem?.createdAtEpochMs ?: nowMs,
+        updatedAtEpochMs = nowMs,
+      )
+    _uiState.update { state ->
+      val updatedList =
+        if (existingItem != null) {
+          state.usdtWallets.map { if (it.id == existingItem.id) savedWallet else it }
+        } else {
+          listOf(savedWallet) + state.usdtWallets
+        }
+      state.copy(usdtWallets = updatedList)
+    }
+    viewModelScope.launch {
+      if (hasActiveFirebaseSession()) {
+        firestoreRepo?.saveUsdtWallet(savedWallet)
+      }
+      persistCurrentAccountSnapshot()
+      onDone(
+        true,
+        if (existingItem != null) "${network.shortName} USDT wallet updated." else "${network.shortName} USDT wallet added.",
+      )
+    }
+  }
+
+  fun deleteUsdtWallet(walletId: String, onDone: (Boolean, String) -> Unit) {
+    val target = _uiState.value.usdtWallets.firstOrNull { it.id == walletId }
+    if (target == null) {
+      onDone(false, "USDT wallet not found.")
+      return
+    }
+    _uiState.update { state ->
+      state.copy(usdtWallets = state.usdtWallets.filterNot { it.id == walletId })
+    }
+    viewModelScope.launch {
+      if (hasActiveFirebaseSession()) {
+        firestoreRepo?.deleteUsdtWallet(walletId)
+      }
+      persistCurrentAccountSnapshot()
+      onDone(true, "${target.network.shortName} USDT wallet deleted.")
+    }
+  }
+
+  fun adminSearchOrderById(
+    rawOrderCode: String,
+    onResult: (AdminOrderSearchResult?, String?) -> Unit,
+  ) {
+    val state = _uiState.value
+    if (!state.isReferralAdminAuthorized) {
+      onResult(null, "Unauthorized: Admin access required.")
+      return
+    }
+    val cleanCode = OrderIdGenerator.normalize(rawOrderCode)
+    if (!OrderIdGenerator.isValidOrderCode(cleanCode)) {
+      onResult(null, "Enter a valid 8-character alphanumeric Order ID (A-Z, 0-9).")
+      return
+    }
+    viewModelScope.launch {
+      if (hasActiveFirebaseSession()) {
+        val cloudRes = firestoreRepo?.searchOrderRecordByCodeForAdmin(cleanCode)?.getOrNull()
+        if (cloudRes != null) {
+          _uiState.update { it.copy(orderRecords = it.orderRecords + (cleanCode to cloudRes)) }
+          onResult(cloudRes, null)
+          return@launch
+        }
+      }
+      val cur = _uiState.value
+      cur.orderRecords[cleanCode]?.let {
+        onResult(it, null)
+        return@launch
+      }
+      val ord = cur.orders.firstOrNull { it.orderCode.equals(cleanCode, ignoreCase = true) }
+      if (ord != null) {
+        val parts = ord.createdAt.split(" ")
+        val payoutDisplay = resolveOrderPayoutDisplay(cur, ord, nowMillis())
+        onResult(
+          AdminOrderSearchResult(
+            orderCode = ord.orderCode,
+            userId = cur.activeUserId.ifBlank { cur.profile.userId },
+            userName = cur.profile.displayName.ifBlank { "PNP Member" },
+            amountInr = ord.inrAmount,
+            orderDate = parts.getOrNull(0).orEmpty(),
+            orderTime = parts.getOrNull(1).orEmpty(),
+            paymentMethod = ord.paymentType,
+            payoutWallet = payoutDisplay.payoutWallet,
+            payoutUpi = payoutDisplay.payoutUpi,
+            transactionId = "",
+            currentStatus =
+              when (ord.status) {
+                OrderStatus.AWAITING_PAYMENT -> "Pending"
+                OrderStatus.PENDING_REVIEW -> "Under Review"
+                OrderStatus.COMPLETED -> "Success"
+                OrderStatus.CANCELLED -> "Failed"
+              },
+            statusHistory =
+              listOf(
+                OrderStatusHistoryEntry(
+                  status = ord.status.name,
+                  changedAtEpochMs = ord.createdAtEpochMs,
+                  changedAtLabel = ord.createdAt,
+                  note = ord.instructions.take(120),
+                  changedBy = cur.activeUserId,
+                )
+              ),
+            sourceKind = "INR_ORDER",
+            createdAtEpochMs = ord.createdAtEpochMs,
+            updatedAtEpochMs = nowMillis(),
+          ),
+          null,
+        )
+        return@launch
+      }
+      val usdtDep = cur.usdtDeposits.firstOrNull { it.orderCode.equals(cleanCode, ignoreCase = true) }
+      if (usdtDep != null) {
+        val parts = usdtDep.createdAt.split(" ")
+        onResult(
+          AdminOrderSearchResult(
+            orderCode = usdtDep.orderCode,
+            userId = cur.activeUserId.ifBlank { cur.profile.userId },
+            userName = cur.profile.displayName.ifBlank { "PNP Member" },
+            amountInr = convertUsdtToInr(usdtDep.verifiedAmountUsdt ?: usdtDep.requestedAmountUsdt),
+            orderDate = parts.getOrNull(0).orEmpty(),
+            orderTime = parts.getOrNull(1).orEmpty(),
+            paymentMethod = "USDT ${usdtDep.network.shortName}",
+            payoutWallet = usdtDep.network.displayName,
+            payoutUpi = usdtDep.recipientAddress,
+            transactionId = usdtDep.txHash.orEmpty(),
+            currentStatus = usdtDep.status.name,
+            statusHistory =
+              listOf(
+                OrderStatusHistoryEntry(
+                  status = usdtDep.status.name,
+                  changedAtEpochMs = usdtDep.createdAtEpochMs,
+                  changedAtLabel = usdtDep.createdAt,
+                  note = usdtDep.verificationMessage,
+                  changedBy = cur.activeUserId,
+                )
+              ),
+            sourceKind = "USDT_DEPOSIT",
+            createdAtEpochMs = usdtDep.createdAtEpochMs,
+            updatedAtEpochMs = nowMillis(),
+          ),
+          null,
+        )
+        return@launch
+      }
+      val wdr =
+        cur.managedWithdrawals.firstOrNull {
+          it.id.equals(cleanCode, ignoreCase = true) ||
+            it.requestId.equals(cleanCode, ignoreCase = true) ||
+            it.publicOrderId.equals(cleanCode, ignoreCase = true)
+        }
+      if (wdr != null) {
+        val parts = wdr.createdAt.split(" ")
+        onResult(
+          AdminOrderSearchResult(
+            orderCode = wdr.id,
+            userId = wdr.userId,
+            userName = wdr.userName,
+            amountInr = wdr.amountInr,
+            orderDate = parts.getOrNull(0).orEmpty(),
+            orderTime = parts.getOrNull(1).orEmpty(),
+            paymentMethod = wdr.method.label,
+            payoutWallet = wdr.payoutWallet.ifBlank { wdr.bankName },
+            payoutUpi = wdr.upiId.ifBlank { wdr.bankAccountNumber },
+            transactionId = wdr.transactionId,
+            currentStatus = wdr.status.label,
+            statusHistory = wdr.statusHistory,
+            sourceKind = "WITHDRAWAL",
+            createdAtEpochMs = wdr.createdAtEpochMs,
+            updatedAtEpochMs = wdr.updatedAtEpochMs,
+          ),
+          null,
+        )
+        return@launch
+      }
+      val pubOrd = cur.publicOrders.firstOrNull { it.orderId.equals(cleanCode, ignoreCase = true) }
+      if (pubOrd != null) {
+        val parts = pubOrd.createdAt.split(" ")
+        onResult(
+          AdminOrderSearchResult(
+            orderCode = pubOrd.orderId,
+            userId = pubOrd.ownerUserId,
+            userName = pubOrd.ownerUserName,
+            amountInr = pubOrd.amountInr,
+            orderDate = parts.getOrNull(0).orEmpty(),
+            orderTime = parts.getOrNull(1).orEmpty(),
+            paymentMethod = pubOrd.method.label,
+            payoutWallet = pubOrd.bankName.ifBlank { "Public Order" },
+            payoutUpi = pubOrd.upiId.ifBlank { pubOrd.bankAccountNumber },
+            transactionId = pubOrd.activePaymentTxId.orEmpty(),
+            currentStatus = pubOrd.status.label,
+            statusHistory =
+              listOf(
+                OrderStatusHistoryEntry(
+                  status = pubOrd.status.label,
+                  changedAtEpochMs = pubOrd.updatedAtEpochMs,
+                  changedAtLabel = pubOrd.createdAt,
+                  note = "Public Order ${pubOrd.orderId}",
+                  changedBy = pubOrd.ownerUserId,
+                )
+              ),
+            sourceKind = "PUBLIC_ORDER",
+            createdAtEpochMs = pubOrd.createdAtEpochMs,
+            updatedAtEpochMs = pubOrd.updatedAtEpochMs,
+          ),
+          null,
+        )
+        return@launch
+      }
+      onResult(null, "Order Not Found")
     }
   }
 

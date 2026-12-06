@@ -502,16 +502,12 @@ fun OrderScreen(
               HorizontalDivider(color = OrderDivider)
 
               OrderKeyValueCopyRow(
-                label = "Payout Account:",
-                value = payoutDisplay.payoutAccount,
-                testTag = "copy_payout_account",
+                label = "Order ID:",
+                value = order.orderCode,
+                testTag = "copy_order_id",
                 onCopy = {
-                  if (payoutDisplay.payoutAccount.isNotBlank()) {
-                    clipboard.setText(AnnotatedString(payoutDisplay.payoutAccount))
-                    onShowMessage("Payout Account copied")
-                  } else {
-                    onShowMessage("No withdrawal wallet enabled. Enable a wallet in My Wallet.")
-                  }
+                  clipboard.setText(AnnotatedString(order.orderCode))
+                  onShowMessage("Order ID copied")
                 },
               )
 

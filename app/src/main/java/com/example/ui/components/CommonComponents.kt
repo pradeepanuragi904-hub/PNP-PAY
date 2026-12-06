@@ -124,6 +124,7 @@ object PnpRoutes {
   const val TASK_REWARD = "task_reward"
   const val WALLET = "wallet"
   const val WITHDRAWAL = "withdrawal"
+  const val ADMIN_PANEL = "admin_panel"
 }
 
 fun formatInr(amount: Double): String = "₹${String.format("%,.2f", amount)}"

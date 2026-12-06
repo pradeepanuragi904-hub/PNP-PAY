@@ -92,6 +92,18 @@ object MarketplaceSerializer {
             "createdAt" to w.createdAt,
             "createdAtEpochMs" to w.createdAtEpochMs,
             "updatedAtEpochMs" to w.updatedAtEpochMs,
+            "transactionId" to w.transactionId,
+            "payoutWallet" to w.payoutWallet,
+            "statusHistory" to
+              w.statusHistory.map { sh ->
+                linkedMapOf(
+                  "status" to sh.status,
+                  "changedAtLabel" to sh.changedAtLabel,
+                  "changedAtEpochMs" to sh.changedAtEpochMs,
+                  "changedBy" to sh.changedBy,
+                  "note" to sh.note,
+                )
+              },
           )
         },
       "publicOrders" to
@@ -332,6 +344,19 @@ object MarketplaceSerializer {
           createdAt = m["createdAt"] as? String ?: "",
           createdAtEpochMs = (m["createdAtEpochMs"] as? Number)?.toLong() ?: 0L,
           updatedAtEpochMs = (m["updatedAtEpochMs"] as? Number)?.toLong() ?: 0L,
+          transactionId = (m["transactionId"] as? String).orEmpty(),
+          payoutWallet = (m["payoutWallet"] as? String).orEmpty(),
+          statusHistory =
+            ((m["statusHistory"] as? List<Any?>).orEmpty()).mapNotNull { shItem ->
+              val sh = shItem as? Map<String, Any?> ?: return@mapNotNull null
+              OrderStatusHistoryEntry(
+                status = (sh["status"] as? String).orEmpty(),
+                changedAtLabel = (sh["changedAtLabel"] as? String).orEmpty(),
+                changedAtEpochMs = (sh["changedAtEpochMs"] as? Number)?.toLong() ?: 0L,
+                changedBy = (sh["changedBy"] as? String).orEmpty(),
+                note = (sh["note"] as? String).orEmpty(),
+              )
+            },
         )
       }
 

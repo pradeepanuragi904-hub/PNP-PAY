@@ -301,6 +301,74 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "amountInr", "amountUsdt", "currency", "transactionId", "orderCode", "status", "note", "createdAt", "updatedAt"]
+    },
+    "UserUsdtWallet": {
+      "title": "UserUsdtWallet",
+      "description": "Saved user-scoped USDT wallet address for withdrawals.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "network": { "type": "string", "enum": ["BSC_BEP20", "ETH_ERC20", "TON", "TRON_TRC20"] },
+        "walletAddress": { "type": "string" },
+        "label": { "type": "string" },
+        "createdAtLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "network", "walletAddress", "createdAt", "updatedAt"]
+    },
+    "OrderIdReservation": {
+      "title": "OrderIdReservation",
+      "description": "Global atomic uniqueness lock for 8-character uppercase alphanumeric Order IDs.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "orderKind": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "ownerUid", "orderKind", "createdAt"]
+    },
+    "OrderRecordIndex": {
+      "title": "OrderRecordIndex",
+      "description": "Admin-searchable order metadata and immutable status change timeline.",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "amountInr": { "type": "number" },
+        "orderDate": { "type": "string" },
+        "orderTime": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "payoutWallet": { "type": "string" },
+        "payoutUpi": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "currentStatus": { "type": "string" },
+        "statusHistory": { "type": "array" },
+        "sourceKind": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderCode", "userId", "userName", "amountInr", "orderDate", "orderTime", "paymentMethod", "currentStatus", "statusHistory", "sourceKind", "createdAt", "updatedAt"]
+    },
+    "RewardHistoryItem": {
+      "title": "RewardHistoryItem",
+      "description": "Immutable reward credit history log viewable by owner and admins.",
+      "type": "object",
+      "properties": {
+        "rewardTxId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "amountInr": { "type": "number" },
+        "rewardDateTime": { "type": "string" },
+        "createdAtEpochMs": { "type": "integer" },
+        "rewardType": { "type": "string" },
+        "status": { "type": "string", "enum": ["Credited", "Pending", "Completed"] },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rewardTxId", "userId", "userName", "amountInr", "rewardDateTime", "rewardType", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -328,6 +396,10 @@
       "schema": { "$ref": "#/entities/SavedUpiAccount" },
       "description": "User saved UPI payout handles subcollection."
     },
+    "/users/{userId}/usdtWallets/{walletId}": {
+      "schema": { "$ref": "#/entities/UserUsdtWallet" },
+      "description": "User saved USDT withdrawal wallet addresses subcollection."
+    },
     "/referralCodes/{codeId}": {
       "schema": { "$ref": "#/entities/ReferralCode" },
       "description": "Unique referral invitation code index."
@@ -343,6 +415,18 @@
     "/registrationCashbacks/{userId}": {
       "schema": { "$ref": "#/entities/RegistrationCashback" },
       "description": "Immutable one-time ₹200 new-user registration cashback claim ledger."
+    },
+    "/orderIds/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderIdReservation" },
+      "description": "Unique 8-character uppercase alphanumeric Order ID lock registry."
+    },
+    "/orderRecords/{orderCode}": {
+      "schema": { "$ref": "#/entities/OrderRecordIndex" },
+      "description": "Admin-searchable order metadata and status change timeline."
+    },
+    "/rewardHistory/{rewardTxId}": {
+      "schema": { "$ref": "#/entities/RewardHistoryItem" },
+      "description": "Immutable real reward history ledger."
     }
   }
 }

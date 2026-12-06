@@ -192,6 +192,22 @@ service cloud.firestore {
              isOptionalString(data, 'verificationMessage', 240);
     }
 
+    function isValidUsdtWalletAddress(address, network) {
+      return address is string && (
+        (network == 'TRON_TRC20' && address.matches('^T[1-9A-HJ-NP-Za-km-z]{25,40}$')) ||
+        ((network == 'BSC_BEP20' || network == 'ETH_ERC20') && address.matches('^0x[0-9a-fA-F]{40}$')) ||
+        (network == 'TON' && address.matches('^[A-Za-z0-9_-]{32,68}$'))
+      );
+    }
+
+    function isValidUserUsdtWallet(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             isValidUsdtNetwork(data.network) &&
+             isValidUsdtWalletAddress(data.walletAddress, data.network) &&
+             isOptionalString(data, 'label', 64) &&
+             isOptionalString(data, 'createdAtLabel', 32);
+    }
+
     // 1. User Account Document (/users/{userId})
     match /users/{userId} {
       allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
@@ -375,8 +391,8 @@ service cloud.firestore {
 
       // 3. USDT Deposits Subcollection (/users/{userId}/usdtDeposits/{depositId})
       match /usdtDeposits/{depositId} {
-        allow get: if isOwner(userId) && isValidId(depositId);
-        allow list: if isOwner(userId);
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(depositId);
+        allow list: if isOwner(userId) || isAdmin();
 
         allow create: if isOwner(userId) &&
                          isValidId(depositId) &&
@@ -397,9 +413,7 @@ service cloud.firestore {
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          isValidUsdtDeposit(incoming(), userId);
 
-        allow update: if isOwner(userId) &&
-                         isValidId(depositId) &&
-                         isValidUsdtDeposit(incoming(), userId) &&
+        allow update: if isValidId(depositId) &&
                          incoming().userId == existing().userId &&
                          incoming().orderCode == existing().orderCode &&
                          incoming().requestedAmountUsdt == existing().requestedAmountUsdt &&
@@ -407,16 +421,25 @@ service cloud.firestore {
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          !(existing().status in ['SUCCESS', 'FAILED']) &&
                          (
-                           // Action: Attach Proof / Start Review
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'txHash', 'screenshotUri', 'awaitingPayment', 'status',
-                             'verificationMessage', 'reviewStartedAtEpochMs', 'reviewExpiresAtEpochMs', 'updatedAt'
-                           ]) ||
-                           // Action: Complete or Expire Verification
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'status', 'verifiedAmountUsdt', 'creditedToBalance',
-                             'awaitingPayment', 'verificationMessage', 'updatedAt'
-                           ])
+                           (isOwner(userId) &&
+                            isValidUsdtDeposit(incoming(), userId) &&
+                            (
+                              // Action: Attach Proof / Start Review
+                              incoming().diff(existing()).affectedKeys().hasOnly([
+                                'txHash', 'screenshotUri', 'awaitingPayment', 'status',
+                                'verificationMessage', 'reviewStartedAtEpochMs', 'reviewExpiresAtEpochMs', 'updatedAt'
+                              ]) ||
+                              // Action: Complete or Expire Verification
+                              incoming().diff(existing()).affectedKeys().hasOnly([
+                                'status', 'verifiedAmountUsdt', 'creditedToBalance',
+                                'awaitingPayment', 'verificationMessage', 'updatedAt'
+                              ])
+                            )) ||
+                           (isAdmin() &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'status', 'verifiedAmountUsdt', 'creditedToBalance',
+                              'awaitingPayment', 'verificationMessage', 'updatedAt'
+                            ]))
                          );
 
         allow delete: if isOwner(userId) && isValidId(depositId);
@@ -424,8 +447,8 @@ service cloud.firestore {
 
       // 4. Withdrawals Subcollection (/users/{userId}/withdrawals/{withdrawalId})
       match /withdrawals/{withdrawalId} {
-        allow get: if isOwner(userId) && isValidId(withdrawalId);
-        allow list: if isOwner(userId);
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(withdrawalId);
+        allow list: if isOwner(userId) || isAdmin();
 
         allow create: if isOwner(userId) &&
                          isValidId(withdrawalId) &&
@@ -438,22 +461,29 @@ service cloud.firestore {
                            'userId', 'requestId', 'mode', 'currency', 'amount',
                            'amountInrEquivalent', 'destination', 'usdtNetwork', 'status',
                            'statusMessage', 'qualifyingBonusInr', 'createdAtLabel',
+                           'userName', 'payoutWallet', 'transactionId', 'reviewedByAdminEmail', 'statusHistory',
                            'createdAt', 'updatedAt'
                          ]) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          isValidWithdrawalItem(incoming(), userId);
 
-        allow update: if isOwner(userId) &&
-                         isValidId(withdrawalId) &&
-                         isValidWithdrawalItem(incoming(), userId) &&
+        allow update: if isValidId(withdrawalId) &&
                          incoming().userId == existing().userId &&
                          incoming().requestId == existing().requestId &&
                          incoming().amount == existing().amount &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         !(existing().status in ['WITHDRAWAL_RECEIVED', 'FAILED']) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusMessage', 'updatedAt']);
+                         !(existing().status in ['COMPLETED', 'WITHDRAWAL_RECEIVED', 'FAILED']) &&
+                         (
+                           (isOwner(userId) &&
+                            isValidWithdrawalItem(incoming(), userId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusMessage', 'statusHistory', 'updatedAt'])) ||
+                           (isAdmin() &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'status', 'statusMessage', 'transactionId', 'reviewedByAdminEmail', 'statusHistory', 'updatedAt'
+                            ]))
+                         );
 
         allow delete: if isOwner(userId) && isValidId(withdrawalId);
       }
@@ -545,6 +575,36 @@ service cloud.firestore {
                          );
 
         allow delete: if isOwner(userId) && isValidId(upiAccountId);
+      }
+
+      // 6b. Saved USDT Wallets Subcollection (/users/{userId}/usdtWallets/{walletId})
+      match /usdtWallets/{walletId} {
+        allow get: if isOwner(userId) && isValidId(walletId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(walletId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'network', 'walletAddress', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'network', 'walletAddress', 'label', 'createdAtLabel', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidUserUsdtWallet(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(walletId) &&
+                         isValidUserUsdtWallet(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'network', 'walletAddress', 'label', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(walletId);
       }
     }
 
@@ -948,6 +1008,94 @@ service cloud.firestore {
                        isValidId(eventId) &&
                        incoming().eventType in ['DEPOSIT_SUBMITTED', 'DEPOSIT_DUPLICATE_BLOCKED']
                      );
+      allow update, delete: if false;
+    }
+
+    // 24. Global Unique 8-Character Order ID Registry (/orderIds/{orderId})
+    match /orderIds/{orderId} {
+      allow get: if isSignedIn() && orderId.matches('^[A-Z0-9]{8}$');
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       orderId.matches('^[A-Z0-9]{8}$') &&
+                       !exists(/databases/$(database)/documents/orderIds/$(orderId)) &&
+                       incoming().keys().hasAll(['orderId', 'ownerUid', 'orderKind', 'createdAt']) &&
+                       incoming().keys().hasOnly(['orderId', 'ownerUid', 'orderKind', 'createdAt']) &&
+                       incoming().orderId == orderId &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().orderKind is string && incoming().orderKind.size() >= 1 && incoming().orderKind.size() <= 32 &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+
+      allow update, delete: if false;
+    }
+
+    // 25. Global Searchable Order Records & Status History (/orderRecords/{orderCode})
+    match /orderRecords/{orderCode} {
+      allow get, list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(orderCode) &&
+                       !exists(/databases/$(database)/documents/orderRecords/$(orderCode)) &&
+                       incoming().keys().hasAll([
+                         'orderCode', 'userId', 'userName', 'amountInr', 'orderDate',
+                         'orderTime', 'paymentMethod', 'currentStatus', 'statusHistory',
+                         'sourceKind', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'orderCode', 'userId', 'userName', 'amountInr', 'orderDate',
+                         'orderTime', 'paymentMethod', 'payoutWallet', 'payoutUpi',
+                         'transactionId', 'currentStatus', 'statusHistory', 'sourceKind',
+                         'createdAtEpochMs', 'updatedAtEpochMs', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().orderCode == orderCode &&
+                       (incoming().userId == request.auth.uid || isAdmin()) &&
+                       incoming().amountInr is number && incoming().amountInr >= 0 &&
+                       incoming().statusHistory is list && incoming().statusHistory.size() <= 50 &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isValidId(orderCode) &&
+                       (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)) &&
+                       incoming().orderCode == existing().orderCode &&
+                       incoming().userId == existing().userId &&
+                       incoming().amountInr == existing().amountInr &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().statusHistory is list &&
+                       incoming().statusHistory.size() >= existing().statusHistory.size() &&
+                       incoming().statusHistory.size() <= 50 &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'currentStatus', 'statusHistory', 'transactionId',
+                         'payoutWallet', 'payoutUpi', 'paymentMethod',
+                         'updatedAtEpochMs', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
+    }
+
+    // 26. Immutable Reward History Ledger (/rewardHistory/{rewardTxId})
+    match /rewardHistory/{rewardTxId} {
+      allow get, list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(rewardTxId) &&
+                       !exists(/databases/$(database)/documents/rewardHistory/$(rewardTxId)) &&
+                       incoming().keys().hasAll([
+                         'rewardTxId', 'userId', 'userName', 'amountInr',
+                         'rewardDateTime', 'rewardType', 'status', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'rewardTxId', 'userId', 'userName', 'amountInr',
+                         'rewardDateTime', 'createdAtEpochMs', 'rewardType',
+                         'status', 'note', 'createdAt'
+                       ]) &&
+                       incoming().rewardTxId == rewardTxId &&
+                       (incoming().userId == request.auth.uid || isAdmin()) &&
+                       incoming().amountInr is number && incoming().amountInr > 0 &&
+                       incoming().rewardType is string && incoming().rewardType.size() >= 2 && incoming().rewardType.size() <= 80 &&
+                       incoming().status in ['Credited', 'Pending', 'Completed'] &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+
       allow update, delete: if false;
     }
   }

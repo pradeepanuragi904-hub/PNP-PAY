@@ -120,23 +120,24 @@ import com.example.ui.components.formatUsdt
 import com.example.ui.theme.JetBrainsMono
 import kotlinx.coroutines.delay
 
-// Cyber-Fintech Electric Blue Palette for Deposit USDT
-private val CyberBgTop = Color(0xFF041126)
-private val CyberBgMid = Color(0xFF082042)
-private val CyberBgBottom = Color(0xFF051328)
-private val CyberCardBg = Color(0xFF0C2242)
-private val CyberCardInset = Color(0xFF07162E)
-private val CyberCardSelected = Color(0xFF103766)
-private val CyberBorder = Color(0xFF1E5693)
-private val CyberBorderActive = Color(0xFF1AC8FF)
-private val CyberCyan = Color(0xFF25D9FF)
-private val CyberBlueStart = Color(0xFF007BFF)
-private val CyberBlueEnd = Color(0xFF00C4FF)
-private val CyberGreen = Color(0xFF22D68A)
-private val CyberGold = Color(0xFFFFCA28)
-private val CyberRed = Color(0xFFFF5269)
-private val CyberTextPrimary = Color(0xFFFFFFFF)
-private val CyberTextSecondary = Color(0xFF9DB8D8)
+// White + Royal Blue + Sky Blue Premium Palette for Deposit USDT
+private val CyberBgTop = Color(0xFFFFFFFF)
+private val CyberBgMid = Color(0xFFF6FAFF)
+private val CyberBgBottom = Color(0xFFEFF6FF)
+private val CyberCardBg = Color(0xFFFFFFFF)
+private val CyberCardInset = Color(0xFFF3F8FF)
+private val CyberCardSelected = Color(0xFFE0F2FE)
+private val CyberBorder = Color(0xFFBFDBFE)
+private val CyberBorderActive = Color(0xFF1565D8)
+private val CyberCyan = Color(0xFF0EA5E9)
+private val CyberBlueStart = Color(0xFF0D47A1)
+private val CyberBlueEnd = Color(0xFF0EA5E9)
+private val CyberGreen = Color(0xFF16A34A)
+private val CyberGold = Color(0xFFB45309)
+private val CyberRed = Color(0xFFDC2626)
+private val CyberTextPrimary = Color(0xFF0F172A)
+private val CyberTextSecondary = Color(0xFF475569)
+private val CyberDarkNavyInk = Color(0xFF0F172A)
 
 @Composable
 fun UsdtDepositScreen(
@@ -281,12 +282,12 @@ fun UsdtDepositScreen(
           drawCircle(
             brush =
               Brush.radialGradient(
-                colors = listOf(Color(0x550088FF), Color.Transparent),
-                center = Offset(size.width * 0.5f, size.height * 0.08f),
+                colors = listOf(Color(0x2838BDF8), Color.Transparent),
+                center = Offset(size.width * 0.5f, size.height * 0.06f),
                 radius = size.width * 0.85f,
               ),
             radius = size.width * 0.85f,
-            center = Offset(size.width * 0.5f, size.height * 0.08f),
+            center = Offset(size.width * 0.5f, size.height * 0.06f),
           )
         }
   ) {
@@ -752,7 +753,7 @@ fun UsdtDepositScreen(
                           fontFamily = JetBrainsMono,
                           fontWeight = FontWeight.Bold,
                         ),
-                        color = CyberTextPrimary,
+                        color = if (chosen) Color.White else CyberTextPrimary,
                       )
                     }
                   }
@@ -790,7 +791,7 @@ fun UsdtDepositScreen(
 
                   Surface(
                     shape = RoundedCornerShape(50),
-                    color = CyberBlueStart.copy(alpha = 0.22f),
+                    color = Color(0xFFDBEAFE),
                     border = BorderStroke(1.dp, CyberBorderActive),
                     modifier =
                       Modifier
@@ -831,7 +832,7 @@ fun UsdtDepositScreen(
                     Text(
                       text = "Place Order",
                       style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                      color = CyberCyan,
+                      color = CyberBlueStart,
                       modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                   }
@@ -848,8 +849,8 @@ fun UsdtDepositScreen(
                   .toInt()
               Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = Color(0xFF2B220B),
-                border = BorderStroke(1.dp, CyberGold.copy(alpha = 0.7f)),
+                color = Color(0xFFFFFBEB),
+                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.7f)),
                 modifier = Modifier.fillMaxWidth().testTag("usdt_payment_timer_banner"),
               ) {
                 Row(
@@ -893,7 +894,7 @@ fun UsdtDepositScreen(
                   Icon(
                     imageVector = Icons.Default.Tag,
                     contentDescription = null,
-                    tint = CyberBgTop,
+                    tint = Color.White,
                     modifier = Modifier.size(13.dp),
                   )
                 }
@@ -946,7 +947,7 @@ fun UsdtDepositScreen(
                   Icon(
                     imageVector = Icons.Default.CameraAlt,
                     contentDescription = null,
-                    tint = CyberBgTop,
+                    tint = Color.White,
                     modifier = Modifier.size(12.dp),
                   )
                 }
@@ -1068,7 +1069,7 @@ fun UsdtDepositScreen(
               val (ok, msg) = submissionFeedback!!
               Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = if (ok) Color(0xFF0A332B) else Color(0xFF33111C),
+                color = if (ok) Color(0xFFDCFCE7) else Color(0xFFFEE2E2),
                 border = BorderStroke(1.dp, if (ok) CyberGreen else CyberRed),
                 modifier = Modifier.fillMaxWidth(),
               ) {
@@ -1301,11 +1302,11 @@ fun UsdtDepositScreen(
         OutlinedButton(
           onClick = onOpenUsdtHistory,
           shape = RoundedCornerShape(12.dp),
-          border = BorderStroke(1.dp, CyberBorderActive.copy(alpha = 0.7f)),
+          border = BorderStroke(1.2.dp, CyberBorderActive),
           colors =
             ButtonDefaults.outlinedButtonColors(
-              containerColor = CyberCardBg.copy(alpha = 0.7f),
-              contentColor = CyberCyan,
+              containerColor = Color.White,
+              contentColor = CyberBlueStart,
             ),
           modifier = Modifier.fillMaxWidth().height(48.dp).testTag("usdt_view_history_button"),
         ) {
@@ -1371,7 +1372,7 @@ private fun CyberNetworkChip(
               fontWeight = FontWeight.ExtraBold,
               fontSize = 10.sp,
             ),
-            color = if (network == UsdtNetwork.BSC_BEP20) CyberBgTop else Color.White,
+            color = if (network == UsdtNetwork.BSC_BEP20) CyberDarkNavyInk else Color.White,
           )
         }
       }
@@ -1391,7 +1392,7 @@ private fun CyberNetworkChip(
         Text(
           text = code,
           style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-          color = if (selected) CyberCyan else CyberTextSecondary,
+          color = if (selected) CyberBlueStart else CyberTextSecondary,
           maxLines = 1,
         )
       }
@@ -1405,13 +1406,13 @@ private fun ScannableUsdtQrBox(address: String, size: androidx.compose.ui.unit.D
     QrCodeCard(
       content = address,
       qrSize = size,
-      moduleColor = CyberBgTop,
+      moduleColor = CyberBlueStart,
     )
     Spacer(modifier = Modifier.height(4.dp))
     Surface(
       shape = RoundedCornerShape(50),
-      color = Color(0xFF103F40),
-      border = BorderStroke(1.dp, Color(0xFF26A17B)),
+      color = Color(0xFFECFDF5),
+      border = BorderStroke(1.dp, CyberGreen),
     ) {
       Text(
         text = "₮ USDT",
@@ -1419,7 +1420,7 @@ private fun ScannableUsdtQrBox(address: String, size: androidx.compose.ui.unit.D
           fontWeight = FontWeight.Bold,
           fontSize = 10.sp,
         ),
-        color = Color(0xFF53E2B4),
+        color = CyberGreen,
         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
       )
     }
@@ -1450,7 +1451,7 @@ private fun AddressDetailsBlock(
       Spacer(modifier = Modifier.width(6.dp))
       Surface(
         shape = RoundedCornerShape(50),
-        color = Color(0xFF0E3E31),
+        color = Color(0xFFDCFCE7),
         border = BorderStroke(1.dp, CyberGreen.copy(alpha = 0.7f)),
       ) {
         Row(
@@ -1795,14 +1796,14 @@ private fun ActiveOrderReviewCard(
               Icon(
                 imageVector = if (isReviewing) Icons.Default.Search else Icons.Default.Refresh,
                 contentDescription = null,
-                tint = CyberBgTop,
+                tint = Color.White,
                 modifier = Modifier.size(14.dp),
               )
               Spacer(modifier = Modifier.width(4.dp))
               Text(
                 text = statusTitle,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = CyberBgTop,
+                color = Color.White,
                 maxLines = 1,
               )
             }
@@ -1931,7 +1932,7 @@ private fun OrderCountTabPill(
             fontWeight = FontWeight.ExtraBold,
             fontSize = 10.sp,
           ),
-          color = if (accent == CyberGold) CyberBgTop else Color.White,
+          color = Color.White,
         )
       }
     }

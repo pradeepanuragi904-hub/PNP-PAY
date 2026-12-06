@@ -25,8 +25,11 @@ import com.example.model.PaymentSectionOrder
 import com.example.model.PnpUiState
 import com.example.model.UpiAccount
 import com.example.model.UpiProvider
+import com.example.model.UsdtNetwork
 import com.example.model.UserProfile
+import com.example.model.UserUsdtWallet
 import com.example.model.getPaymentSectionOrders
+import com.example.model.isValidUsdtWithdrawalAddress
 import com.example.ui.components.AccountSecurityPopupDialog
 import com.example.ui.components.HighestCommissionPopupDialog
 import com.example.ui.screens.MyAccountScreen
@@ -277,14 +280,16 @@ class PaymentAndOrderRobolectricTest {
     scrollToText("Payout UPI:")
     composeTestRule.onNodeWithText("realuser@ybl").assertIsDisplayed()
 
-    // Disable all wallets -> automatically switches to "Not Configured"
+    // Disable all wallets -> automatically switches Payout UPI to "Not Configured" and shows Order ID copy row
     uiState = uiState.copy(upiAccounts = listOf(disabledGpay, enabledPhonePe.copy(isEnabled = false)))
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("realuser@ybl").assertDoesNotExist()
-    scrollToText("Payout Account:")
-    composeTestRule.onNodeWithText("Not Configured", substring = false).let {
-      // Both Payout Wallet / Payout Account / Payout UPI may show Not Configured
-    }
+    composeTestRule.onNodeWithText("Payout Account:").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("copy_payout_account").assertDoesNotExist()
+    scrollToText("Order ID:")
+    composeTestRule.onNodeWithText("Order ID:").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("copy_order_id").assertIsDisplayed()
+    scrollToText("Payout UPI:")
     composeTestRule.onNodeWithTag("order_edit_payout_upi_button").assertDoesNotExist()
   }
 
@@ -594,5 +599,94 @@ class PaymentAndOrderRobolectricTest {
     composeTestRule.onNodeWithTag("popup_commission_close_button").performClick()
     composeTestRule.waitForIdle()
     assertEquals(1, commissionDismissedCount)
+  }
+
+  @Test
+  fun walletScreen_usdtWalletAddValidateEditAndDelete() {
+    var uiState by mutableStateOf(PnpUiState(activeUserId = "PNP-USER-1"))
+
+    composeTestRule.setContent {
+      PnpPayTheme {
+        WalletScreen(
+          state = uiState,
+          onRefreshWallet = { it(true, "Refreshed") },
+          onSaveUpi = { _, _, cb -> cb(true, "Saved") },
+          onDeleteUpi = { _, cb -> cb(true, "Deleted") },
+          onSubmitDeposit = { _, _ -> },
+          onSubmitPayout = { _, _, _ -> },
+          onOpenNotifications = {},
+          onOpenFullHistory = {},
+          onOpenUsdtDeposit = {},
+          onSaveUsdtWallet = { network, address, label, editingId, onDone ->
+            if (!isValidUsdtWithdrawalAddress(address, network)) {
+              onDone(false, "Invalid address")
+            } else {
+              val id = editingId ?: "uw_test_1"
+              val wallet =
+                UserUsdtWallet(
+                  id = id,
+                  userId = "PNP-USER-1",
+                  network = network,
+                  walletAddress = address.trim(),
+                  label = label.trim(),
+                )
+              val next =
+                if (editingId != null) {
+                  uiState.usdtWallets.map { if (it.id == editingId) wallet else it }
+                } else {
+                  listOf(wallet) + uiState.usdtWallets
+                }
+              uiState = uiState.copy(usdtWallets = next)
+              onDone(true, "Saved USDT wallet")
+            }
+          },
+          onDeleteUsdtWallet = { walletId, onDone ->
+            uiState = uiState.copy(usdtWallets = uiState.usdtWallets.filterNot { it.id == walletId })
+            onDone(true, "Deleted USDT wallet")
+          },
+          onBack = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    scrollToTag("wallet_add_usdt_button")
+    composeTestRule.onNodeWithTag("wallet_add_usdt_button").performClick()
+    composeTestRule.waitForIdle()
+
+    // Invalid address shows error and keeps modal open
+    composeTestRule.onNodeWithTag("wallet_usdt_address_input").performTextReplacement("bad-address")
+    composeTestRule.onNodeWithTag("wallet_save_usdt_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("wallet_modal_error").assertIsDisplayed()
+    assertTrue(uiState.usdtWallets.isEmpty())
+
+    // Switch to TRC20, enter valid address + label -> saves wallet
+    composeTestRule.onNodeWithTag("wallet_usdt_network_TRC20").performClick()
+    composeTestRule.onNodeWithTag("wallet_usdt_label_input").performTextReplacement("Binance TRC20")
+    composeTestRule
+      .onNodeWithTag("wallet_usdt_address_input")
+      .performTextReplacement("TELW9TTrcuUeDZLqvQahXzaFLQVEzhCk25")
+    composeTestRule.onNodeWithTag("wallet_save_usdt_button").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(1, uiState.usdtWallets.size)
+    scrollToTag("wallet_usdt_item_uw_test_1")
+    composeTestRule.onNodeWithText("Binance TRC20").assertIsDisplayed()
+
+    // Edit label
+    composeTestRule.onNodeWithTag("wallet_edit_usdt_uw_test_1").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("wallet_usdt_label_input").performTextReplacement("Updated TRC20")
+    composeTestRule.onNodeWithTag("wallet_save_usdt_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Updated TRC20").assertIsDisplayed()
+
+    // Delete wallet
+    composeTestRule.onNodeWithTag("wallet_delete_usdt_uw_test_1").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("dialog_confirm_button").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(uiState.usdtWallets.isEmpty())
   }
 }

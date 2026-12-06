@@ -84,6 +84,7 @@ import com.example.model.MIN_REDEEMABLE_COINS
 import com.example.model.MIN_REDEEMABLE_POINTS
 import com.example.model.ManualWithdrawalMethod
 import com.example.model.NEW_USER_REGISTRATION_CASHBACK_INR
+import com.example.model.OFFLINE_ERROR_MESSAGE
 import com.example.model.OrderIdGenerator
 import com.example.model.OrderStatus
 import com.example.model.OrderStatusHistoryEntry
@@ -175,6 +176,7 @@ class PnpPayViewModel(
   private val providerVerifier: PaymentProviderVerifier =
     HttpPaymentProviderVerifier(BuildConfig.AUTH_API_BASE_URL),
   private val orderScreenshotSaver: (suspend (String, Uri, Long) -> ProofImageStorage.SaveProofResult)? = null,
+  connectivityFlow: StateFlow<Boolean>? = null,
 ) : ViewModel() {
 
   private val authService: AuthAccountService =
@@ -194,6 +196,7 @@ class PnpPayViewModel(
         isWalletBackendConfigured = walletService.isBackendConfigured,
         otpStatusMessage =
           if (!authService.isSmsOtpConfigured) authService.smsConfigurationGuidance else null,
+        isOnline = connectivityFlow?.value ?: true,
       )
     )
   val uiState: StateFlow<PnpUiState> = _uiState.asStateFlow()
@@ -226,12 +229,50 @@ class PnpPayViewModel(
     )
 
   init {
+    if (connectivityFlow != null) {
+      observeConnectivity(connectivityFlow)
+    }
     if (enableCountdownTicker) {
       startOrderCountdownTicker()
     }
     observePreferences()
     viewModelScope.launch {
       marketplaceCoordinator.hydrateFromLocalStore()
+    }
+  }
+
+  private fun isNetworkOnline(): Boolean = _uiState.value.isOnline
+
+  private inline fun requireOnline(onOffline: (String) -> Unit): Boolean {
+    if (!isNetworkOnline()) {
+      onOffline(OFFLINE_ERROR_MESSAGE)
+      return false
+    }
+    return true
+  }
+
+  private fun observeConnectivity(flow: StateFlow<Boolean>) {
+    var wasOnline = flow.value
+    _uiState.update { it.copy(isOnline = wasOnline) }
+    viewModelScope.launch {
+      flow.collect { online ->
+        val reconnected = !wasOnline && online
+        wasOnline = online
+        _uiState.update { it.copy(isOnline = online) }
+        if (reconnected) {
+          val curState = _uiState.value
+          if (curState.isAuthenticated) {
+            val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+            if (firestoreRepo != null && currentUser != null) {
+              onFirebaseUserAuthenticated(currentUser)
+            }
+            if (curState.activeUserId.isNotBlank()) {
+              refreshWallet()
+              refreshReferralRecordsLocked(curState.activeUserId)
+            }
+          }
+        }
+      }
     }
   }
 
@@ -314,15 +355,19 @@ class PnpPayViewModel(
         }
 
         val mRepo = marketplaceRepo
-        val isAdminDoc = mRepo?.checkIsAdminRecord(user.uid) == true
-        val isAdmin = isPrimaryAdmin || isAdminDoc
-        if (isAdmin) {
-          _uiState.update { cur ->
-            cur.copy(
-              accountRole = if (isPrimaryAdmin) AccountRole.OWNER else AccountRole.ADMIN,
-              adminEmail = user.email ?: PRIMARY_ADMIN_EMAIL,
-            )
+        val resolvedAdminRole = mRepo?.resolveAdminRole(user.uid)
+        val effectiveRole =
+          when {
+            isPrimaryAdmin || resolvedAdminRole == AccountRole.OWNER -> AccountRole.OWNER
+            resolvedAdminRole == AccountRole.ADMIN -> AccountRole.ADMIN
+            else -> AccountRole.USER
           }
+        val isAdmin = effectiveRole == AccountRole.OWNER || effectiveRole == AccountRole.ADMIN
+        _uiState.update { cur ->
+          cur.copy(
+            accountRole = effectiveRole,
+            adminEmail = if (isAdmin) (user.email ?: if (effectiveRole == AccountRole.OWNER) PRIMARY_ADMIN_EMAIL else null) else null,
+          )
         }
 
         launch {
@@ -488,7 +533,6 @@ class PnpPayViewModel(
               }
             }
           }
-          val isAdmin = isPrimaryAdmin || isAdminDoc
           if (isAdmin) {
             launch {
               mRepo.observeAllDepositsForAdmin().catch { }.collect { list ->
@@ -738,6 +782,10 @@ class PnpPayViewModel(
         }
         val activeUid = prefs.activeUserId
         if (prefs.isAuthenticated && !activeUid.isNullOrBlank()) {
+          if (firestoreRepo != null && runCatching { Firebase.auth.currentUser == null }.getOrDefault(false)) {
+            repo.saveActiveSession(null, false)
+            return@collect
+          }
           if (activeFirebaseUid == null && (_uiState.value.activeUserId != activeUid || !_uiState.value.isAuthenticated)) {
             val restored = authService.restoreAccountByUserId(activeUid)
             if (restored != null) {
@@ -951,6 +999,10 @@ class PnpPayViewModel(
     fullMobile: String,
     onResult: (Boolean, String?) -> Unit,
   ) {
+    if (!isNetworkOnline()) {
+      onResult(false, null)
+      return
+    }
     val normalized = AuthCrypto.normalizeMobileNumber(fullMobile)
     if (normalized == null) {
       onResult(false, null)
@@ -967,6 +1019,7 @@ class PnpPayViewModel(
     purpose: OtpPurpose = OtpPurpose.LOGIN,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       when (val result = authService.requestOtp(fullMobile, purpose)) {
         is OtpSendResult.Sent -> {
@@ -1021,6 +1074,7 @@ class PnpPayViewModel(
     puzzleAnswer: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     val state = _uiState.value
     val normalized = AuthCrypto.normalizeMobileNumber(fullMobile)
     if (normalized == null) {
@@ -1042,6 +1096,7 @@ class PnpPayViewModel(
     otpCode: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     val normalized = AuthCrypto.normalizeMobileNumber(fullMobile)
     if (normalized == null) {
       onDone(false, "Enter a valid mobile number.")
@@ -1102,6 +1157,7 @@ class PnpPayViewModel(
     confirmPassword: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     val normalized = AuthCrypto.normalizeMobileNumber(fullMobile)
     val state = _uiState.value
     val token = state.forgotPasswordResetToken
@@ -1140,6 +1196,7 @@ class PnpPayViewModel(
     puzzleAnswer: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     val normalized = AuthCrypto.normalizeMobileNumber(fullMobile)
     val state = _uiState.value
     if (normalized == null) {
@@ -1185,6 +1242,7 @@ class PnpPayViewModel(
     puzzleAnswer: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     val normalized = AuthCrypto.normalizeMobileNumber(fullMobile)
     val state = _uiState.value
     if (normalized == null) {
@@ -1231,6 +1289,7 @@ class PnpPayViewModel(
     onAlreadyExists: (String) -> Unit = {},
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     val cleanName = fullName.trim()
     val normalized = AuthCrypto.normalizeMobileNumber(fullMobile)
     val state = _uiState.value
@@ -1307,6 +1366,7 @@ class PnpPayViewModel(
         isAuthenticated = false,
         activeUserId = "",
         registeredMobile = state.registeredMobile,
+        isOnline = state.isOnline,
         isSmsOtpConfigured = authService.isSmsOtpConfigured,
         isWalletBackendConfigured = walletService.isBackendConfigured,
         otpStatusMessage =
@@ -1318,6 +1378,7 @@ class PnpPayViewModel(
   }
 
   fun setPreferredCurrency(currency: CurrencyType) {
+    if (!isNetworkOnline()) return
     _uiState.update { it.copy(preferredCurrency = currency) }
     viewModelScope.launch {
       prefsRepository?.savePreferredCurrency(currency)
@@ -1743,6 +1804,7 @@ class PnpPayViewModel(
     requestId: String = "rdm-${System.currentTimeMillis()}-${idSeq.getAndIncrement()}",
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       redemptionMutex.withLock {
         val state = _uiState.value
@@ -1844,6 +1906,7 @@ class PnpPayViewModel(
     requestId: String = "crdm-${System.currentTimeMillis()}-${idSeq.getAndIncrement()}",
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       redemptionMutex.withLock {
         val state = _uiState.value
@@ -1946,6 +2009,7 @@ class PnpPayViewModel(
     deductedFromWallet: Boolean = false,
     onDone: (Boolean, String, BuyOrderRecord?) -> Unit = { _, _, _ -> },
   ) {
+    if (!requireOnline { onDone(false, it, null) }) return
     if (!totalPriceInr.isFinite() || totalPriceInr <= 0.0) {
       onDone(false, "Buy order amount must be greater than ₹0.", null)
       return
@@ -2119,6 +2183,7 @@ class PnpPayViewModel(
     reason: String = "Order Failed",
     onDone: (Boolean, String) -> Unit = { _, _ -> },
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       pointsMutex.withLock {
         val state = _uiState.value
@@ -2186,9 +2251,10 @@ class PnpPayViewModel(
   }
 
   fun resetTeamData(onDone: (Boolean, String) -> Unit) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       val state = _uiState.value
-      if (state.accountRole != AccountRole.OWNER) {
+      if (!state.isOwnerAdmin) {
         onDone(false, "Unauthorized: Only the platform Owner can reset Team data.")
         return@launch
       }
@@ -2209,6 +2275,7 @@ class PnpPayViewModel(
   }
 
   fun requestDepositPreview(amountInr: Double, methodLabel: String, onDone: (String) -> Unit) {
+    if (!requireOnline(onDone)) return
     viewModelScope.launch {
       setLoading(true, "Validating deposit request...")
       delay(450L)
@@ -2305,6 +2372,7 @@ class PnpPayViewModel(
     amountUsdt: Double,
     onDone: (Boolean, String, UsdtDepositRecord?) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it, null) }) return
     if (!amountUsdt.isFinite() || amountUsdt < MINIMUM_USDT_DEPOSIT) {
       onDone(false, MINIMUM_USDT_DEPOSIT_ERROR, null)
       return
@@ -2395,6 +2463,7 @@ class PnpPayViewModel(
     screenshotUri: String?,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     if (!amountUsdt.isFinite() || amountUsdt < MINIMUM_USDT_DEPOSIT) {
       onDone(false, MINIMUM_USDT_DEPOSIT_ERROR)
       return
@@ -2808,6 +2877,7 @@ class PnpPayViewModel(
     depositId: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     val target = _uiState.value.usdtDeposits.firstOrNull { it.id == depositId } ?: return
     val hash = target.txHash?.trim().orEmpty()
     if (hash.isEmpty()) {
@@ -3000,6 +3070,7 @@ class PnpPayViewModel(
     txHash: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     if (!amountUsdt.isFinite() || amountUsdt < MINIMUM_USDT_DEPOSIT) {
       onDone(false, MINIMUM_USDT_DEPOSIT_ERROR)
       return
@@ -3218,6 +3289,7 @@ class PnpPayViewModel(
   }
 
   fun requestWithdrawalPreview(amountInr: Double, targetUpi: String, onDone: (String) -> Unit) {
+    if (!requireOnline(onDone)) return
     if (!isValidWithdrawalAmount(amountInr)) {
       onDone(MINIMUM_WITHDRAWAL_ERROR)
       return
@@ -3233,6 +3305,7 @@ class PnpPayViewModel(
   }
 
   fun refreshWallet(onDone: (Boolean, String) -> Unit = { _, _ -> }) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       val state = _uiState.value
       setLoading(true, "Refreshing wallet...")
@@ -3275,6 +3348,7 @@ class PnpPayViewModel(
     transactionId: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       val state = _uiState.value
       setLoading(true, "Verifying deposit status...")
@@ -3360,6 +3434,7 @@ class PnpPayViewModel(
     rawUpiId: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       val state = _uiState.value
       setLoading(true, "Saving ${provider.displayName} UPI...")
@@ -3410,6 +3485,7 @@ class PnpPayViewModel(
     upiAccountId: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       val state = _uiState.value
       setLoading(true, "Removing UPI ID...")
@@ -3452,6 +3528,7 @@ class PnpPayViewModel(
     enabled: Boolean,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       val state = _uiState.value
       val target = state.upiAccounts.firstOrNull { it.id == upiAccountId }
@@ -3496,6 +3573,7 @@ class PnpPayViewModel(
     upiAccountId: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       val state = _uiState.value
       val target = state.upiAccounts.firstOrNull { it.id == upiAccountId }
@@ -3571,6 +3649,7 @@ class PnpPayViewModel(
     onRedirectUrl: (String) -> Unit,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       val state = _uiState.value
       setLoading(true, "Preparing Pay In...")
@@ -3650,6 +3729,7 @@ class PnpPayViewModel(
     requestId: String = "wdr-${System.currentTimeMillis()}-${idSeq.getAndIncrement()}",
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     if (!isValidWithdrawalAmount(amountInr)) {
       onDone(false, MINIMUM_WITHDRAWAL_ERROR)
       return
@@ -3887,6 +3967,7 @@ class PnpPayViewModel(
     requestId: String = "pwdr-${System.currentTimeMillis()}-${idSeq.getAndIncrement()}",
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     val cleanDestination = destination.trim()
     val preState = _uiState.value
     when (
@@ -4435,6 +4516,7 @@ class PnpPayViewModel(
   }
 
   fun createNewPreviewOrder(amountInr: Double, onCreated: (String) -> Unit) {
+    if (!requireOnline(onCreated)) return
     if (!amountInr.isFinite() || amountInr < 100.0 || amountInr > 100000.0) {
       onCreated("Enter an amount between ₹100 and ₹1,00,000.")
       return
@@ -4531,6 +4613,7 @@ class PnpPayViewModel(
   }
 
   fun receivePaymentSectionOrder(paymentOrder: PaymentSectionOrder, onDone: (String) -> Unit) {
+    if (!requireOnline(onDone)) return
     val nowMs = nowMillis()
     val stateSnapshot = _uiState.value
     val recentDuplicate =
@@ -4622,8 +4705,9 @@ class PnpPayViewModel(
     payoutUpi: String,
     onDone: (String) -> Unit = {},
   ) {
-    if (!_uiState.value.isReferralAdminAuthorized) {
-      onDone("Bank and payout details are locked. Only an authorized administrator can update bank details.")
+    if (!requireOnline(onDone)) return
+    if (!_uiState.value.isOwnerAdmin) {
+      onDone("Bank and payout details are locked. Only the primary owner administrator can update bank details.")
       return
     }
     val cleanWallet = payoutWallet.trim()
@@ -4680,6 +4764,7 @@ class PnpPayViewModel(
   }
 
   fun attachOrderReceipt(orderCode: String, uriString: String?, useSample: Boolean) {
+    if (!isNetworkOnline()) return
     val nowMs = nowMillis()
     var expiredAny = false
     var updatedAny = false
@@ -4782,6 +4867,7 @@ class PnpPayViewModel(
     newWalletName: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     val cleanName = newWalletName.trim().take(128)
     if (cleanName.isEmpty()) {
       onDone(false, "Please enter or select a valid UPI application name.")
@@ -4848,6 +4934,7 @@ class PnpPayViewModel(
     sourceUri: Uri,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       inrOrderMutex.withLock {
         val nowMs = nowMillis()
@@ -4973,6 +5060,7 @@ class PnpPayViewModel(
   }
 
   fun cancelOrder(orderCode: String, onDone: (String) -> Unit) {
+    if (!requireOnline(onDone)) return
     viewModelScope.launch {
       setLoading(true, "Cancelling order...")
       delay(350L)
@@ -5092,6 +5180,7 @@ class PnpPayViewModel(
   }
 
   fun continueOrderPreview(orderCode: String, onDone: (String) -> Unit) {
+    if (!requireOnline(onDone)) return
     viewModelScope.launch {
       inrOrderMutex.withLock {
         val preNowMs = nowMillis()
@@ -5228,6 +5317,7 @@ class PnpPayViewModel(
   }
 
   fun receiveCashbackOffer(offerId: String, onDone: (String) -> Unit) {
+    if (!requireOnline(onDone)) return
     val offer = _uiState.value.cashbackOffers.firstOrNull { it.id == offerId } ?: return
     val totalAmount = (offer.orderAmountInr * offer.selectedQuantity).roundToTwoDecimals()
     val totalPreviewReward = calculateCashbackReward(totalAmount)
@@ -5307,6 +5397,7 @@ class PnpPayViewModel(
   }
 
   fun cancelCashbackClaim(offerId: String, onDone: (String) -> Unit) {
+    if (!requireOnline(onDone)) return
     _uiState.update { state ->
       val updated =
         state.cashbackOffers.map { item ->
@@ -5319,6 +5410,7 @@ class PnpPayViewModel(
   }
 
   fun confirmCashbackBatch(onDone: (String) -> Unit) {
+    if (!requireOnline(onDone)) return
     val activeOffers = _uiState.value.cashbackOffers.filter { it.isClaimed }
     val targetOffer = activeOffers.firstOrNull() ?: _uiState.value.cashbackOffers.firstOrNull()
     if (targetOffer != null) {
@@ -5327,6 +5419,7 @@ class PnpPayViewModel(
   }
 
   fun changeScoreTier(newTier: String, newRate: Double) {
+    if (!isNetworkOnline()) return
     _uiState.update { it.copy(scoreTier = newTier, scoreConversionRate = newRate) }
     viewModelScope.launch {
       prefsRepository?.savePreferredScoreTier(newTier)
@@ -5348,6 +5441,7 @@ class PnpPayViewModel(
     rewardType: RewardType,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       setLoading(true, "Verifying reward claim...")
       val snapshot = _uiState.value
@@ -5467,6 +5561,7 @@ class PnpPayViewModel(
   }
 
   fun rollOutScorePreview(pointsToRollOut: Double, onDone: (String) -> Unit) {
+    if (!requireOnline(onDone)) return
     viewModelScope.launch {
       setLoading(true, "Submitting roll out request...")
       delay(450L)
@@ -5669,6 +5764,7 @@ class PnpPayViewModel(
     securityVerified: Boolean,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       when (
         val res =
@@ -5688,6 +5784,7 @@ class PnpPayViewModel(
   }
 
   fun saveVerifiedUpiDetail(upiId: String, providerName: String = "UPI", onDone: (Boolean, String) -> Unit) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       when (val res = marketplaceCoordinator.saveVerifiedUpiDetail(upiId, providerName)) {
         is EngineResult.Success -> onDone(true, res.message)
@@ -5704,6 +5801,7 @@ class PnpPayViewModel(
     screenshotUri: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       when (
         val res =
@@ -5732,6 +5830,7 @@ class PnpPayViewModel(
     qrPayload: String = "",
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       when (
         val res =
@@ -5774,6 +5873,7 @@ class PnpPayViewModel(
   }
 
   fun claimPublicOrder(orderId: String, onDone: (Boolean, String) -> Unit) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       when (val res = marketplaceCoordinator.claimPublicOrder(orderId)) {
         is EngineResult.Success -> onDone(true, res.message)
@@ -5789,6 +5889,7 @@ class PnpPayViewModel(
     screenshotUri: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
       when (
         val res =
@@ -5806,6 +5907,11 @@ class PnpPayViewModel(
   }
 
   fun adminApproveDeposit(depositId: String, onDone: (Boolean, String) -> Unit) {
+    if (!requireOnline { onDone(false, it) }) return
+    if (!_uiState.value.isOwnerAdmin) {
+      onDone(false, "Unauthorized: Owner privileges required to approve deposits and edit wallet balances.")
+      return
+    }
     viewModelScope.launch {
       when (val res = marketplaceCoordinator.adminApproveDeposit(depositId)) {
         is EngineResult.Success -> {
@@ -5836,6 +5942,11 @@ class PnpPayViewModel(
   }
 
   fun adminRejectDeposit(depositId: String, reason: String, onDone: (Boolean, String) -> Unit) {
+    if (!requireOnline { onDone(false, it) }) return
+    if (!_uiState.value.isOwnerAdmin) {
+      onDone(false, "Unauthorized: Owner privileges required to reject deposits.")
+      return
+    }
     viewModelScope.launch {
       when (val res = marketplaceCoordinator.adminRejectDeposit(depositId, reason)) {
         is EngineResult.Success -> {
@@ -5866,6 +5977,11 @@ class PnpPayViewModel(
   }
 
   fun adminApproveManagedWithdrawal(withdrawalId: String, onDone: (Boolean, String) -> Unit) {
+    if (!requireOnline { onDone(false, it) }) return
+    if (!_uiState.value.isOwnerAdmin) {
+      onDone(false, "Unauthorized: Owner privileges required for withdrawal approval.")
+      return
+    }
     viewModelScope.launch {
       when (val res = marketplaceCoordinator.adminApproveWithdrawal(withdrawalId)) {
         is EngineResult.Success -> {
@@ -5896,6 +6012,11 @@ class PnpPayViewModel(
   }
 
   fun adminRejectManagedWithdrawal(withdrawalId: String, reason: String, onDone: (Boolean, String) -> Unit) {
+    if (!requireOnline { onDone(false, it) }) return
+    if (!_uiState.value.isOwnerAdmin) {
+      onDone(false, "Unauthorized: Owner privileges required for withdrawal rejection and refunds.")
+      return
+    }
     viewModelScope.launch {
       when (val res = marketplaceCoordinator.adminRejectWithdrawal(withdrawalId, reason)) {
         is EngineResult.Success -> {
@@ -5930,6 +6051,11 @@ class PnpPayViewModel(
     transactionId: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
+    if (!_uiState.value.isOwnerAdmin) {
+      onDone(false, "Unauthorized: Owner privileges required for withdrawal completion and deductions.")
+      return
+    }
     viewModelScope.launch {
       when (val res = marketplaceCoordinator.adminCompleteWithdrawal(withdrawalId, transactionId)) {
         is EngineResult.Success -> {
@@ -5965,6 +6091,11 @@ class PnpPayViewModel(
     rejectionReason: String = "",
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
+    if (!_uiState.value.isOwnerAdmin) {
+      onDone(false, "Unauthorized: Owner privileges required to verify and settle public order balances.")
+      return
+    }
     viewModelScope.launch {
       when (
         val res =
@@ -6005,6 +6136,11 @@ class PnpPayViewModel(
   }
 
   fun adminToggleUserFreeze(targetUserId: String, freeze: Boolean, onDone: (Boolean, String) -> Unit) {
+    if (!requireOnline { onDone(false, it) }) return
+    if (!_uiState.value.isOwnerAdmin) {
+      onDone(false, "Unauthorized: Owner privileges required to freeze or unfreeze accounts.")
+      return
+    }
     viewModelScope.launch {
       when (val res = marketplaceCoordinator.adminToggleUserFreeze(targetUserId, freeze)) {
         is EngineResult.Success -> onDone(true, res.message)
@@ -6014,6 +6150,11 @@ class PnpPayViewModel(
   }
 
   fun adminUpdateAppConfiguration(newConfig: AppConfiguration, onDone: (Boolean, String) -> Unit) {
+    if (!requireOnline { onDone(false, it) }) return
+    if (!_uiState.value.isOwnerAdmin) {
+      onDone(false, "Unauthorized: Owner privileges required for global and crypto configuration changes.")
+      return
+    }
     viewModelScope.launch {
       when (val res = marketplaceCoordinator.adminUpdateConfiguration(newConfig)) {
         is EngineResult.Success -> onDone(true, res.message)
@@ -6184,9 +6325,10 @@ class PnpPayViewModel(
     reason: String = "",
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     val state = _uiState.value
-    if (!state.isReferralAdminAuthorized) {
-      onDone(false, "Unauthorized admin action.")
+    if (!state.isOwnerAdmin) {
+      onDone(false, "Unauthorized: Owner privileges required to approve or reject referral bonuses.")
       return
     }
     viewModelScope.launch {
@@ -6233,9 +6375,10 @@ class PnpPayViewModel(
     reason: String,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     val state = _uiState.value
-    if (!state.isReferralAdminAuthorized) {
-      onDone(false, "Unauthorized admin action.")
+    if (!state.isOwnerAdmin) {
+      onDone(false, "Unauthorized: Owner privileges required for referral compliance changes.")
       return
     }
     viewModelScope.launch {
@@ -6274,6 +6417,7 @@ class PnpPayViewModel(
     editingWalletId: String? = null,
     onDone: (Boolean, String) -> Unit,
   ) {
+    if (!requireOnline { onDone(false, it) }) return
     val cleanAddress = rawAddress.trim()
     val cleanLabel = label.trim().take(48)
     if (!isValidUsdtWithdrawalAddress(cleanAddress, network)) {
@@ -6331,6 +6475,7 @@ class PnpPayViewModel(
   }
 
   fun deleteUsdtWallet(walletId: String, onDone: (Boolean, String) -> Unit) {
+    if (!requireOnline { onDone(false, it) }) return
     val target = _uiState.value.usdtWallets.firstOrNull { it.id == walletId }
     if (target == null) {
       onDone(false, "USDT wallet not found.")
@@ -6352,6 +6497,7 @@ class PnpPayViewModel(
     rawOrderCode: String,
     onResult: (AdminOrderSearchResult?, String?) -> Unit,
   ) {
+    if (!requireOnline { onResult(null, it) }) return
     val state = _uiState.value
     if (!state.isReferralAdminAuthorized) {
       onResult(null, "Unauthorized: Admin access required.")
@@ -6524,6 +6670,7 @@ class PnpPayViewModel(
     private val firestoreRepo: PnpFirestoreRepository? = null,
     private val marketplaceRepo: PnpMarketplaceFirestoreRepository? = null,
     private val proofImageStorage: ProofImageStorage? = null,
+    private val connectivityFlow: StateFlow<Boolean>? = null,
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -6532,6 +6679,7 @@ class PnpPayViewModel(
         firestoreRepo = firestoreRepo,
         marketplaceRepo = marketplaceRepo,
         proofImageStorage = proofImageStorage,
+        connectivityFlow = connectivityFlow,
       ) as T
     }
   }

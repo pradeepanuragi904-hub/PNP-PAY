@@ -62,6 +62,7 @@ import com.example.model.DepositRequest
 import com.example.model.DepositStatus
 import com.example.model.ManagedWithdrawalRequest
 import com.example.model.ManagedWithdrawalStatus
+import com.example.model.OFFLINE_ERROR_MESSAGE
 import com.example.model.OrderIdGenerator
 import com.example.model.OrderPaymentTransaction
 import com.example.model.PaymentTransactionStatus
@@ -251,6 +252,11 @@ fun AdminPanelScreen(
               Spacer(modifier = Modifier.height(10.dp))
               Button(
                 onClick = {
+                  if (!state.isOnline) {
+                    orderSearchError = OFFLINE_ERROR_MESSAGE
+                    onShowMessage(OFFLINE_ERROR_MESSAGE)
+                    return@Button
+                  }
                   val normalized = OrderIdGenerator.normalize(orderQueryInput)
                   orderQueryInput = normalized
                   if (!OrderIdGenerator.isValidOrderCode(normalized)) {
@@ -435,6 +441,11 @@ fun AdminPanelScreen(
               }
             }
           }
+          if (!state.isOwnerAdmin) {
+            item {
+              AdminOwnerOnlyNoticeCard()
+            }
+          }
           if (filteredWithdrawals.isEmpty()) {
             item {
               AdminEmptyCard("No withdrawal records match the current filter.")
@@ -443,6 +454,7 @@ fun AdminPanelScreen(
             items(filteredWithdrawals, key = { it.id }) { withdrawal ->
               AdminWithdrawalCard(
                 withdrawal = withdrawal,
+                canManageFinancials = state.isOwnerAdmin,
                 onApprove = {
                   onApproveWithdrawal(withdrawal.id) { _, msg -> onShowMessage(msg) }
                 },
@@ -486,6 +498,11 @@ fun AdminPanelScreen(
           contentPadding = PaddingValues(16.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+          if (!state.isOwnerAdmin) {
+            item {
+              AdminOwnerOnlyNoticeCard()
+            }
+          }
           item {
             Text(
               text = "Pending Deposits (${pendingDeposits.size})",
@@ -499,6 +516,7 @@ fun AdminPanelScreen(
             items(pendingDeposits, key = { it.id }) { dep ->
               AdminDepositOperationCard(
                 deposit = dep,
+                canManageFinancials = state.isOwnerAdmin,
                 onApprove = { onApproveDeposit(dep.id) { _, msg -> onShowMessage(msg) } },
                 onReject = {
                   rejectDepositTargetId = dep.id
@@ -523,6 +541,7 @@ fun AdminPanelScreen(
             items(pendingPublicPayments, key = { it.id }) { ptx ->
               AdminPublicPaymentCard(
                 tx = ptx,
+                canManageFinancials = state.isOwnerAdmin,
                 onApprove = { onVerifyPublicPayment(ptx.id, true, "") { _, msg -> onShowMessage(msg) } },
                 onReject = {
                   onVerifyPublicPayment(ptx.id, false, "Payment proof could not be verified") { _, msg ->
@@ -547,6 +566,7 @@ fun AdminPanelScreen(
             items(reviewableReferrals, key = { it.referralId }) { ref ->
               AdminReferralOperationCard(
                 referral = ref,
+                canManageFinancials = state.isOwnerAdmin,
                 onApprove = { onReviewReferral(ref.referralId, true, "") { _, msg -> onShowMessage(msg) } },
                 onReject = {
                   onReviewReferral(ref.referralId, false, "Rejected by admin") { _, msg -> onShowMessage(msg) }
@@ -816,6 +836,7 @@ private fun AdminRewardCard(reward: RewardHistoryRecord) {
 @Composable
 private fun AdminWithdrawalCard(
   withdrawal: ManagedWithdrawalRequest,
+  canManageFinancials: Boolean,
   onApprove: () -> Unit,
   onRejectClick: () -> Unit,
   onCompleteClick: () -> Unit,
@@ -883,7 +904,7 @@ private fun AdminWithdrawalCard(
       withdrawal.status != ManagedWithdrawalStatus.SUCCESS &&
         withdrawal.status != ManagedWithdrawalStatus.REJECTED
 
-    if (canApprove || canReject || canComplete) {
+    if (canManageFinancials && (canApprove || canReject || canComplete)) {
       Spacer(modifier = Modifier.height(10.dp))
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (canApprove) {
@@ -922,6 +943,7 @@ private fun AdminWithdrawalCard(
 @Composable
 private fun AdminDepositOperationCard(
   deposit: DepositRequest,
+  canManageFinancials: Boolean,
   onApprove: () -> Unit,
   onReject: () -> Unit,
 ) {
@@ -938,26 +960,28 @@ private fun AdminDepositOperationCard(
     AdminKeyValueRow("User", "${deposit.userName} (${deposit.userId})")
     AdminKeyValueRow("Method", deposit.paymentMethod)
     AdminKeyValueRow("TXN ID", deposit.transactionId, mono = true)
-    Spacer(modifier = Modifier.height(10.dp))
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      Button(
-        onClick = onApprove,
-        colors = ButtonDefaults.buttonColors(containerColor = PnpSuccess, contentColor = PnpWhite),
-        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_dep_approve_${deposit.id}"),
-      ) {
-        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(modifier = Modifier.width(4.dp))
-        Text("Approve")
-      }
-      OutlinedButton(
-        onClick = onReject,
-        border = BorderStroke(1.dp, PnpError),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpError),
-        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_dep_reject_${deposit.id}"),
-      ) {
-        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(modifier = Modifier.width(4.dp))
-        Text("Reject")
+    if (canManageFinancials) {
+      Spacer(modifier = Modifier.height(10.dp))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+          onClick = onApprove,
+          colors = ButtonDefaults.buttonColors(containerColor = PnpSuccess, contentColor = PnpWhite),
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_dep_approve_${deposit.id}"),
+        ) {
+          Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(4.dp))
+          Text("Approve")
+        }
+        OutlinedButton(
+          onClick = onReject,
+          border = BorderStroke(1.dp, PnpError),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpError),
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_dep_reject_${deposit.id}"),
+        ) {
+          Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(4.dp))
+          Text("Reject")
+        }
       }
     }
   }
@@ -966,6 +990,7 @@ private fun AdminDepositOperationCard(
 @Composable
 private fun AdminPublicPaymentCard(
   tx: OrderPaymentTransaction,
+  canManageFinancials: Boolean,
   onApprove: () -> Unit,
   onReject: () -> Unit,
 ) {
@@ -982,22 +1007,24 @@ private fun AdminPublicPaymentCard(
     AdminKeyValueRow("Payer", "${tx.payerUserName} (${tx.payerUserId})")
     AdminKeyValueRow("Receiver", "${tx.receiverUserName} (${tx.receiverUserId})")
     AdminKeyValueRow("TXN ID", tx.transactionId, mono = true)
-    Spacer(modifier = Modifier.height(10.dp))
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      Button(
-        onClick = onApprove,
-        colors = ButtonDefaults.buttonColors(containerColor = PnpSuccess, contentColor = PnpWhite),
-        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_ptx_approve_${tx.id}"),
-      ) {
-        Text("Verify & Settle")
-      }
-      OutlinedButton(
-        onClick = onReject,
-        border = BorderStroke(1.dp, PnpError),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpError),
-        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_ptx_reject_${tx.id}"),
-      ) {
-        Text("Reject")
+    if (canManageFinancials) {
+      Spacer(modifier = Modifier.height(10.dp))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+          onClick = onApprove,
+          colors = ButtonDefaults.buttonColors(containerColor = PnpSuccess, contentColor = PnpWhite),
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_ptx_approve_${tx.id}"),
+        ) {
+          Text("Verify & Settle")
+        }
+        OutlinedButton(
+          onClick = onReject,
+          border = BorderStroke(1.dp, PnpError),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpError),
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_ptx_reject_${tx.id}"),
+        ) {
+          Text("Reject")
+        }
       }
     }
   }
@@ -1006,6 +1033,7 @@ private fun AdminPublicPaymentCard(
 @Composable
 private fun AdminReferralOperationCard(
   referral: ReferralRecord,
+  canManageFinancials: Boolean,
   onApprove: () -> Unit,
   onReject: () -> Unit,
 ) {
@@ -1024,24 +1052,46 @@ private fun AdminReferralOperationCard(
     if (referral.suspiciousFlag) {
       AdminKeyValueRow("Flagged", referral.suspiciousReason.ifBlank { "Flagged" })
     }
-    Spacer(modifier = Modifier.height(10.dp))
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      Button(
-        onClick = onApprove,
-        colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = PnpWhite),
-        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_ref_approve_${referral.referralId}"),
-      ) {
-        Text("Approve Bonus")
-      }
-      OutlinedButton(
-        onClick = onReject,
-        border = BorderStroke(1.dp, PnpError),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpError),
-        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_ref_reject_${referral.referralId}"),
-      ) {
-        Text("Reject")
+    if (canManageFinancials) {
+      Spacer(modifier = Modifier.height(10.dp))
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+          onClick = onApprove,
+          colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = PnpWhite),
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_ref_approve_${referral.referralId}"),
+        ) {
+          Text("Approve Bonus")
+        }
+        OutlinedButton(
+          onClick = onReject,
+          border = BorderStroke(1.dp, PnpError),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpError),
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_ref_reject_${referral.referralId}"),
+        ) {
+          Text("Reject")
+        }
       }
     }
+  }
+}
+
+@Composable
+private fun AdminOwnerOnlyNoticeCard() {
+  PnpCard(useTurquoiseTheme = true, modifier = Modifier.testTag("admin_owner_only_notice")) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Icon(Icons.Default.Lock, contentDescription = "Owner permission required", tint = PnpPending)
+      Text(
+        text = "Owner-Only Financial Controls",
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+        color = TurqTextPrimary,
+      )
+    }
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+      text = "Wallet balance adjustments, payout approvals, money deductions, and crypto controls require Owner privileges.",
+      style = MaterialTheme.typography.bodySmall,
+      color = TurqTextSecondary,
+    )
   }
 }
 

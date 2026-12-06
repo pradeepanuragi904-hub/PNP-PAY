@@ -46,18 +46,32 @@ class PnpMarketplaceFirestoreRepository(private val db: FirebaseFirestore) {
   private fun publicOrdersCol() = db.collection("publicOrders")
   private fun payTxCol() = db.collection("paymentTransactions")
   private fun ledgerCol() = db.collection("walletLedger")
+  private fun adminsCol() = db.collection("admins")
   private fun adminUsersCol() = db.collection("adminUsers")
   private fun approvalsCol() = db.collection("adminApprovals")
   private fun auditCol() = db.collection("auditLogs")
   private fun providerEventsCol() = db.collection("paymentProviderEvents")
   private fun configDoc() = db.collection("appConfiguration").document("global_config")
 
-  suspend fun checkIsAdminRecord(uid: String): Boolean {
-    return runCatching {
-      val doc = adminUsersCol().document(uid).get().await()
-      doc.exists() && (doc.getBoolean("isActive") ?: true)
-    }.getOrDefault(false)
+  suspend fun resolveAdminRole(uid: String): AccountRole? {
+    val cleanUid = uid.trim()
+    if (cleanUid.isEmpty()) return null
+    val adminDoc = runCatching { adminUsersCol().document(cleanUid).get().await() }.getOrNull()
+    val fallbackDoc =
+      if (adminDoc?.exists() == true) null
+      else runCatching { adminsCol().document(cleanUid).get().await() }.getOrNull()
+    val resolvedDoc =
+      when {
+        adminDoc?.exists() == true -> adminDoc
+        fallbackDoc?.exists() == true -> fallbackDoc
+        else -> null
+      } ?: return null
+    if (resolvedDoc.getBoolean("isActive") == false) return null
+    val rawRole = resolvedDoc.getString("role")?.trim()?.uppercase(java.util.Locale.US).orEmpty()
+    return if (rawRole == AccountRole.OWNER.name) AccountRole.OWNER else AccountRole.ADMIN
   }
+
+  suspend fun checkIsAdminRecord(uid: String): Boolean = resolveAdminRole(uid) != null
 
   fun observeAppConfig(): Flow<AppConfiguration> =
     flow {

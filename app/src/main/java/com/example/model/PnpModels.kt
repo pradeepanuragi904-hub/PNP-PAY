@@ -1161,6 +1161,7 @@ data class PnpUiState(
   val auditLogs: List<AuditLogEntry> = emptyList(),
   val paymentProviderEvents: List<PaymentProviderEvent> = emptyList(),
   val userDirectory: List<PlatformUserDirectoryEntry> = emptyList(),
+  val isOnline: Boolean = true,
 ) {
   val activeOrder: DemoOrder?
     get() = orders.getOrNull(activeOrderIndex) ?: orders.firstOrNull()
@@ -1179,7 +1180,12 @@ data class PnpUiState(
 
   val isReferralAdminAuthorized: Boolean
     get() = com.example.model.isReferralAdminAuthorized(accountRole, adminEmail)
+
+  val isOwnerAdmin: Boolean
+    get() = com.example.model.isOwnerAdminAuthorized(accountRole, adminEmail)
 }
+
+const val OFFLINE_ERROR_MESSAGE = "No internet connection. Please connect to the internet and try again."
 
 const val REFERRAL_BONUS_INR = 400.0
 const val REFERRAL_DEPOSIT_TARGET_INR = 10000.0
@@ -1290,6 +1296,12 @@ fun computeReferralRemainingDepositInr(
 
 fun isReferralAdminAuthorized(role: AccountRole, email: String?): Boolean {
   if (role == AccountRole.ADMIN || role == AccountRole.OWNER) return true
+  val cleanEmail = email?.trim()?.lowercase(Locale.US).orEmpty()
+  return cleanEmail.isNotEmpty() && cleanEmail == PRIMARY_ADMIN_EMAIL
+}
+
+fun isOwnerAdminAuthorized(role: AccountRole, email: String?): Boolean {
+  if (role == AccountRole.OWNER) return true
   val cleanEmail = email?.trim()?.lowercase(Locale.US).orEmpty()
   return cleanEmail.isNotEmpty() && cleanEmail == PRIMARY_ADMIN_EMAIL
 }

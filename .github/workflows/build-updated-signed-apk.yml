@@ -1,0 +1,266 @@
+name: Build Updated Signed Release APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-updated-signed-apk:
+    name: Build Updated Signed Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Validate required signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          for secret_name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!secret_name:-}" ]; then
+              echo "::error::Required repository secret '${secret_name}' is missing or empty."
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+          echo "All required signing secrets are present."
+
+      - name: Restore and verify existing upload keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYSTORE_FILE="${GITHUB_WORKSPACE}/upload-keystore.jks"
+          rm -f "$KEYSTORE_FILE"
+
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+
+          if [ ! -f "$KEYSTORE_FILE" ] || [ ! -s "$KEYSTORE_FILE" ]; then
+            rm -f "$KEYSTORE_FILE"
+            echo "::error::Failed to decode ANDROID_KEYSTORE_BASE64 into upload-keystore.jks."
+            exit 1
+          fi
+
+          KEYTOOL_BIN="${JAVA_HOME:-}/bin/keytool"
+          if [ ! -x "$KEYTOOL_BIN" ]; then
+            KEYTOOL_BIN="$(command -v keytool || true)"
+          fi
+          if [ -z "$KEYTOOL_BIN" ] || [ ! -x "$KEYTOOL_BIN" ]; then
+            rm -f "$KEYSTORE_FILE"
+            echo "::error::keytool executable was not found."
+            exit 1
+          fi
+
+          if ! "$KEYTOOL_BIN" -list \
+            -keystore "$KEYSTORE_FILE" \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -alias "$ANDROID_KEY_ALIAS" >/dev/null 2>&1; then
+            rm -f "$KEYSTORE_FILE"
+            echo "::error::Decoded upload-keystore.jks could not be opened with the configured password or key alias."
+            exit 1
+          fi
+
+          echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
+          echo "Restored and verified upload keystore."
+
+      - name: Detect Android application module and version
+        id: app_info
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_BUILD_FILE=""
+          for candidate in */build.gradle.kts */build.gradle; do
+            if [ -f "$candidate" ] && grep -Eq 'android\.application|com\.android\.application' "$candidate"; then
+              APP_BUILD_FILE="$candidate"
+              break
+            fi
+          done
+
+          if [ -z "$APP_BUILD_FILE" ]; then
+            echo "::error::Could not detect an Android application module."
+            exit 1
+          fi
+
+          APP_MODULE="${APP_BUILD_FILE%%/*}"
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=?\s*([0-9]+).*/\1/p' "$APP_BUILD_FILE" | head -n 1)"
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=?\s*"([^"]+)".*/\1/p' "$APP_BUILD_FILE" | head -n 1)"
+
+          if [ -z "$VERSION_CODE" ] || [ -z "$VERSION_NAME" ]; then
+            echo "::error::Could not extract versionCode and versionName from ${APP_BUILD_FILE}."
+            exit 1
+          fi
+
+          {
+            echo "module=${APP_MODULE}"
+            echo "version_code=${VERSION_CODE}"
+            echo "version_name=${VERSION_NAME}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Detected module ':${APP_MODULE}' (versionName=${VERSION_NAME}, versionCode=${VERSION_CODE})."
+
+      - name: Build signed release APK
+        env:
+          KEYSTORE_PATH: ${{ env.ANDROID_KEYSTORE_PATH }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f "./gradlew" ]; then
+            echo "::error::Gradle wrapper (./gradlew) not found in repository root."
+            exit 1
+          fi
+          chmod +x ./gradlew
+          ./gradlew assembleRelease --stacktrace --no-daemon \
+            -Pandroid.injected.signing.store.file="$ANDROID_KEYSTORE_PATH" \
+            -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
+
+      - name: Verify release APK cryptographic signature
+        id: verify_apk
+        env:
+          APP_MODULE: ${{ steps.app_info.outputs.module }}
+          VERSION_NAME: ${{ steps.app_info.outputs.version_name }}
+          VERSION_CODE: ${{ steps.app_info.outputs.version_code }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          RELEASE_DIR="${APP_MODULE}/build/outputs/apk/release"
+          if [ ! -d "$RELEASE_DIR" ]; then
+            echo "::error::Release APK output directory not found at ${RELEASE_DIR}."
+            exit 1
+          fi
+
+          APK_PATH="$(find "$RELEASE_DIR" -maxdepth 2 -type f -name '*.apk' ! -name '*-unsigned.apk' | sort | head -n 1 || true)"
+          if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
+            echo "::error::No signed release APK found under ${RELEASE_DIR}."
+            find "${APP_MODULE}/build/outputs/apk" -type f -name '*.apk' -print 2>/dev/null || true
+            exit 1
+          fi
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER_BIN=""
+          if [ -n "$SDK_ROOT" ] && [ -d "${SDK_ROOT}/build-tools" ]; then
+            LATEST_BT="$(ls -1 "${SDK_ROOT}/build-tools" | sort -V | tail -n 1 || true)"
+            if [ -n "$LATEST_BT" ] && [ -x "${SDK_ROOT}/build-tools/${LATEST_BT}/apksigner" ]; then
+              APKSIGNER_BIN="${SDK_ROOT}/build-tools/${LATEST_BT}/apksigner"
+            fi
+          fi
+          if [ -z "$APKSIGNER_BIN" ]; then
+            APKSIGNER_BIN="$(command -v apksigner || true)"
+          fi
+          if [ -z "$APKSIGNER_BIN" ] || [ ! -x "$APKSIGNER_BIN" ]; then
+            echo "::error::Android apksigner tool was not found on the runner."
+            exit 1
+          fi
+
+          "$APKSIGNER_BIN" verify --verbose --print-certs "$APK_PATH"
+
+          STAGING_DIR="${RUNNER_TEMP}/signed-release-apk"
+          mkdir -p "$STAGING_DIR"
+          APK_FILENAME="pnp-pay-v${VERSION_NAME}-b${VERSION_CODE}-release.apk"
+          STAGED_APK="${STAGING_DIR}/${APK_FILENAME}"
+          cp "$APK_PATH" "$STAGED_APK"
+
+          if [ ! -f "$STAGED_APK" ] || [ ! -s "$STAGED_APK" ]; then
+            echo "::error::Failed to stage verified release APK."
+            exit 1
+          fi
+
+          APK_BYTES="$(wc -c < "$STAGED_APK")"
+          echo "Verified signed release APK: ${STAGED_APK} (${APK_BYTES} bytes)"
+
+          {
+            echo "apk_path=${STAGED_APK}"
+            echo "apk_name=${APK_FILENAME}"
+            echo "apk_bytes=${APK_BYTES}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Clean up temporary keystore
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f "${ANDROID_KEYSTORE_PATH:-}" "${GITHUB_WORKSPACE}/upload-keystore.jks"
+
+      - name: Upload signed release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Updated-Signed-Release-APK
+          path: ${{ steps.verify_apk.outputs.apk_path }}
+          if-no-files-found: error
+
+      - name: Create GitHub Release with signed APK
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APK_PATH: ${{ steps.verify_apk.outputs.apk_path }}
+          APK_NAME: ${{ steps.verify_apk.outputs.apk_name }}
+          APK_BYTES: ${{ steps.verify_apk.outputs.apk_bytes }}
+          VERSION_NAME: ${{ steps.app_info.outputs.version_name }}
+          VERSION_CODE: ${{ steps.app_info.outputs.version_code }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
+            echo "::error::Verified signed APK is missing at ${APK_PATH}."
+            exit 1
+          fi
+
+          if [ "${GITHUB_RUN_ATTEMPT}" = "1" ]; then
+            RELEASE_TAG="v${VERSION_NAME}-run-${GITHUB_RUN_NUMBER}"
+          else
+            RELEASE_TAG="v${VERSION_NAME}-run-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          fi
+          RELEASE_TITLE="Signed Release APK v${VERSION_NAME}"
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+
+          cat > "$NOTES_FILE" <<EOF
+          Signed release APK built from commit \`${GITHUB_SHA}\`.
+
+          - **Version Name:** ${VERSION_NAME}
+          - **Version Code:** ${VERSION_CODE}
+          - **APK Asset:** \`${APK_NAME}\` (${APK_BYTES} bytes)
+          - **Signature Verification:** Passed \`apksigner verify\`
+          EOF
+
+          gh release create "$RELEASE_TAG" "$APK_PATH" \
+            --title "$RELEASE_TITLE" \
+            --notes-file "$NOTES_FILE" \
+            --target "$GITHUB_SHA" \
+            --latest
+
+          RELEASE_URL="$(gh release view "$RELEASE_TAG" --json url -q '.url')"
+          {
+            echo "## Signed Release APK v${VERSION_NAME}"
+            echo ""
+            echo "- **Release Tag:** \`${RELEASE_TAG}\`"
+            echo "- **APK Asset:** \`${APK_NAME}\` (${APK_BYTES} bytes)"
+            echo "- **Artifact:** \`Updated-Signed-Release-APK\`"
+            echo "- **GitHub Release:** [Open Release](${RELEASE_URL})"
+          } >> "$GITHUB_STEP_SUMMARY"

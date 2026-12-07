@@ -117,7 +117,6 @@ fun AccountSecurityPopupDialog(
         Modifier
           .fillMaxWidth(0.92f)
           .widthIn(max = 420.dp)
-          .shadow(elevation = 20.dp, shape = cardShape, ambientColor = RoyalPurpleDeep, spotColor = RoyalPurpleDeep)
           .clip(cardShape)
           .background(
             Brush.verticalGradient(
@@ -388,7 +387,6 @@ fun AccountSecurityPopupDialog(
             Modifier
               .fillMaxWidth(0.86f)
               .heightIn(min = 50.dp)
-              .shadow(8.dp, RoundedCornerShape(50))
               .border(2.dp, GoldRimBrush, RoundedCornerShape(50))
               .clip(RoundedCornerShape(50))
               .background(
@@ -444,7 +442,6 @@ fun HighestCommissionPopupDialog(
         Modifier
           .fillMaxWidth(0.92f)
           .widthIn(max = 420.dp)
-          .shadow(elevation = 24.dp, shape = cardShape, ambientColor = Color.Black, spotColor = Color.Black)
           .clip(cardShape)
           .background(
             Brush.verticalGradient(
@@ -1211,14 +1208,8 @@ private fun NeonRateCard(
     shape = RoundedCornerShape(16.dp),
     color = Color.Transparent,
     border = BorderStroke(1.8.dp, borderBrush),
-    shadowElevation = 8.dp,
-    modifier =
-      modifier.shadow(
-        elevation = 10.dp,
-        shape = RoundedCornerShape(16.dp),
-        ambientColor = glowColor.copy(alpha = 0.7f),
-        spotColor = glowColor.copy(alpha = 0.7f),
-      ),
+    shadowElevation = 4.dp,
+    modifier = modifier,
   ) {
     Row(
       modifier =

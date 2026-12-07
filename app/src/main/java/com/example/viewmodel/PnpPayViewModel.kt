@@ -818,6 +818,17 @@ class PnpPayViewModel(
     nowMs: Long,
     decrementUnanchoredByOne: Boolean,
   ): Pair<PnpUiState, Boolean> {
+    val hasActiveOrder = state.orders.any { it.status == OrderStatus.AWAITING_PAYMENT }
+    val hasActiveUsdt =
+      state.usdtDeposits.any {
+        it.status == TxStatus.PENDING &&
+          it.isAwaitingPayment &&
+          it.paymentExpiresAtEpochMs != null
+      }
+    if (!hasActiveOrder && !hasActiveUsdt) {
+      return state to false
+    }
+
     val expiredOrders = ArrayList<DemoOrder>()
     val updatedOrders =
       state.orders.map { order ->
@@ -940,6 +951,15 @@ class PnpPayViewModel(
     viewModelScope.launch {
       while (true) {
         delay(1000L)
+        val snapshot = _uiState.value
+        val hasActive =
+          snapshot.orders.any { it.status == OrderStatus.AWAITING_PAYMENT } ||
+            snapshot.usdtDeposits.any {
+              it.status == TxStatus.PENDING &&
+                it.isAwaitingPayment &&
+                it.paymentExpiresAtEpochMs != null
+            }
+        if (!hasActive) continue
         val nowMs = nowMillis()
         var expiredAny = false
         _uiState.update { state ->

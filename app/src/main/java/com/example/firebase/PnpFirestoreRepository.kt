@@ -49,12 +49,17 @@ sealed interface FirestoreSyncState<out T> {
   data class Error(val message: String) : FirestoreSyncState<Nothing>
 }
 
-class PnpFirestoreRepository(private val db: FirebaseFirestore) {
+class PnpFirestoreRepository(dbProvider: () -> FirebaseFirestore) {
+
+  private val db: FirebaseFirestore by lazy(dbProvider)
+
+  constructor(db: FirebaseFirestore) : this({ db })
 
   constructor(context: Context) : this(
-    FirebaseFirestore.getInstance(
-      context.applicationContext.getString(R.string.firestore_database_id)
-    )
+    {
+      val appCtx = context.applicationContext
+      FirebaseFirestore.getInstance(appCtx.getString(R.string.firestore_database_id))
+    }
   )
 
   private val auth

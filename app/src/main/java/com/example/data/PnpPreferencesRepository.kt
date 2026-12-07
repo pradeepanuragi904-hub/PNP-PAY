@@ -17,11 +17,14 @@ import com.example.model.ReferralAttributionSource
 import com.example.model.ReferralBonusTransaction
 import com.example.model.ReferralRecord
 import com.example.model.normalizeReferralCode
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 private val Context.pnpDataStore: DataStore<Preferences> by
   preferencesDataStore(name = "pnp_pay_prefs")
@@ -174,6 +177,7 @@ class PnpPreferencesRepository(private val context: Context) {
 
 class PersistedAuthDatabaseBackend(
   private val prefsRepository: PnpPreferencesRepository,
+  private val cpuDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AuthDatabaseBackend {
 
   private val mutex = Mutex()
@@ -187,7 +191,7 @@ class PersistedAuthDatabaseBackend(
   private suspend fun ensureLoaded() {
     if (loaded) return
     val raw = prefsRepository.readAccountsDatabaseJson()
-    val payload = AccountSnapshotSerializer.decodeDatabase(raw)
+    val payload = withContext(cpuDispatcher) { AccountSnapshotSerializer.decodeDatabase(raw) }
     if (payload != null) {
       mobileToUserId.clear()
       mobileToUserId.putAll(payload.mobileToUserId)
@@ -216,16 +220,15 @@ class PersistedAuthDatabaseBackend(
   }
 
   private suspend fun flushLocked() {
-    val encoded =
-      AccountSnapshotSerializer.encodeDatabase(
-        AccountSnapshotSerializer.AccountDatabasePayload(
-          mobileToUserId = mobileToUserId.toMap(),
-          accounts = accounts.toMap(),
-          referralRecords = referralRecords.toMap(),
-          referralBonusTransactions = referralBonusLedger.toList(),
-          sharedMarketplace = marketplaceState,
-        )
+    val dbPayload =
+      AccountSnapshotSerializer.AccountDatabasePayload(
+        mobileToUserId = mobileToUserId.toMap(),
+        accounts = accounts.toMap(),
+        referralRecords = referralRecords.toMap(),
+        referralBonusTransactions = referralBonusLedger.toList(),
+        sharedMarketplace = marketplaceState,
       )
+    val encoded = withContext(cpuDispatcher) { AccountSnapshotSerializer.encodeDatabase(dbPayload) }
     prefsRepository.writeAccountsDatabaseJson(encoded)
   }
 

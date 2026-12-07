@@ -198,7 +198,7 @@ fun GoogleSignInButton(
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  val credentialManager = remember(context) { CredentialManager.create(context) }
+  val credentialManagerLazy = remember(context) { lazy { CredentialManager.create(context) } }
   var isLoading by remember { mutableStateOf(false) }
 
   OutlinedButton(
@@ -206,7 +206,7 @@ fun GoogleSignInButton(
       isLoading = true
       onGoogleSignInClicked(
         context = context,
-        credentialManager = credentialManager,
+        credentialManager = credentialManagerLazy.value,
         onAuthSuccess = { user ->
           isLoading = false
           onAuthSuccess(user)

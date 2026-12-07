@@ -12,9 +12,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,7 +38,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,7 +45,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -114,9 +109,13 @@ import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpErrorBg
 import com.example.ui.theme.PnpPayTheme
 import com.example.viewmodel.PnpPayViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 class MainActivity : ComponentActivity() {
   private val latestIntentFlow = MutableStateFlow<Intent?>(null)
@@ -177,35 +176,43 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
   val currentRoute = backStackEntry?.destination?.route
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
-  val credentialManager = remember(activityContext) { CredentialManager.create(activityContext) }
-  var firebaseUser by remember {
-    mutableStateOf<FirebaseUser?>(
-      if (isFirebaseConfigured(context)) runCatching { Firebase.auth.currentUser }.getOrNull() else null
-    )
-  }
+  val credentialManagerLazy = remember(activityContext) { lazy { CredentialManager.create(activityContext) } }
+  val firebaseConfigured = remember(context) { isFirebaseConfigured(context) }
+  var firebaseUser by remember { mutableStateOf<FirebaseUser?>(null) }
   var paymentCurrencyOverride by remember { mutableStateOf<CurrencyType?>(null) }
   var showPaymentHistory by remember { mutableStateOf(false) }
   var authDraftCountryCode by remember { mutableStateOf("+91") }
   var authDraftMobile by remember { mutableStateOf("") }
   var showSplash by remember { mutableStateOf(true) }
-  var appContentVisible by remember { mutableStateOf(false) }
   var startupPopupStage by rememberSaveable { mutableStateOf(StartupPopupStage.ACCOUNT_SECURITY) }
   var hasShownOrderMoneySafeAlert by rememberSaveable { mutableStateOf(false) }
+  var hasAttemptedOneTapAutoSignIn by remember { mutableStateOf(false) }
 
   DisposableEffect(connectivityMonitor) {
     connectivityMonitor.start()
     onDispose { connectivityMonitor.stop() }
   }
 
-  DisposableEffect(Unit) {
-    if (!isFirebaseConfigured(context)) {
-      onDispose {}
-    } else {
-      val listener = FirebaseAuth.AuthStateListener { auth ->
-        firebaseUser = auth.currentUser
-      }
-      Firebase.auth.addAuthStateListener(listener)
-      onDispose { Firebase.auth.removeAuthStateListener(listener) }
+  LaunchedEffect(firebaseConfigured) {
+    if (!firebaseConfigured) return@LaunchedEffect
+    yield()
+    val authInstance =
+      withContext(Dispatchers.IO) {
+        runCatching { Firebase.auth }.getOrNull()
+      } ?: return@LaunchedEffect
+    val listener = FirebaseAuth.AuthStateListener { auth ->
+      firebaseUser = auth.currentUser
+    }
+    val existing = authInstance.currentUser
+    firebaseUser = existing
+    if (existing != null) {
+      viewModel.onFirebaseUserAuthenticated(existing)
+    }
+    authInstance.addAuthStateListener(listener)
+    try {
+      awaitCancellation()
+    } finally {
+      authInstance.removeAuthStateListener(listener)
     }
   }
 
@@ -221,7 +228,8 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
   }
 
   LaunchedEffect(Unit) {
-    appContentVisible = true
+    // Yield past the first frame before clipboard IPC.
+    yield()
     if (!state.isAuthenticated && state.pendingReferralAttribution == null) {
       val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
       val clipText = runCatching { cm?.primaryClip?.getItemAt(0)?.text?.toString() }.getOrNull()
@@ -234,10 +242,20 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
         )
       }
     }
-    if (isFirebaseConfigured(context)) {
+  }
+
+  LaunchedEffect(showSplash, startupPopupStage, firebaseConfigured) {
+    if (
+      firebaseConfigured &&
+        !showSplash &&
+        startupPopupStage == StartupPopupStage.DISMISSED &&
+        !hasAttemptedOneTapAutoSignIn &&
+        firebaseUser == null
+    ) {
+      hasAttemptedOneTapAutoSignIn = true
       attemptAutoSignIn(
         context = activityContext,
-        credentialManager = credentialManager,
+        credentialManager = credentialManagerLazy.value,
         onAuthSuccess = { user ->
           firebaseUser = user
           if (user != null) {
@@ -258,12 +276,6 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
       viewModel.onFirebaseUserAuthenticated(currentUser)
     }
   }
-  val appContentAlpha by
-    animateFloatAsState(
-      targetValue = if (appContentVisible) 1f else 0f,
-      animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
-      label = "app_content_appear",
-    )
 
   fun showToastMessage(msg: String) {
     scope.launch {
@@ -318,7 +330,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
     val showShellNav = currentRoute != null && currentRoute !in authRoutes
 
     Scaffold(
-      modifier = Modifier.fillMaxSize().graphicsLayer { alpha = appContentAlpha },
+      modifier = Modifier.fillMaxSize(),
       containerColor = PnpBackground,
       contentWindowInsets = WindowInsets.safeDrawing,
       snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -386,12 +398,11 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
           modifier = Modifier.weight(1f).fillMaxHeight(),
           contentAlignment = Alignment.TopCenter,
         ) {
-          key(firebaseUser?.uid) {
-            NavHost(
-              navController = navController,
-              startDestination = PnpRoutes.LOGIN,
-              modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
-            ) {
+          NavHost(
+            navController = navController,
+            startDestination = PnpRoutes.LOGIN,
+            modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
+          ) {
               composable(PnpRoutes.LOGIN) {
                 LoginScreen(
                   state = state,
@@ -610,7 +621,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                 onLogout = {
                   signOutFromFirebase(
                     context = context,
-                    credentialManager = credentialManager,
+                    credentialManager = credentialManagerLazy.value,
                     scope = scope,
                     onBeforeSignOut = { viewModel.detachFirebaseListeners() },
                     onSignOutComplete = {
@@ -857,7 +868,6 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                 onShowMessage = ::showToastMessage,
                 onBack = { navController.popBackStack() },
               )
-            }
             }
           }
         }

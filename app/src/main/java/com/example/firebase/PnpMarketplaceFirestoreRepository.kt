@@ -24,12 +24,17 @@ import kotlinx.coroutines.tasks.await
  * bank accounts, UPI details, wallet ledger, admin approvals, audit logs, payment provider events,
  * and global AppConfiguration.
  */
-class PnpMarketplaceFirestoreRepository(private val db: FirebaseFirestore) {
+class PnpMarketplaceFirestoreRepository(dbProvider: () -> FirebaseFirestore) {
+
+  private val db: FirebaseFirestore by lazy(dbProvider)
+
+  constructor(db: FirebaseFirestore) : this({ db })
 
   constructor(context: Context) : this(
-    FirebaseFirestore.getInstance(
-      context.applicationContext.getString(R.string.firestore_database_id)
-    )
+    {
+      val appCtx = context.applicationContext
+      FirebaseFirestore.getInstance(appCtx.getString(R.string.firestore_database_id))
+    }
   )
 
   private val auth

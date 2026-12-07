@@ -12,6 +12,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -317,7 +317,7 @@ fun LaunchSplashOverlay(
       )
     }
 
-    // Launch Logo Card: 155.dp x 155.dp, radius 32.dp, white bg, soft teal shadow, logoOpen animation
+    // Launch Logo Card: 155.dp x 155.dp, radius 32.dp, white bg, soft teal border, logoOpen animation
     Column(
       modifier =
         Modifier
@@ -327,14 +327,9 @@ fun LaunchSplashOverlay(
             alpha = logoAlpha.value
           }
           .size(155.dp)
-          .shadow(
-            elevation = 16.dp,
-            shape = RoundedCornerShape(32.dp),
-            ambientColor = SplashLogoShadow.copy(alpha = 0.28f),
-            spotColor = SplashLogoShadow.copy(alpha = 0.28f),
-          )
           .clip(RoundedCornerShape(32.dp))
-          .background(Color.White),
+          .background(Color.White)
+          .border(1.5.dp, SplashLogoShadow.copy(alpha = 0.22f), RoundedCornerShape(32.dp)),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.Center,
     ) {
@@ -343,18 +338,13 @@ fun LaunchSplashOverlay(
         modifier =
           Modifier
             .size(85.dp)
-            .shadow(
-              elevation = 10.dp,
-              shape = RoundedCornerShape(23.dp),
-              ambientColor = SplashSymbolShadow.copy(alpha = 0.35f),
-              spotColor = SplashSymbolShadow.copy(alpha = 0.35f),
-            )
             .clip(RoundedCornerShape(23.dp))
             .background(
               brush = Brush.linearGradient(
                 colors = listOf(SplashLogoGradStart, SplashLogoGradEnd),
               )
-            ),
+            )
+            .border(1.dp, SplashSymbolShadow.copy(alpha = 0.25f), RoundedCornerShape(23.dp)),
         contentAlignment = Alignment.Center,
       ) {
         Text(

@@ -358,7 +358,7 @@ fun HomeScreen(
 
             Column {
               Text(
-                text = formatInr(state.previewBalanceInr),
+                text = if (state.isOnline) formatInr(state.previewBalanceInr) else "--",
                 style =
                   MaterialTheme.typography.headlineLarge.copy(
                     fontFamily = JetBrainsMono,
@@ -368,7 +368,12 @@ fun HomeScreen(
               )
               Spacer(modifier = Modifier.height(2.dp))
               Text(
-                text = "≈ ${formatUsdt(state.previewBalanceUsdt)} • Requires verification before withdrawal",
+                text =
+                  if (state.isOnline) {
+                    "≈ ${formatUsdt(state.previewBalanceUsdt)} • Requires verification before withdrawal"
+                  } else {
+                    "Internet connection required for live balance"
+                  },
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.94f),
               )

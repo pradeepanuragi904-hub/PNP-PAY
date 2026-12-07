@@ -19,3 +19,32 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+-keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
+
+# Preserve @Keep annotated classes and members
+-keep @androidx.annotation.Keep class * { *; }
+-keepclassmembers class * {
+    @androidx.annotation.Keep *;
+}
+
+# Preserve Firebase Firestore models, @DocumentId, @PropertyName, and @IgnoreExtraProperties POJOs
+-keep @com.google.firebase.firestore.IgnoreExtraProperties class * { *; }
+-keepclassmembers class * {
+    @com.google.firebase.firestore.PropertyName *;
+    @com.google.firebase.firestore.DocumentId *;
+}
+-keep class com.example.firebase.** { *; }
+-keep class com.example.model.** { *; }
+-keep class com.example.data.AccountSnapshot { *; }
+-keep class com.example.data.AccountSnapshotSerializer { *; }
+
+# Preserve Credential Manager & Google Identity Services
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+
+# Suppress optional missing platform references in transitive libraries
+-dontwarn kotlinx.coroutines.debug.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+-dontwarn org.bouncycastle.**

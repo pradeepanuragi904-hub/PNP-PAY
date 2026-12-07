@@ -39,6 +39,7 @@ import com.example.data.applyTeamResetToSnapshot
 import com.example.data.applyVerifiedPurchaseCoinsToSnapshot
 import com.example.data.migrateSnapshotStatsBaselineIfNeeded
 import com.example.model.AccountRole
+import com.example.model.AppConfiguration
 import com.example.model.BankAccountVerificationStatus
 import com.example.model.BuyOrderRecord
 import com.example.model.BuyOrderStatus
@@ -56,6 +57,7 @@ import com.example.model.MINIMUM_WITHDRAWAL_ERROR
 import com.example.model.MathOp
 import com.example.model.NEW_USER_REGISTRATION_CASHBACK_INR
 import com.example.model.NEW_USER_REGISTRATION_POINTS
+import com.example.model.OFFLINE_ERROR_MESSAGE
 import com.example.model.ORDER_LIST_COUNT
 import com.example.model.ORDER_LIST_MAX_AMOUNT_INR
 import com.example.model.ORDER_LIST_MIN_AMOUNT_INR
@@ -64,6 +66,7 @@ import com.example.model.OrderHistoryTab
 import com.example.model.OrderIdGenerator
 import com.example.model.OrderStatus
 import com.example.model.PAYMENT_SECTION_GROUPS
+import com.example.model.PRIMARY_ADMIN_EMAIL
 import com.example.model.PaymentSectionOrder
 import com.example.model.PnpUiState
 import com.example.model.REAL_BANK_ACCOUNTS
@@ -111,6 +114,7 @@ import com.example.model.getPaymentSectionOrders
 import com.example.model.getTaskRewards
 import com.example.model.isCashbackTransactionRecord
 import com.example.model.isFirstDepositBonusEligible
+import com.example.model.isOwnerAdminAuthorized
 import com.example.model.isValidUpiId
 import com.example.model.isValidUsdtWithdrawalAddress
 import com.example.model.isValidWithdrawalAmount
@@ -141,6 +145,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -3605,6 +3610,316 @@ class ExampleUnitTest {
     ) { ok, _ -> dupWalletOk = ok }
     advanceUntilIdle()
     assertFalse(dupWalletOk)
+  }
+
+  @Test
+  fun offlineMode_blocksAuthAndFinancialOperationsAndRecoversOnReconnect() = runTest {
+    val db = InMemoryAuthDatabaseBackend()
+    val authService =
+      DefaultAuthAccountService(
+        database = db,
+        smsGateway = UnconfiguredSmsOtpGateway(),
+        ioDispatcher = testDispatcher,
+      )
+    val connectivity = MutableStateFlow(false)
+    val vm =
+      PnpPayViewModel(
+        enableCountdownTicker = false,
+        authAccountService = authService,
+        connectivityFlow = connectivity,
+      )
+    advanceUntilIdle()
+
+    assertFalse(vm.uiState.value.isOnline)
+
+    // Offline login & registration must fail with Internet connection required
+    var regOk = true
+    var regMsg = ""
+    vm.registerAccount(
+      fullName = "Offline Tester",
+      fullMobile = "+919876500111",
+      password = "StrongPass9",
+      confirmPassword = "StrongPass9",
+      otpCode = "",
+      referralCode = "",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+    ) { ok, msg ->
+      regOk = ok
+      regMsg = msg
+    }
+    advanceUntilIdle()
+    assertFalse(regOk)
+    assertEquals(OFFLINE_ERROR_MESSAGE, regMsg)
+    assertFalse(vm.uiState.value.isAuthenticated)
+
+    // Restore connectivity -> registration succeeds once with ₹200
+    connectivity.value = true
+    advanceUntilIdle()
+    assertTrue(vm.uiState.value.isOnline)
+
+    vm.registerAccount(
+      fullName = "Online Member",
+      fullMobile = "+919876500111",
+      password = "StrongPass9",
+      confirmPassword = "StrongPass9",
+      otpCode = "",
+      referralCode = "",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+    ) { ok, msg ->
+      regOk = ok
+      regMsg = msg
+    }
+    advanceUntilIdle()
+    assertTrue(regOk)
+    assertTrue(vm.uiState.value.isAuthenticated)
+    assertEquals(200.0, vm.uiState.value.previewBalanceInr, 0.01)
+
+    // Disconnect again -> financial, order, wallet & task operations fail cleanly without state mutation
+    connectivity.value = false
+    advanceUntilIdle()
+    assertFalse(vm.uiState.value.isOnline)
+
+    var inrMsg = ""
+    vm.createNewPreviewOrder(500.0) { inrMsg = it }
+    advanceUntilIdle()
+    assertEquals(OFFLINE_ERROR_MESSAGE, inrMsg)
+    assertTrue(vm.uiState.value.orders.isEmpty())
+
+    var usdtOk = true
+    var usdtMsg = ""
+    vm.createUsdtDepositOrder(UsdtNetwork.TRON_TRC20, 50.0) { ok, msg, _ ->
+      usdtOk = ok
+      usdtMsg = msg
+    }
+    advanceUntilIdle()
+    assertFalse(usdtOk)
+    assertEquals(OFFLINE_ERROR_MESSAGE, usdtMsg)
+    assertTrue(vm.uiState.value.usdtDeposits.isEmpty())
+
+    var wdrOk = true
+    var wdrMsg = ""
+    vm.submitPremiumWithdrawalRequest(
+      mode = WithdrawalMethodOption.INR_MANUAL,
+      amount = 600.0,
+      destination = "member@ybl",
+    ) { ok, msg ->
+      wdrOk = ok
+      wdrMsg = msg
+    }
+    advanceUntilIdle()
+    assertFalse(wdrOk)
+    assertEquals(OFFLINE_ERROR_MESSAGE, wdrMsg)
+    assertEquals(200.0, vm.uiState.value.previewBalanceInr, 0.01)
+
+    var taskOk = true
+    var taskMsg = ""
+    vm.claimTaskReward(vm.uiState.value.taskRewards.lifetime.first().id, RewardType.LIFETIME) { ok, msg ->
+      taskOk = ok
+      taskMsg = msg
+    }
+    advanceUntilIdle()
+    assertFalse(taskOk)
+    assertEquals(OFFLINE_ERROR_MESSAGE, taskMsg)
+
+    // Reconnect -> connectivity flips back to true and online actions resume
+    connectivity.value = true
+    advanceUntilIdle()
+    assertTrue(vm.uiState.value.isOnline)
+    var onlineUsdtOk = false
+    vm.createUsdtDepositOrder(UsdtNetwork.TRON_TRC20, 50.0) { ok, _, _ -> onlineUsdtOk = ok }
+    advanceUntilIdle()
+    assertTrue(onlineUsdtOk)
+    assertEquals(1, vm.uiState.value.usdtDeposits.size)
+  }
+
+  @Test
+  fun ownerVsLimitedAdmin_enforcesStrictSeparationAcrossFinancialAndConfigActions() = runTest {
+    // Role authorization helper checks
+    assertFalse(isOwnerAdminAuthorized(AccountRole.USER, null))
+    assertFalse(isOwnerAdminAuthorized(AccountRole.ADMIN, "ops@example.com"))
+    assertTrue(isOwnerAdminAuthorized(AccountRole.ADMIN, PRIMARY_ADMIN_EMAIL))
+    assertTrue(isOwnerAdminAuthorized(AccountRole.OWNER, "owner@example.com"))
+
+    val db = InMemoryAuthDatabaseBackend()
+    val authService =
+      DefaultAuthAccountService(
+        database = db,
+        smsGateway = UnconfiguredSmsOtpGateway(),
+        ioDispatcher = testDispatcher,
+      )
+    val vm = PnpPayViewModel(enableCountdownTicker = false, authAccountService = authService)
+    val mobile = "+919876500222"
+    vm.registerAccount(
+      fullName = "Limited Ops",
+      fullMobile = mobile,
+      password = "StrongPass9",
+      confirmPassword = "StrongPass9",
+      otpCode = "",
+      referralCode = "",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+    ) { _, _ -> }
+    advanceUntilIdle()
+    val uid = vm.uiState.value.activeUserId
+
+    // Promote user in DB to Limited ADMIN (not OWNER, not PRIMARY_ADMIN_EMAIL)
+    val limitedRec = db.getAccountByUserId(uid)!!
+    db.updateSnapshot(limitedRec.snapshot.copy(role = AccountRole.ADMIN))
+    vm.loginWithPassword(mobile, "StrongPass9", vm.uiState.value.loginPuzzle.answer.toString()) { _, _ -> }
+    advanceUntilIdle()
+    assertEquals(AccountRole.ADMIN, vm.uiState.value.accountRole)
+    assertTrue(vm.uiState.value.isReferralAdminAuthorized)
+    assertFalse(vm.uiState.value.isOwnerAdmin)
+
+    // Limited admin is blocked from all financial, balance, withdrawal, freeze, config, bank & team-reset actions
+    var ok = true
+    var msg = ""
+    vm.adminApproveDeposit("dep_1") { b, m -> ok = b; msg = m }
+    advanceUntilIdle()
+    assertFalse(ok)
+    assertTrue(msg.contains("Unauthorized"))
+
+    ok = true
+    vm.adminRejectDeposit("dep_1", "reason") { b, m -> ok = b; msg = m }
+    advanceUntilIdle()
+    assertFalse(ok)
+    assertTrue(msg.contains("Unauthorized"))
+
+    ok = true
+    vm.adminApproveManagedWithdrawal("wdr_1") { b, m -> ok = b; msg = m }
+    advanceUntilIdle()
+    assertFalse(ok)
+    assertTrue(msg.contains("Unauthorized"))
+
+    ok = true
+    vm.adminRejectManagedWithdrawal("wdr_1", "reason") { b, m -> ok = b; msg = m }
+    advanceUntilIdle()
+    assertFalse(ok)
+    assertTrue(msg.contains("Unauthorized"))
+
+    ok = true
+    vm.adminCompleteManagedWithdrawal("wdr_1", "TXN123") { b, m -> ok = b; msg = m }
+    advanceUntilIdle()
+    assertFalse(ok)
+    assertTrue(msg.contains("Unauthorized"))
+
+    ok = true
+    vm.adminVerifyPublicOrderPayment("ptx_1", true) { b, m -> ok = b; msg = m }
+    advanceUntilIdle()
+    assertFalse(ok)
+    assertTrue(msg.contains("Unauthorized"))
+
+    ok = true
+    vm.adminToggleUserFreeze("target_uid", true) { b, m -> ok = b; msg = m }
+    advanceUntilIdle()
+    assertFalse(ok)
+    assertTrue(msg.contains("Unauthorized"))
+
+    ok = true
+    vm.adminUpdateAppConfiguration(AppConfiguration(minWithdrawalInr = 999.0)) { b, m -> ok = b; msg = m }
+    advanceUntilIdle()
+    assertFalse(ok)
+    assertTrue(msg.contains("Unauthorized"))
+    assertEquals(500.0, vm.uiState.value.appConfiguration.minWithdrawalInr, 0.01)
+
+    ok = true
+    vm.adminReviewReferral("ref_1", true) { b, m -> ok = b; msg = m }
+    advanceUntilIdle()
+    assertFalse(ok)
+    assertTrue(msg.contains("Unauthorized"))
+
+    ok = true
+    vm.resetTeamData { b, m -> ok = b; msg = m }
+    advanceUntilIdle()
+    assertFalse(ok)
+    assertTrue(msg.contains("Unauthorized"))
+
+    // Owner role succeeds on owner configuration & freeze controls
+    db.updateSnapshot(limitedRec.snapshot.copy(role = AccountRole.OWNER))
+    vm.loginWithPassword(mobile, "StrongPass9", vm.uiState.value.loginPuzzle.answer.toString()) { _, _ -> }
+    advanceUntilIdle()
+    assertTrue(vm.uiState.value.isOwnerAdmin)
+
+    var ownerConfigOk = false
+    vm.adminUpdateAppConfiguration(AppConfiguration(minWithdrawalInr = 750.0)) { b, _ -> ownerConfigOk = b }
+    advanceUntilIdle()
+    assertTrue(ownerConfigOk)
+    assertEquals(750.0, vm.uiState.value.appConfiguration.minWithdrawalInr, 0.01)
+  }
+
+  @Test
+  fun existingUserLogin_preservesOriginalUidBalanceOrdersAndPreventsDuplicateRegistration() = runTest {
+    val db = InMemoryAuthDatabaseBackend()
+    val authService =
+      DefaultAuthAccountService(
+        database = db,
+        smsGateway = UnconfiguredSmsOtpGateway(),
+        ioDispatcher = testDispatcher,
+      )
+    val vm = PnpPayViewModel(enableCountdownTicker = false, authAccountService = authService)
+    val mobile = "+919876500333"
+    vm.registerAccount(
+      fullName = "Priya Nair",
+      fullMobile = mobile,
+      password = "StrongPass9",
+      confirmPassword = "StrongPass9",
+      otpCode = "",
+      referralCode = "",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+    ) { _, _ -> }
+    advanceUntilIdle()
+    val originalUid = vm.uiState.value.activeUserId
+    assertTrue(originalUid.isNotBlank())
+    assertEquals(200.0, vm.uiState.value.previewBalanceInr, 0.01)
+
+    // Create an order and verify points redemption -> balance becomes ₹300
+    vm.receivePaymentSectionOrder(getPaymentSectionOrders(0).first()) {}
+    advanceUntilIdle()
+    val originalOrderCode = vm.uiState.value.orders.first().orderCode
+    authService.awardVerifiedDepositPoints(originalUid, "dep-orig-1", 500000.0, "DEP-O1", "Verified")
+    vm.loginWithPassword(mobile, "StrongPass9", vm.uiState.value.loginPuzzle.answer.toString()) { _, _ -> }
+    advanceUntilIdle()
+    vm.redeemPoints(10000, requestId = "rdm-orig-1") { _, _ -> }
+    advanceUntilIdle()
+    assertEquals(300.0, vm.uiState.value.previewBalanceInr, 0.01)
+
+    // Duplicate registration with same mobile must fail and notify already exists
+    vm.logout()
+    advanceUntilIdle()
+    assertFalse(vm.uiState.value.isAuthenticated)
+    assertTrue(vm.uiState.value.orders.isEmpty())
+
+    var dupExistsMobile = ""
+    var dupOk = true
+    var dupMsg = ""
+    vm.registerAccount(
+      fullName = "Duplicate Attempt",
+      fullMobile = mobile,
+      password = "StrongPass9",
+      confirmPassword = "StrongPass9",
+      otpCode = "",
+      referralCode = "",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+      onAlreadyExists = { dupExistsMobile = it },
+    ) { ok, msg ->
+      dupOk = ok
+      dupMsg = msg
+    }
+    advanceUntilIdle()
+    assertEquals(mobile, dupExistsMobile)
+    assertFalse(dupOk)
+    assertTrue(dupMsg.contains("already", ignoreCase = true))
+
+    // Logging in restores original UID, ₹300 balance, original order, and only 1 reg cashback tx
+    var loginOk = false
+    vm.loginWithPassword(mobile, "StrongPass9", vm.uiState.value.loginPuzzle.answer.toString()) { ok, _ ->
+      loginOk = ok
+    }
+    advanceUntilIdle()
+    assertTrue(loginOk)
+    assertEquals(originalUid, vm.uiState.value.activeUserId)
+    assertEquals(300.0, vm.uiState.value.previewBalanceInr, 0.01)
+    assertEquals(1, vm.uiState.value.orders.count { it.orderCode == originalOrderCode })
+    assertEquals(1, vm.uiState.value.transactions.count { it.title == REGISTRATION_CASHBACK_TITLE })
   }
 }
 

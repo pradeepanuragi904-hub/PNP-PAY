@@ -1185,7 +1185,7 @@ data class PnpUiState(
     get() = com.example.model.isOwnerAdminAuthorized(accountRole, adminEmail)
 }
 
-const val OFFLINE_ERROR_MESSAGE = "No internet connection. Please connect to the internet and try again."
+const val OFFLINE_ERROR_MESSAGE = "Internet connection required. Please connect to the internet and try again."
 
 const val REFERRAL_BONUS_INR = 400.0
 const val REFERRAL_DEPOSIT_TARGET_INR = 10000.0

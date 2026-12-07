@@ -363,7 +363,7 @@ fun WalletScreen(
                   color = Color.White.copy(alpha = 0.9f),
                 )
                 Text(
-                  text = formatInr(state.previewBalanceInr),
+                  text = if (state.isOnline) formatInr(state.previewBalanceInr) else "--",
                   style =
                     MaterialTheme.typography.headlineSmall.copy(
                       fontFamily = JetBrainsMono,
@@ -375,7 +375,12 @@ fun WalletScreen(
                   modifier = Modifier.testTag("wallet_balance_amount"),
                 )
                 Text(
-                  text = "≈ ${formatUsdt(state.previewBalanceUsdt)}",
+                  text =
+                    if (state.isOnline) {
+                      "≈ ${formatUsdt(state.previewBalanceUsdt)}"
+                    } else {
+                      "Internet connection required for live balance"
+                    },
                   style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
                   color = Color.White.copy(alpha = 0.85f),
                 )

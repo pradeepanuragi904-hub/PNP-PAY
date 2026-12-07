@@ -26,14 +26,39 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isOwnerEmail() {
+      return isSignedIn() &&
+             'email' in request.auth.token &&
+             request.auth.token.email == 'elonemqx01@gmail.com' &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true;
+    }
+
+    function hasActiveAdminDoc(col) {
+      return exists(/databases/$(database)/documents/$(col)/$(request.auth.uid)) &&
+             (!('isActive' in get(/databases/$(database)/documents/$(col)/$(request.auth.uid)).data) ||
+              get(/databases/$(database)/documents/$(col)/$(request.auth.uid)).data.isActive == true);
+    }
+
+    function isOwnerAdminDoc(col) {
+      return hasActiveAdminDoc(col) &&
+             'role' in get(/databases/$(database)/documents/$(col)/$(request.auth.uid)).data &&
+             get(/databases/$(database)/documents/$(col)/$(request.auth.uid)).data.role == 'OWNER';
+    }
+
     function isAdmin() {
       return isSignedIn() && (
-        ('email' in request.auth.token &&
-         request.auth.token.email == 'elonemqx01@gmail.com' &&
-         'email_verified' in request.auth.token &&
-         request.auth.token.email_verified == true) ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        exists(/databases/$(database)/documents/adminUsers/$(request.auth.uid))
+        isOwnerEmail() ||
+        hasActiveAdminDoc('admins') ||
+        hasActiveAdminDoc('adminUsers')
+      );
+    }
+
+    function isOwnerAdmin() {
+      return isSignedIn() && (
+        isOwnerEmail() ||
+        isOwnerAdminDoc('admins') ||
+        isOwnerAdminDoc('adminUsers')
       );
     }
 
@@ -140,6 +165,7 @@ service cloud.firestore {
              data.tokenContract is string && data.tokenContract.size() >= 1 && data.tokenContract.size() <= 128 &&
              data.requestedAmountUsdt is number && data.requestedAmountUsdt >= 10 && data.requestedAmountUsdt <= 1000 &&
              data.status is string && data.status in ['PENDING', 'SUCCESS', 'FAILED'] &&
+             (!('stage' in data) || data.stage in ['AWAITING_PAYMENT', 'PENDING', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'FAILED']) &&
              data.verificationMessage is string && data.verificationMessage.size() <= 400 &&
              data.creditedToBalance is bool &&
              data.awaitingPayment is bool &&
@@ -148,8 +174,13 @@ service cloud.firestore {
              isOptionalString(data, 'createdAtLabel', 32) &&
              isOptionalString(data, 'screenshotUri', 512) &&
              isOptionalNonNegativeInt(data, 'paymentExpiresAtEpochMs') &&
+             isOptionalNonNegativeInt(data, 'submittedAtEpochMs') &&
+             isOptionalNonNegativeInt(data, 'pendingExpiresAtEpochMs') &&
              isOptionalNonNegativeInt(data, 'reviewStartedAtEpochMs') &&
-             isOptionalNonNegativeInt(data, 'reviewExpiresAtEpochMs');
+             isOptionalNonNegativeInt(data, 'reviewExpiresAtEpochMs') &&
+             isOptionalNonNegativeInt(data, 'finalizedAtEpochMs') &&
+             isOptionalString(data, 'adminDecision', 32) &&
+             isOptionalString(data, 'reviewedByAdminEmail', 160);
     }
 
     function isValidWithdrawalItem(data, userId) {
@@ -309,12 +340,13 @@ service cloud.firestore {
                             incoming().balanceInr <= existing().balanceInr + 400.01 &&
                             existsAfter(/databases/$(database)/documents/referralBonusLedger/$(incoming().lastReferralBonusId)))
                          )) ||
-                         // Action 5: Admin balance, freeze, or ₹400 referral settlement updates
-                         (isAdmin() &&
+                         // Action 5: Owner Admin ONLY balance, deposit credit, freeze, role, or ₹400 referral settlement updates
+                         (isOwnerAdmin() &&
                           incoming().balanceInr is number && incoming().balanceInr >= 0 &&
                           incoming().balanceUsdt is number && incoming().balanceUsdt >= 0 &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'balanceInr', 'balanceUsdt', 'reservedWithdrawalInr',
+                            'totalDepositsInr', 'lifetimeAddingInr', 'dailyAddingInr',
                             'accountFrozen', 'lastReferralBonusId', 'role', 'updatedAt'
                           ]))
                        );
@@ -381,8 +413,8 @@ service cloud.firestore {
                                  'status', 'expirySecondsRemaining', 'updatedAt'
                                ]))
                             )) ||
-                           // Action: Admin ONLY may update order bank/payout details
-                           (isAdmin() &&
+                           // Action: Owner Admin ONLY may update order bank/payout details
+                           (isOwnerAdmin() &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['payeeAccount', 'payeeName', 'ifscCode', 'payoutWallet', 'payoutAccount', 'payoutUpi', 'updatedAt']))
                          );
 
@@ -405,10 +437,15 @@ service cloud.firestore {
                          incoming().keys().hasOnly([
                            'userId', 'orderCode', 'network', 'recipientAddress',
                            'tokenContract', 'requestedAmountUsdt', 'verifiedAmountUsdt', 'txHash',
-                           'status', 'verificationMessage', 'createdAtLabel', 'creditedToBalance',
+                           'status', 'stage', 'verificationMessage', 'createdAtLabel', 'creditedToBalance',
                            'screenshotUri', 'awaitingPayment', 'paymentExpiresAtEpochMs',
-                           'reviewStartedAtEpochMs', 'reviewExpiresAtEpochMs', 'createdAt', 'updatedAt'
+                           'submittedAtEpochMs', 'pendingExpiresAtEpochMs',
+                           'reviewStartedAtEpochMs', 'reviewExpiresAtEpochMs',
+                           'finalizedAtEpochMs', 'adminDecision', 'reviewedByAdminEmail',
+                           'createdAt', 'updatedAt'
                          ]) &&
+                         incoming().status == 'PENDING' &&
+                         incoming().creditedToBalance == false &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          isValidUsdtDeposit(incoming(), userId);
@@ -423,22 +460,33 @@ service cloud.firestore {
                          (
                            (isOwner(userId) &&
                             isValidUsdtDeposit(incoming(), userId) &&
+                            incoming().creditedToBalance == false &&
                             (
-                              // Action: Attach Proof / Start Review
-                              incoming().diff(existing()).affectedKeys().hasOnly([
-                                'txHash', 'screenshotUri', 'awaitingPayment', 'status',
-                                'verificationMessage', 'reviewStartedAtEpochMs', 'reviewExpiresAtEpochMs', 'updatedAt'
-                              ]) ||
-                              // Action: Complete or Expire Verification
-                              incoming().diff(existing()).affectedKeys().hasOnly([
-                                'status', 'verifiedAmountUsdt', 'creditedToBalance',
-                                'awaitingPayment', 'verificationMessage', 'updatedAt'
-                              ])
+                              // Action 1: Attach Proof / Transition PENDING <-> UNDER_REVIEW (never self-credit or self-approve)
+                              (incoming().status == 'PENDING' &&
+                               (!('stage' in incoming()) || incoming().stage in ['PENDING', 'UNDER_REVIEW']) &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'txHash', 'screenshotUri', 'awaitingPayment', 'status', 'stage',
+                                 'verificationMessage', 'submittedAtEpochMs', 'pendingExpiresAtEpochMs',
+                                 'reviewStartedAtEpochMs', 'reviewExpiresAtEpochMs', 'updatedAt'
+                               ])) ||
+                              // Action 2: Client-observed timeout expiration to FAILED ONLY (creditedToBalance remains false)
+                              (incoming().status == 'FAILED' &&
+                               (!('stage' in incoming()) || incoming().stage == 'FAILED') &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'status', 'stage', 'creditedToBalance', 'awaitingPayment',
+                                 'verificationMessage', 'finalizedAtEpochMs', 'updatedAt'
+                               ]))
                             )) ||
-                           (isAdmin() &&
+                           (isOwnerAdmin() &&
+                            incoming().status in ['PENDING', 'SUCCESS', 'FAILED'] &&
+                            incoming().creditedToBalance is bool &&
                             incoming().diff(existing()).affectedKeys().hasOnly([
-                              'status', 'verifiedAmountUsdt', 'creditedToBalance',
-                              'awaitingPayment', 'verificationMessage', 'updatedAt'
+                              'status', 'stage', 'verifiedAmountUsdt', 'creditedToBalance',
+                              'awaitingPayment', 'verificationMessage',
+                              'reviewStartedAtEpochMs', 'reviewExpiresAtEpochMs',
+                              'finalizedAtEpochMs', 'adminDecision', 'reviewedByAdminEmail',
+                              'updatedAt'
                             ]))
                          );
 
@@ -479,7 +527,7 @@ service cloud.firestore {
                            (isOwner(userId) &&
                             isValidWithdrawalItem(incoming(), userId) &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusMessage', 'statusHistory', 'updatedAt'])) ||
-                           (isAdmin() &&
+                           (isOwnerAdmin() &&
                             incoming().diff(existing()).affectedKeys().hasOnly([
                               'status', 'statusMessage', 'transactionId', 'reviewedByAdminEmail', 'statusHistory', 'updatedAt'
                             ]))
@@ -571,7 +619,7 @@ service cloud.firestore {
                                  incoming().verificationExpiresAtEpochMs > incoming().verifiedAtEpochMs
                                )))
                             )) ||
-                           isAdmin()
+                           isOwnerAdmin()
                          );
 
         allow delete: if isOwner(userId) && isValidId(upiAccountId);
@@ -716,8 +764,8 @@ service cloud.firestore {
                             (incoming().verifiedCumulativeDepositInr < 10000 && incoming().status == 'PENDING_QUALIFICATION') ||
                             (incoming().verifiedCumulativeDepositInr >= 10000 && incoming().status == 'QUALIFIED')
                           )) ||
-                         // Action 2: Referrer or Admin atomically settles ₹400 bonus once qualified
-                         (((isSignedIn() && existing().referrerUid == request.auth.uid) || isAdmin()) &&
+                         // Action 2: Referrer or Owner Admin atomically settles ₹400 bonus once qualified
+                         (((isSignedIn() && existing().referrerUid == request.auth.uid) || isOwnerAdmin()) &&
                           existing().bonusCredited == false &&
                           existing().status != 'REJECTED' &&
                           existing().verifiedCumulativeDepositInr >= 10000 &&
@@ -732,8 +780,8 @@ service cloud.firestore {
                             'status', 'bonusCredited', 'bonusTransactionId', 'bonusCreditedAtEpochMs', 'updatedAt'
                           ]) &&
                           existsAfter(/databases/$(database)/documents/referralBonusLedger/$(incoming().bonusTransactionId))) ||
-                         // Action 3: Admin compliance review (approve or reject)
-                         (isAdmin() &&
+                         // Action 3: Owner Admin compliance review (approve or reject)
+                         (isOwnerAdmin() &&
                           existing().bonusCredited == false &&
                           incoming().verifiedCumulativeDepositInr == existing().verifiedCumulativeDepositInr &&
                           incoming().bonusCredited == false &&
@@ -763,7 +811,7 @@ service cloud.firestore {
                        ]) &&
                        bonusId == ('refbonus_' + incoming().referralId) &&
                        !exists(/databases/$(database)/documents/referralBonusLedger/$(bonusId)) &&
-                       (incoming().referrerUid == request.auth.uid || isAdmin()) &&
+                       (incoming().referrerUid == request.auth.uid || isOwnerAdmin()) &&
                        incoming().amountInr == 400 &&
                        incoming().status == 'SUCCESS' &&
                        get(/databases/$(database)/documents/referrals/$(incoming().referralId)).data.referrerUid == incoming().referrerUid &&
@@ -830,11 +878,11 @@ service cloud.firestore {
     // 13. Global App Configuration (/appConfiguration/{configId})
     match /appConfiguration/{configId} {
       allow get, list: if isSignedIn();
-      allow write: if isAdmin();
+      allow write: if isOwnerAdmin();
     }
 
     // 14. User Linked Bank Accounts (/userBankAccounts/{bankId})
-    // Users may link their initial bank account once; all subsequent updates or deletions are Admin-only.
+    // Users may link their initial bank account once; all subsequent updates or deletions are Owner Admin-only.
     match /userBankAccounts/{bankId} {
       allow get, list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
 
@@ -850,7 +898,7 @@ service cloud.firestore {
                        incoming().ifscCode is string && incoming().ifscCode.matches('^[A-Z]{4}0[A-Z0-9]{6}$') &&
                        incoming().bankName is string && incoming().bankName.size() >= 2 && incoming().bankName.size() <= 80;
 
-      allow update, delete: if isAdmin();
+      allow update, delete: if isOwnerAdmin();
     }
 
     // 15. Marketplace User UPI Details (/userUpiDetails/{upiId})
@@ -864,7 +912,7 @@ service cloud.firestore {
                        incoming().verificationStatus == 'PENDING_VERIFICATION' &&
                        (!('enabled' in incoming()) || incoming().enabled is bool);
 
-      allow update: if isAdmin() || (
+      allow update: if isOwnerAdmin() || (
                        isSignedIn() &&
                        existing().userId == request.auth.uid &&
                        incoming().userId == existing().userId &&
@@ -883,7 +931,7 @@ service cloud.firestore {
                        )
                      );
 
-      allow delete: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow delete: if isOwnerAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
     }
 
     // 16. Deposit Requests (/deposits/{depositId})
@@ -896,7 +944,7 @@ service cloud.firestore {
                        incoming().status == 'PENDING' &&
                        incoming().amountInr is number && incoming().amountInr >= 100 && incoming().amountInr <= 100000;
 
-      allow update, delete: if isAdmin();
+      allow update, delete: if isOwnerAdmin();
     }
 
     // 17. Managed Withdrawal Requests (/withdrawals/{withdrawalId})
@@ -910,7 +958,7 @@ service cloud.firestore {
                        incoming().status == 'PENDING' &&
                        incoming().amountInr is number && incoming().amountInr > 0;
 
-      allow update: if isAdmin() || (
+      allow update: if isOwnerAdmin() || (
                        isSignedIn() &&
                        existing().userId != request.auth.uid &&
                        incoming().userId == existing().userId &&
@@ -929,9 +977,9 @@ service cloud.firestore {
     // 18. Public Order List (/publicOrders/{orderId})
     match /publicOrders/{orderId} {
       allow get, list: if isSignedIn();
-      allow create, delete: if isAdmin();
+      allow create, delete: if isOwnerAdmin();
 
-      allow update: if isAdmin() || (
+      allow update: if isOwnerAdmin() || (
                        isSignedIn() &&
                        existing().ownerUserId != request.auth.uid &&
                        incoming().ownerUserId == existing().ownerUserId &&
@@ -969,14 +1017,14 @@ service cloud.firestore {
                        incoming().status == 'PAYMENT_PENDING' &&
                        incoming().amountInr is number && incoming().amountInr > 0;
 
-      allow update, delete: if isAdmin();
+      allow update, delete: if isOwnerAdmin();
     }
 
     // 20. Immutable Wallet Ledger (/walletLedger/{ledgerId})
     match /walletLedger/{ledgerId} {
       allow get, list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
 
-      allow create: if isAdmin() || (
+      allow create: if isOwnerAdmin() || (
                        isSignedIn() &&
                        isValidId(ledgerId) &&
                        incoming().userId == request.auth.uid &&
@@ -990,7 +1038,8 @@ service cloud.firestore {
 
     // 21. Admin Approvals (/adminApprovals/{approvalId})
     match /adminApprovals/{approvalId} {
-      allow get, list, create: if isAdmin();
+      allow get, list: if isAdmin();
+      allow create: if isOwnerAdmin();
       allow update, delete: if false;
     }
 
@@ -1003,10 +1052,25 @@ service cloud.firestore {
     // 23. Payment Provider Events (/paymentProviderEvents/{eventId})
     match /paymentProviderEvents/{eventId} {
       allow get, list: if isAdmin();
-      allow create: if isAdmin() || (
+      allow create: if isOwnerAdmin() || (
                        isSignedIn() &&
                        isValidId(eventId) &&
-                       incoming().eventType in ['DEPOSIT_SUBMITTED', 'DEPOSIT_DUPLICATE_BLOCKED']
+                       incoming().keys().hasAll([
+                         'id', 'eventType', 'referenceId', 'transactionId',
+                         'status', 'details', 'createdAt', 'createdAtEpochMs'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'id', 'eventType', 'referenceId', 'transactionId',
+                         'status', 'details', 'createdAt', 'createdAtEpochMs'
+                       ]) &&
+                       incoming().id == eventId &&
+                       incoming().eventType in ['DEPOSIT_SUBMITTED', 'DEPOSIT_DUPLICATE_BLOCKED'] &&
+                       incoming().referenceId is string && incoming().referenceId.size() <= 128 &&
+                       incoming().transactionId is string && incoming().transactionId.size() <= 128 &&
+                       incoming().status is string && incoming().status.size() <= 64 &&
+                       incoming().details is string && incoming().details.size() <= 400 &&
+                       incoming().createdAt is string && incoming().createdAt.size() <= 64 &&
+                       incoming().createdAtEpochMs is int && incoming().createdAtEpochMs >= 0
                      );
       allow update, delete: if false;
     }

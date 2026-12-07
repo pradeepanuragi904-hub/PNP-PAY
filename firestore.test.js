@@ -1150,6 +1150,189 @@ test("RewardHistory: immutable duplicate-free ledger, admin can list, user can r
   await assertSucceeds(adminDb.collection("rewardHistory").get());
 });
 
+test("Role Separation: Limited Admin can inspect orders/rewards but CANNOT mutate balances, deposits, withdrawals, or crypto config; Owner succeeds; user self-crediting blocked", async () => {
+  const LIMITED_ADMIN_UID = "limited_admin_uid";
+  const INACTIVE_ADMIN_UID = "inactive_admin_uid";
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const limitedAdminDb = testEnv
+    .authenticatedContext(LIMITED_ADMIN_UID, { email: "ops@example.com", email_verified: true })
+    .firestore();
+  const inactiveAdminDb = testEnv
+    .authenticatedContext(INACTIVE_ADMIN_UID, { email: "revoked@example.com", email_verified: true })
+    .firestore();
+  const ownerDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: "elonemqx01@gmail.com", email_verified: true })
+    .firestore();
+  const ts = pastTimestamp(5000);
+
+  // Seed adminUsers registry entries via rules-disabled admin context
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const seedDb = ctx.firestore();
+    await seedDb.collection("adminUsers").doc(LIMITED_ADMIN_UID).set({
+      uid: LIMITED_ADMIN_UID,
+      role: "ADMIN",
+      isActive: true,
+    });
+    await seedDb.collection("adminUsers").doc(INACTIVE_ADMIN_UID).set({
+      uid: INACTIVE_ADMIN_UID,
+      role: "OWNER",
+      isActive: false,
+    });
+  });
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(validUserAccountPayload(ALICE_UID))
+  );
+  await assertSucceeds(
+    aliceDb.collection("orderRecords").doc("B1C2D3E4").set({
+      orderCode: "B1C2D3E4",
+      userId: ALICE_UID,
+      userName: "Alice",
+      amountInr: 1500.0,
+      orderDate: "06-12-2026",
+      orderTime: "10:00",
+      paymentMethod: "UPI",
+      payoutWallet: "PhonePe",
+      payoutUpi: "alice@ybl",
+      transactionId: "",
+      currentStatus: "Pending",
+      statusHistory: [{ status: "Pending", changedAtLabel: "06-12-2026 10:00", changedAtEpochMs: Date.now(), changedBy: ALICE_UID, note: "Created" }],
+      sourceKind: "INR Order",
+      createdAtEpochMs: Date.now(),
+      updatedAtEpochMs: Date.now(),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("usdtDeposits").doc("usdt_dep_1").set(
+      validUsdtDepositPayload(ALICE_UID, {
+        orderCode: "USDT9001",
+        stage: "AWAITING_PAYMENT",
+      })
+    )
+  );
+
+  // Inactive admin doc has zero admin privileges
+  await assertFails(inactiveAdminDb.collection("users").get());
+  await assertFails(
+    inactiveAdminDb.collection("users").doc(ALICE_UID).update({
+      balanceInr: 5000.0,
+      updatedAt: pastTimestamp(500),
+    })
+  );
+
+  // Regular user CANNOT create pre-credited USDT deposit or self-credit via update
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("usdtDeposits").doc("usdt_spoof").set(
+      validUsdtDepositPayload(ALICE_UID, {
+        orderCode: "USDTSPOOF",
+        status: "SUCCESS",
+        creditedToBalance: true,
+      })
+    )
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("usdtDeposits").doc("usdt_dep_1").update({
+      status: "SUCCESS",
+      stage: "APPROVED",
+      verifiedAmountUsdt: 100.0,
+      creditedToBalance: true,
+      awaitingPayment: false,
+      verificationMessage: "Spoof self-approval",
+      updatedAt: pastTimestamp(400),
+    })
+  );
+
+  // User CAN submit USDT deposit proof and enter UNDER_REVIEW
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("usdtDeposits").doc("usdt_dep_1").update({
+      txHash: "0xdeadbeef1234",
+      screenshotUri: "file:///proof_usdt.jpg",
+      awaitingPayment: false,
+      status: "PENDING",
+      stage: "UNDER_REVIEW",
+      submittedAtEpochMs: Date.now() - 900000,
+      pendingExpiresAtEpochMs: Date.now(),
+      reviewStartedAtEpochMs: Date.now(),
+      reviewExpiresAtEpochMs: Date.now() + 7200000,
+      verificationMessage: "Under Admin Verification",
+      updatedAt: pastTimestamp(300),
+    })
+  );
+
+  // Limited Admin CAN read orderRecords and users directory
+  await assertSucceeds(limitedAdminDb.collection("orderRecords").doc("B1C2D3E4").get());
+  await assertSucceeds(limitedAdminDb.collection("users").get());
+
+  // Limited Admin CANNOT modify user wallet balances, freeze status, or roles
+  await assertFails(
+    limitedAdminDb.collection("users").doc(ALICE_UID).update({
+      balanceInr: 5000.0,
+      updatedAt: pastTimestamp(200),
+    })
+  );
+  await assertFails(
+    limitedAdminDb.collection("users").doc(ALICE_UID).update({
+      accountFrozen: true,
+      updatedAt: pastTimestamp(200),
+    })
+  );
+  // Limited Admin CANNOT approve/credit USDT deposit or modify crypto/global appConfiguration
+  await assertFails(
+    limitedAdminDb.collection("users").doc(ALICE_UID).collection("usdtDeposits").doc("usdt_dep_1").update({
+      status: "SUCCESS",
+      stage: "APPROVED",
+      verifiedAmountUsdt: 100.0,
+      creditedToBalance: true,
+      awaitingPayment: false,
+      finalizedAtEpochMs: Date.now(),
+      adminDecision: "APPROVED",
+      reviewedByAdminEmail: "ops@example.com",
+      verificationMessage: "Unauthorized limited admin approval",
+      updatedAt: pastTimestamp(200),
+    })
+  );
+  await assertFails(
+    limitedAdminDb.collection("appConfiguration").doc("global_config").set({
+      usdtRateInr: 200.0,
+      updatedAt: pastTimestamp(200),
+    })
+  );
+
+  // Owner Admin CAN approve USDT deposit atomically alongside user balance + deposit totals & write appConfiguration
+  await assertSucceeds(
+    ownerDb.runTransaction(async (tx) => {
+      tx.update(ownerDb.collection("users").doc(ALICE_UID).collection("usdtDeposits").doc("usdt_dep_1"), {
+        status: "SUCCESS",
+        stage: "APPROVED",
+        verifiedAmountUsdt: 100.0,
+        creditedToBalance: true,
+        awaitingPayment: false,
+        finalizedAtEpochMs: Date.now(),
+        adminDecision: "APPROVED",
+        reviewedByAdminEmail: "elonemqx01@gmail.com",
+        verificationMessage: "Approved by owner",
+        updatedAt: pastTimestamp(100),
+      });
+      tx.update(ownerDb.collection("users").doc(ALICE_UID), {
+        balanceUsdt: 100.0,
+        balanceInr: 0.0,
+        totalDepositsInr: 11400.0,
+        lifetimeAddingInr: 11400.0,
+        dailyAddingInr: 11400.0,
+        updatedAt: pastTimestamp(100),
+      });
+    })
+  );
+  await assertSucceeds(
+    ownerDb.collection("appConfiguration").doc("global_config").set({
+      usdtRateInr: 114.0,
+      updatedAt: pastTimestamp(100),
+    })
+  );
+});
+
 
 
 

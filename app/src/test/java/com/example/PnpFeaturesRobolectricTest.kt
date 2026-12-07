@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +31,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.DefaultAuthAccountService
 import com.example.data.DepositPointsResult
 import com.example.data.InMemoryAuthDatabaseBackend
+import com.example.data.NetworkConnectivityMonitor
 import com.example.data.ProfilePhotoStorage
 import com.example.data.RegisterResult
 import com.example.data.UnconfiguredSmsOtpGateway
@@ -63,6 +66,7 @@ import com.example.ui.screens.MyAccountScreen
 import com.example.ui.screens.OrderHistoryScreen
 import com.example.ui.screens.StatisticsScreen
 import com.example.ui.screens.TeamScreen
+import com.example.ui.screens.WalletScreen
 import com.example.ui.screens.WithdrawalScreen
 import com.example.ui.theme.PnpPayTheme
 import com.example.viewmodel.PnpPayViewModel
@@ -76,6 +80,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -86,6 +91,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkCapabilities
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -1000,4 +1006,122 @@ class PnpFeaturesRobolectricTest {
     assertEquals("WDR90001", completedWithdrawalId)
     assertEquals("TXN99887766", completedTxId)
   }
+
+  @Test
+  fun homeAndWalletScreens_suppressOutdatedBalanceWhenOfflineAndRestoreWhenOnline() {
+    var isOnline by mutableStateOf(false)
+    composeTestRule.setContent {
+      PnpPayTheme {
+        WalletScreen(
+          state =
+            PnpUiState(
+              isOnline = isOnline,
+              previewBalanceInr = 9876.54,
+              previewBalanceUsdt = 86.64,
+            ),
+          onRefreshWallet = { _ -> },
+          onSaveUpi = { _, _, _ -> },
+          onDeleteUpi = { _, _ -> },
+          onSubmitDeposit = { _, _ -> },
+          onSubmitPayout = { _, _, _ -> },
+          onOpenNotifications = {},
+          onOpenFullHistory = {},
+          onOpenUsdtDeposit = {},
+          onBack = {},
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("wallet_balance_amount").assertTextContains("--")
+    composeTestRule.onNodeWithText("Internet connection required for live balance").assertIsDisplayed()
+    composeTestRule.onNodeWithText("₹9,876.54").assertDoesNotExist()
+
+    isOnline = true
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("wallet_balance_amount").assertTextContains("9,876.54", substring = true)
+  }
+
+  @Test
+  fun adminPanelScreen_limitedAdminHidesFinancialActionsAndNormalUserBlocked() {
+    val withdrawal =
+      ManagedWithdrawalRequest(
+        id = "WDR90001",
+        requestId = "REQ-90001",
+        userId = "PNP-USR-10",
+        userName = "Aarav Sharma",
+        isAutomatic = false,
+        method = ManualWithdrawalMethod.UPI_ID,
+        amountInr = 1200.0,
+        upiId = "aarav@ybl",
+        payoutWallet = "PhonePe",
+        status = ManagedWithdrawalStatus.PENDING,
+        createdAt = "2026-12-06 10:30",
+        createdAtEpochMs = 3000L,
+      )
+    var uiState by mutableStateOf(
+      PnpUiState(
+        accountRole = AccountRole.USER,
+        adminEmail = null,
+        managedWithdrawals = listOf(withdrawal),
+      )
+    )
+    composeTestRule.setContent {
+      PnpPayTheme {
+        AdminPanelScreen(
+          state = uiState,
+          onSearchOrder = { _, cb -> cb(null, "Order Not Found") },
+          onApproveWithdrawal = { _, cb -> cb(false, "Unauthorized") },
+          onRejectWithdrawal = { _, _, cb -> cb(false, "Unauthorized") },
+          onCompleteWithdrawal = { _, _, cb -> cb(false, "Unauthorized") },
+          onApproveDeposit = { _, cb -> cb(false, "Unauthorized") },
+          onRejectDeposit = { _, _, cb -> cb(false, "Unauthorized") },
+          onVerifyPublicPayment = { _, _, _, cb -> cb(false, "Unauthorized") },
+          onReviewReferral = { _, _, _, cb -> cb(false, "Unauthorized") },
+          onShowMessage = {},
+          onBack = {},
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_unauthorized_card").assertIsDisplayed()
+
+    // Limited ADMIN can view panel & search orders, but sees owner notice and NO withdrawal financial action buttons
+    uiState =
+      uiState.copy(
+        accountRole = AccountRole.ADMIN,
+        adminEmail = "limited.ops@example.com",
+      )
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_order_search_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("admin_tab_withdrawals").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_owner_only_notice").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("admin_wdr_approve_WDR90001").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("admin_wdr_reject_WDR90001").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("admin_wdr_complete_WDR90001").assertDoesNotExist()
+  }
+
+  @Test
+  fun networkConnectivityMonitor_tracksConnectivityManagerCapabilities() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val active = cm.activeNetwork
+    assertNotNull(active)
+
+    val offlineCaps = ShadowNetworkCapabilities.newInstance()
+    Shadows.shadowOf(cm).setNetworkCapabilities(active, offlineCaps)
+    val monitor = NetworkConnectivityMonitor(context)
+    monitor.start()
+    assertFalse(monitor.refresh())
+    assertFalse(monitor.isOnline.value)
+
+    val onlineCaps = ShadowNetworkCapabilities.newInstance()
+    Shadows.shadowOf(onlineCaps).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    Shadows.shadowOf(onlineCaps).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    Shadows.shadowOf(cm).setNetworkCapabilities(active, onlineCaps)
+    assertTrue(monitor.refresh())
+    assertTrue(monitor.isOnline.value)
+    monitor.stop()
+  }
 }
+

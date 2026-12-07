@@ -11,21 +11,32 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,6 +62,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.NetworkConnectivityMonitor
 import com.example.data.OtpPurpose
 import com.example.data.PnpPreferencesRepository
 import com.example.data.ProfilePhotoStorage
@@ -60,6 +74,7 @@ import com.example.firebase.attemptAutoSignIn
 import com.example.firebase.isFirebaseConfigured
 import com.example.firebase.signOutFromFirebase
 import com.example.model.CurrencyType
+import com.example.model.OFFLINE_ERROR_MESSAGE
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -95,6 +110,8 @@ import com.example.ui.screens.UsdtDepositScreen
 import com.example.ui.screens.WalletScreen
 import com.example.ui.screens.WithdrawalScreen
 import com.example.ui.theme.PnpBackground
+import com.example.ui.theme.PnpError
+import com.example.ui.theme.PnpErrorBg
 import com.example.ui.theme.PnpPayTheme
 import com.example.viewmodel.PnpPayViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -140,6 +157,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
     }
   val proofImageStorage = remember(context) { ProofImageStorage(context) }
   val photoStorage = remember(context) { ProfilePhotoStorage(context) }
+  val connectivityMonitor = remember(context) { NetworkConnectivityMonitor(context) }
   val viewModel: PnpPayViewModel =
     viewModel(
       factory =
@@ -148,6 +166,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
           firestoreRepo = firestoreRepo,
           marketplaceRepo = marketplaceRepo,
           proofImageStorage = proofImageStorage,
+          connectivityFlow = connectivityMonitor.isOnline,
         )
     )
 
@@ -172,6 +191,11 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
   var appContentVisible by remember { mutableStateOf(false) }
   var startupPopupStage by rememberSaveable { mutableStateOf(StartupPopupStage.ACCOUNT_SECURITY) }
   var hasShownOrderMoneySafeAlert by rememberSaveable { mutableStateOf(false) }
+
+  DisposableEffect(connectivityMonitor) {
+    connectivityMonitor.start()
+    onDispose { connectivityMonitor.stop() }
+  }
 
   DisposableEffect(Unit) {
     if (!isFirebaseConfigured(context)) {
@@ -319,7 +343,32 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
         }
       },
     ) { innerPadding ->
-      Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+      Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        AnimatedVisibility(visible = !state.isOnline) {
+          Surface(
+            color = PnpErrorBg,
+            modifier = Modifier.fillMaxWidth().testTag("offline_status_banner"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Default.WifiOff,
+                contentDescription = "Offline",
+                tint = PnpError,
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = OFFLINE_ERROR_MESSAGE,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = PnpError,
+              )
+            }
+          }
+        }
+        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
         if (showShellNav && isExpandedScreen) {
           PnpNavigationRail(
             currentRoute = currentRoute,
@@ -812,6 +861,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
             }
           }
         }
+      }
       }
     }
 

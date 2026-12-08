@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -58,6 +59,9 @@ import com.example.data.applyWithdrawalRefundToSnapshot
 import com.example.data.applyWithdrawalReserveToSnapshot
 import com.example.firebase.FirestoreSyncState
 import com.example.firebase.FirestoreUserAccount
+import com.example.firebase.PhoneAuthGateway
+import com.example.firebase.PhoneOtpSendOutcome
+import com.example.firebase.PhoneOtpVerifyOutcome
 import com.example.firebase.PnpFirestoreRepository
 import com.example.firebase.PnpMarketplaceFirestoreRepository
 import com.example.model.AccountRole
@@ -148,6 +152,7 @@ import com.example.model.resolveVerifiedUserPayoutDetails
 import com.example.model.upsertTransactionInList
 import com.example.model.validateWithdrawalRequest
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import kotlin.math.roundToInt
@@ -177,6 +182,8 @@ class PnpPayViewModel(
     HttpPaymentProviderVerifier(BuildConfig.AUTH_API_BASE_URL),
   private val orderScreenshotSaver: (suspend (String, Uri, Long) -> ProofImageStorage.SaveProofResult)? = null,
   connectivityFlow: StateFlow<Boolean>? = null,
+  private val phoneAuthGateway: PhoneAuthGateway? = null,
+  private val firebaseAuthProvider: (() -> FirebaseAuth?)? = null,
 ) : ViewModel() {
 
   private val authService: AuthAccountService =
@@ -189,13 +196,21 @@ class PnpPayViewModel(
         backendBaseUrl = BuildConfig.AUTH_API_BASE_URL,
       )
 
+  private fun currentFirebaseAuth(): FirebaseAuth? =
+    firebaseAuthProvider?.invoke() ?: runCatching { Firebase.auth }.getOrNull()
+
+  private fun effectiveSmsOtpConfigured(): Boolean =
+    authService.isSmsOtpConfigured || (phoneAuthGateway?.isConfigured == true)
+
+  private fun defaultOtpGuidanceMessage(): String? =
+    if (effectiveSmsOtpConfigured()) null else authService.smsConfigurationGuidance
+
   private val _uiState =
     MutableStateFlow(
       createInitialState().copy(
-        isSmsOtpConfigured = authService.isSmsOtpConfigured,
+        isSmsOtpConfigured = effectiveSmsOtpConfigured(),
         isWalletBackendConfigured = walletService.isBackendConfigured,
-        otpStatusMessage =
-          if (!authService.isSmsOtpConfigured) authService.smsConfigurationGuidance else null,
+        otpStatusMessage = defaultOtpGuidanceMessage(),
         isOnline = connectivityFlow?.value ?: true,
       )
     )
@@ -208,6 +223,7 @@ class PnpPayViewModel(
   private val inrOrderMutex = Mutex()
   private var firestoreSyncJob: Job? = null
   private var activeFirebaseUid: String? = null
+  @Volatile private var pendingExternalPhoneFlowMobile: String? = null
 
   private val marketplaceCoordinator =
     MarketplaceCoordinator(
@@ -231,6 +247,24 @@ class PnpPayViewModel(
   init {
     if (connectivityFlow != null) {
       observeConnectivity(connectivityFlow)
+    }
+    if (phoneAuthGateway != null) {
+      viewModelScope.launch {
+        phoneAuthGateway.autoVerificationEvents.collect { event ->
+          if (event != null) {
+            _uiState.update { state ->
+              if (
+                state.otpTargetMobile == event.mobile &&
+                  state.otpPurpose == event.purpose.apiValue
+              ) {
+                state.copy(otpStatusMessage = event.message)
+              } else {
+                state
+              }
+            }
+          }
+        }
+      }
     }
     if (enableCountdownTicker) {
       startOrderCountdownTicker()
@@ -262,7 +296,7 @@ class PnpPayViewModel(
         if (reconnected) {
           val curState = _uiState.value
           if (curState.isAuthenticated) {
-            val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+            val currentUser = currentFirebaseAuth()?.currentUser
             if (firestoreRepo != null && currentUser != null) {
               onFirebaseUserAuthenticated(currentUser)
             }
@@ -277,7 +311,7 @@ class PnpPayViewModel(
   }
 
   private fun hasActiveFirebaseSession(): Boolean =
-    firestoreRepo != null && runCatching { Firebase.auth.currentUser != null }.getOrDefault(false)
+    firestoreRepo != null && currentFirebaseAuth()?.currentUser != null
 
   fun detachFirebaseListeners() {
     firestoreSyncJob?.cancel()
@@ -285,11 +319,21 @@ class PnpPayViewModel(
     activeFirebaseUid = null
   }
 
-  fun onFirebaseUserAuthenticated(user: FirebaseUser) {
+  fun onFirebaseUserAuthenticated(
+    user: FirebaseUser,
+    preferredSeedSnapshot: AccountSnapshot? = null,
+  ) {
     val repo = firestoreRepo ?: return
-    val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+    val currentUid = currentFirebaseAuth()?.currentUser?.uid
     if (currentUid != user.uid) return
-    if (activeFirebaseUid == user.uid && firestoreSyncJob?.isActive == true) return
+    if (preferredSeedSnapshot == null && pendingExternalPhoneFlowMobile != null) return
+    if (
+      activeFirebaseUid == user.uid &&
+        firestoreSyncJob?.isActive == true &&
+        preferredSeedSnapshot == null
+    ) {
+      return
+    }
 
     detachFirebaseListeners()
     activeFirebaseUid = user.uid
@@ -299,23 +343,44 @@ class PnpPayViewModel(
         ?: user.email?.substringBefore('@')?.takeIf { it.isNotBlank() }
         ?: "PNP Member"
     val isPrimaryAdmin = user.email?.equals(PRIMARY_ADMIN_EMAIL, ignoreCase = true) == true
+    val baseSeed =
+      preferredSeedSnapshot
+        ?: com.example.data.DefaultAccountProvisioner.createNewAccountSnapshot(
+          userId = user.uid,
+          displayName = seedDisplayName,
+          normalizedMobile = user.phoneNumber.orEmpty(),
+          referralCode = "",
+          nowEpochMs = nowMillis(),
+          grantRegistrationCashback = false,
+        )
     val seedSnapshot =
-      com.example.data.DefaultAccountProvisioner.createNewAccountSnapshot(
-        userId = user.uid,
-        displayName = seedDisplayName,
-        normalizedMobile = user.phoneNumber.orEmpty(),
-        referralCode = "",
-        nowEpochMs = nowMillis(),
-        grantRegistrationCashback = false,
-      ).let { base ->
-        if (isPrimaryAdmin) base.copy(role = AccountRole.OWNER) else base
-      }
+      if (isPrimaryAdmin) baseSeed.copy(role = AccountRole.OWNER) else baseSeed
     applyAccountSnapshot(seedSnapshot)
     _uiState.update { it.copy(adminEmail = user.email) }
 
     firestoreSyncJob =
       viewModelScope.launch {
-        val initResult = repo.ensureUserAccountInitialized(seedSnapshot, user.email)
+        prefsRepository?.saveActiveSession(user.uid, true)
+        val resolvedSeed =
+          if (preferredSeedSnapshot == null && !user.phoneNumber.isNullOrBlank()) {
+            val localByPhone = authService.getAccountSnapshotByMobile(user.phoneNumber!!)
+            if (localByPhone != null) {
+              val merged =
+                if (isPrimaryAdmin) localByPhone.copy(role = AccountRole.OWNER) else localByPhone
+              applyAccountSnapshot(merged)
+              merged
+            } else {
+              seedSnapshot
+            }
+          } else {
+            seedSnapshot
+          }
+        val initResult = repo.ensureUserAccountInitialized(resolvedSeed, user.email)
+        if (initResult.isFailure) {
+          val err = initResult.exceptionOrNull()
+          Log.e("Auth", "Firestore user initialization failed for uid=${user.uid}", err)
+          activeFirebaseUid = null
+        }
         val cloudAccount = initResult.getOrNull()
         if (cloudAccount != null) {
           applyFirestoreAccount(cloudAccount)
@@ -782,7 +847,11 @@ class PnpPayViewModel(
         }
         val activeUid = prefs.activeUserId
         if (prefs.isAuthenticated && !activeUid.isNullOrBlank()) {
-          if (firestoreRepo != null && runCatching { Firebase.auth.currentUser == null }.getOrDefault(false)) {
+          if (
+            firestoreRepo != null &&
+              !activeUid.startsWith("PNP-") &&
+              currentFirebaseAuth()?.currentUser == null
+          ) {
             repo.saveActiveSession(null, false)
             return@collect
           }
@@ -800,10 +869,9 @@ class PnpPayViewModel(
               activeUserId = "",
               pendingReferralAttribution = pendingAttr,
               showReferralLandingOnOpen = pendingAttr?.apkDownloaded == true,
-              isSmsOtpConfigured = authService.isSmsOtpConfigured,
+              isSmsOtpConfigured = effectiveSmsOtpConfigured(),
               isWalletBackendConfigured = walletService.isBackendConfigured,
-              otpStatusMessage =
-                if (!authService.isSmsOtpConfigured) authService.smsConfigurationGuidance else null,
+              otpStatusMessage = defaultOtpGuidanceMessage(),
               preferredCurrency = prefs.preferredCurrency,
               scoreTier = prefs.preferredScoreTier,
             )
@@ -1007,8 +1075,7 @@ class PnpPayViewModel(
         otpPurpose = null,
         otpExpiresInSeconds = 0L,
         otpResendCooldownSeconds = 0L,
-        otpStatusMessage =
-          if (!authService.isSmsOtpConfigured) authService.smsConfigurationGuidance else null,
+        otpStatusMessage = defaultOtpGuidanceMessage(),
         forgotPasswordResetToken = null,
         forgotPasswordVerifiedMobile = null,
       )
@@ -1041,6 +1108,75 @@ class PnpPayViewModel(
   ) {
     if (!requireOnline { onDone(false, it) }) return
     viewModelScope.launch {
+      val gateway = phoneAuthGateway
+      if (gateway != null) {
+        val normalized = AuthCrypto.normalizeMobileNumber(fullMobile)
+        if (normalized == null) {
+          val msg = "Enter a valid mobile number with country code (e.g. +91XXXXXXXXXX)."
+          _uiState.update { it.copy(otpStatusMessage = msg) }
+          onDone(false, msg)
+          return@launch
+        }
+        if (purpose == OtpPurpose.REGISTRATION && authService.isMobileRegistered(normalized)) {
+          val msg = "This mobile number is already registered. Please log in to your existing account."
+          _uiState.update { it.copy(otpStatusMessage = msg) }
+          onDone(false, msg)
+          return@launch
+        }
+        if (purpose == OtpPurpose.PASSWORD_RESET && !authService.isMobileRegistered(normalized)) {
+          val msg = "No registered password account found for $normalized."
+          _uiState.update { it.copy(otpStatusMessage = msg) }
+          onDone(false, msg)
+          return@launch
+        }
+        when (val outcome = gateway.sendOtp(normalized, purpose)) {
+          is PhoneOtpSendOutcome.CodeSent -> {
+            _uiState.update {
+              it.copy(
+                otpTargetMobile = outcome.mobile,
+                otpPurpose = outcome.purpose.apiValue,
+                otpExpiresInSeconds = outcome.expiresInSeconds,
+                otpResendCooldownSeconds = outcome.resendCooldownSeconds,
+                otpStatusMessage = outcome.message,
+              )
+            }
+            onDone(true, outcome.message)
+          }
+          is PhoneOtpSendOutcome.AutoVerified -> {
+            _uiState.update {
+              it.copy(
+                otpTargetMobile = outcome.mobile,
+                otpPurpose = outcome.purpose.apiValue,
+                otpExpiresInSeconds = 60L,
+                otpResendCooldownSeconds = 60L,
+                otpStatusMessage = outcome.message,
+              )
+            }
+            onDone(true, outcome.message)
+          }
+          is PhoneOtpSendOutcome.RateLimited -> {
+            _uiState.update {
+              it.copy(
+                otpResendCooldownSeconds = 60L,
+                otpStatusMessage = outcome.message,
+              )
+            }
+            onDone(false, outcome.message)
+          }
+          is PhoneOtpSendOutcome.Error -> {
+            _uiState.update {
+              it.copy(
+                otpExpiresInSeconds = 0L,
+                otpResendCooldownSeconds = 0L,
+                otpStatusMessage = outcome.message,
+              )
+            }
+            onDone(false, outcome.message)
+          }
+        }
+        return@launch
+      }
+
       when (val result = authService.requestOtp(fullMobile, purpose)) {
         is OtpSendResult.Sent -> {
           _uiState.update {
@@ -1123,6 +1259,51 @@ class PnpPayViewModel(
       return
     }
     viewModelScope.launch {
+      val gateway = phoneAuthGateway
+      if (gateway != null) {
+        when (val outcome = gateway.verifyOtpForRecovery(normalized, otpCode)) {
+          is PhoneOtpVerifyOutcome.VerifiedForRecovery -> {
+            _uiState.update {
+              it.copy(
+                forgotPasswordResetToken = AuthCrypto.generateOpaqueToken(),
+                forgotPasswordVerifiedMobile = normalized,
+                otpStatusMessage = outcome.message,
+              )
+            }
+            onDone(true, outcome.message)
+          }
+          is PhoneOtpVerifyOutcome.SignedIn -> {
+            _uiState.update {
+              it.copy(
+                forgotPasswordResetToken = AuthCrypto.generateOpaqueToken(),
+                forgotPasswordVerifiedMobile = normalized,
+                otpStatusMessage = outcome.message,
+              )
+            }
+            onDone(true, outcome.message)
+          }
+          is PhoneOtpVerifyOutcome.InvalidCode -> {
+            _uiState.update { it.copy(otpStatusMessage = outcome.message) }
+            onDone(false, outcome.message)
+          }
+          is PhoneOtpVerifyOutcome.Expired -> {
+            _uiState.update {
+              it.copy(
+                forgotPasswordResetToken = null,
+                forgotPasswordVerifiedMobile = null,
+                otpStatusMessage = outcome.message,
+              )
+            }
+            onDone(false, outcome.message)
+          }
+          is PhoneOtpVerifyOutcome.Error -> {
+            _uiState.update { it.copy(otpStatusMessage = outcome.message) }
+            onDone(false, outcome.message)
+          }
+        }
+        return@launch
+      }
+
       when (val result = authService.verifyOtp(normalized, OtpPurpose.PASSWORD_RESET, otpCode)) {
         is OtpVerifyResult.Verified -> {
           _uiState.update {
@@ -1186,15 +1367,22 @@ class PnpPayViewModel(
       return
     }
     viewModelScope.launch {
-      when (
-        val result =
+      val result =
+        if (phoneAuthGateway != null) {
+          authService.resetPasswordAfterExternalOtpVerification(
+            rawMobile = normalized,
+            newPassword = newPassword,
+            confirmPassword = confirmPassword,
+          )
+        } else {
           authService.resetPasswordWithToken(
             rawMobile = normalized,
             verificationToken = token,
             newPassword = newPassword,
             confirmPassword = confirmPassword,
           )
-      ) {
+        }
+      when (result) {
         is ResetPasswordResult.Success -> {
           clearTransientOtpState()
           refreshForgotPasswordPuzzle()
@@ -1276,6 +1464,53 @@ class PnpPayViewModel(
       return
     }
     viewModelScope.launch {
+      val gateway = phoneAuthGateway
+      if (gateway != null) {
+        when (val outcome = gateway.verifyOtpAndSignIn(normalized, OtpPurpose.LOGIN, otpCode)) {
+          is PhoneOtpVerifyOutcome.SignedIn -> {
+            val existingLocal =
+              authService.getAccountSnapshotByMobile(outcome.verifiedPhoneNumber)
+                ?: authService.getAccountSnapshotByMobile(normalized)
+            val signedInSnapshot =
+              existingLocal
+                ?: com.example.data.DefaultAccountProvisioner.createNewAccountSnapshot(
+                  userId = outcome.user.uid,
+                  displayName =
+                    outcome.user.displayName?.trim()?.takeIf { it.isNotEmpty() } ?: "PNP Member",
+                  normalizedMobile = outcome.verifiedPhoneNumber,
+                  referralCode = "",
+                  nowEpochMs = nowMillis(),
+                  grantRegistrationCashback = false,
+                )
+            if (firestoreRepo != null) {
+              onFirebaseUserAuthenticated(outcome.user, preferredSeedSnapshot = signedInSnapshot)
+            } else {
+              applyAccountSnapshot(signedInSnapshot)
+            }
+            prefsRepository?.saveActiveSession(outcome.user.uid, true)
+            val welcomeName = signedInSnapshot.profile.displayName.ifBlank { "PNP Member" }
+            onDone(true, "OTP verified. Welcome back, $welcomeName!")
+          }
+          is PhoneOtpVerifyOutcome.InvalidCode -> {
+            refreshLoginPuzzle()
+            onDone(false, outcome.message)
+          }
+          is PhoneOtpVerifyOutcome.Expired -> {
+            refreshLoginPuzzle()
+            onDone(false, outcome.message)
+          }
+          is PhoneOtpVerifyOutcome.VerifiedForRecovery -> {
+            refreshLoginPuzzle()
+            onDone(false, "Please use OTP login to sign in.")
+          }
+          is PhoneOtpVerifyOutcome.Error -> {
+            refreshLoginPuzzle()
+            onDone(false, outcome.message)
+          }
+        }
+        return@launch
+      }
+
       when (val result = authService.loginWithOtp(normalized, otpCode)) {
         is LoginResult.Success -> {
           applyAccountSnapshot(result.account)
@@ -1340,6 +1575,95 @@ class PnpPayViewModel(
     viewModelScope.launch {
       val effectiveReferralCode =
         referralCode.trim().ifBlank { state.pendingReferralAttribution?.referralCode.orEmpty() }
+      val gateway = phoneAuthGateway
+      if (gateway != null) {
+        if (authService.isMobileRegistered(normalized)) {
+          refreshRegisterPuzzle()
+          onAlreadyExists(normalized)
+          onDone(
+            false,
+            "This mobile number is already registered. Please log in to your existing account.",
+          )
+          return@launch
+        }
+        pendingExternalPhoneFlowMobile = normalized
+        try {
+          when (
+            val verifyOutcome =
+              gateway.verifyOtpAndSignIn(normalized, OtpPurpose.REGISTRATION, otpCode)
+          ) {
+            is PhoneOtpVerifyOutcome.SignedIn -> {
+              val result =
+                authService.registerAccountAfterExternalOtpVerification(
+                  fullName = cleanName,
+                  rawMobile = verifyOutcome.verifiedPhoneNumber,
+                  password = password,
+                  confirmPassword = confirmPassword,
+                  referralCode = effectiveReferralCode,
+                  attributionSource =
+                    state.pendingReferralAttribution?.source ?: ReferralAttributionSource.MANUAL_CODE,
+                  apkDownloaded = state.pendingReferralAttribution?.apkDownloaded ?: false,
+                )
+              when (result) {
+                is RegisterResult.Success -> {
+                  prefsRepository?.savePendingReferralAttribution(null)
+                  prefsRepository?.saveActiveSession(verifyOutcome.user.uid, true)
+                  _uiState.update {
+                    it.copy(
+                      pendingReferralAttribution = null,
+                      showReferralLandingOnOpen = false,
+                    )
+                  }
+                  if (firestoreRepo != null) {
+                    onFirebaseUserAuthenticated(
+                      user = verifyOutcome.user,
+                      preferredSeedSnapshot = result.account,
+                    )
+                  } else {
+                    applyAccountSnapshot(result.account)
+                  }
+                  val refNotice =
+                    if (effectiveReferralCode.isNotEmpty()) {
+                      " (Referral $effectiveReferralCode noted)"
+                    } else {
+                      ""
+                    }
+                  onDone(true, "Account created for $cleanName$refNotice.")
+                }
+                is RegisterResult.AlreadyRegistered -> {
+                  refreshRegisterPuzzle()
+                  onAlreadyExists(result.existingMobile)
+                  onDone(false, result.message)
+                }
+                is RegisterResult.Error -> {
+                  refreshRegisterPuzzle()
+                  onDone(false, result.message)
+                }
+              }
+            }
+            is PhoneOtpVerifyOutcome.InvalidCode -> {
+              refreshRegisterPuzzle()
+              onDone(false, verifyOutcome.message)
+            }
+            is PhoneOtpVerifyOutcome.Expired -> {
+              refreshRegisterPuzzle()
+              onDone(false, verifyOutcome.message)
+            }
+            is PhoneOtpVerifyOutcome.VerifiedForRecovery -> {
+              refreshRegisterPuzzle()
+              onDone(false, "Unexpected verification state. Please try again.")
+            }
+            is PhoneOtpVerifyOutcome.Error -> {
+              refreshRegisterPuzzle()
+              onDone(false, verifyOutcome.message)
+            }
+          }
+        } finally {
+          pendingExternalPhoneFlowMobile = null
+        }
+        return@launch
+      }
+
       val result =
         authService.registerAccountWithAttribution(
           fullName = cleanName,
@@ -1381,16 +1705,16 @@ class PnpPayViewModel(
 
   fun logout() {
     detachFirebaseListeners()
+    phoneAuthGateway?.clearPendingChallenges()
     _uiState.update { state ->
       createInitialState().copy(
         isAuthenticated = false,
         activeUserId = "",
         registeredMobile = state.registeredMobile,
         isOnline = state.isOnline,
-        isSmsOtpConfigured = authService.isSmsOtpConfigured,
+        isSmsOtpConfigured = effectiveSmsOtpConfigured(),
         isWalletBackendConfigured = walletService.isBackendConfigured,
-        otpStatusMessage =
-          if (!authService.isSmsOtpConfigured) authService.smsConfigurationGuidance else null,
+        otpStatusMessage = defaultOtpGuidanceMessage(),
         loginPuzzle = generateEasyMathPuzzle(excludeQuestion = state.loginPuzzle.question),
       )
     }
@@ -1433,10 +1757,9 @@ class PnpPayViewModel(
           profile = currentProfile,
           registeredMobile = currentMobile,
           preferredCurrency = currentCurrency,
-          isSmsOtpConfigured = authService.isSmsOtpConfigured,
+          isSmsOtpConfigured = effectiveSmsOtpConfigured(),
           isWalletBackendConfigured = walletService.isBackendConfigured,
-          otpStatusMessage =
-            if (!authService.isSmsOtpConfigured) authService.smsConfigurationGuidance else null,
+          otpStatusMessage = defaultOtpGuidanceMessage(),
         )
       prefsRepository?.saveClaimedTaskRewards(emptySet(), false)
       persistCurrentAccountSnapshot()
@@ -1459,14 +1782,13 @@ class PnpPayViewModel(
           registeredMobile = account.normalizedMobile,
           referredByUserId = account.referredByUserId,
           referredByCode = account.referredByCode,
-          isSmsOtpConfigured = authService.isSmsOtpConfigured,
+          isSmsOtpConfigured = effectiveSmsOtpConfigured(),
           isWalletBackendConfigured = walletService.isBackendConfigured,
           otpTargetMobile = null,
           otpPurpose = null,
           otpExpiresInSeconds = 0L,
           otpResendCooldownSeconds = 0L,
-          otpStatusMessage =
-            if (!authService.isSmsOtpConfigured) authService.smsConfigurationGuidance else null,
+          otpStatusMessage = defaultOtpGuidanceMessage(),
           forgotPasswordResetToken = null,
           forgotPasswordVerifiedMobile = null,
           loginPuzzle = generateEasyMathPuzzle(excludeQuestion = state.loginPuzzle.question),
@@ -6691,6 +7013,8 @@ class PnpPayViewModel(
     private val marketplaceRepo: PnpMarketplaceFirestoreRepository? = null,
     private val proofImageStorage: ProofImageStorage? = null,
     private val connectivityFlow: StateFlow<Boolean>? = null,
+    private val phoneAuthGateway: PhoneAuthGateway? = null,
+    private val firebaseAuthProvider: (() -> FirebaseAuth?)? = null,
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -6700,6 +7024,8 @@ class PnpPayViewModel(
         marketplaceRepo = marketplaceRepo,
         proofImageStorage = proofImageStorage,
         connectivityFlow = connectivityFlow,
+        phoneAuthGateway = phoneAuthGateway,
+        firebaseAuthProvider = firebaseAuthProvider,
       ) as T
     }
   }

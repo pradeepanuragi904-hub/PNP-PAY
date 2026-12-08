@@ -64,9 +64,11 @@ import com.example.data.ProfilePhotoStorage
 import com.example.data.ProofImageStorage
 import com.example.data.ReferralAttributionHelper
 import com.example.firebase.FirebaseInitializer
+import com.example.firebase.FirebasePhoneAuthManager
 import com.example.firebase.PnpFirestoreRepository
 import com.example.firebase.PnpMarketplaceFirestoreRepository
 import com.example.firebase.attemptAutoSignIn
+import com.example.firebase.findActivity
 import com.example.firebase.signOutFromFirebase
 import com.example.model.CurrencyType
 import com.example.model.OFFLINE_ERROR_MESSAGE
@@ -108,6 +110,7 @@ import com.example.ui.theme.PnpErrorBg
 import com.example.ui.theme.PnpPayTheme
 import com.example.viewmodel.PnpPayViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -158,6 +161,13 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
   val proofImageStorage = remember(context) { ProofImageStorage(context) }
   val photoStorage = remember(context) { ProfilePhotoStorage(context) }
   val connectivityMonitor = remember(context) { NetworkConnectivityMonitor(context) }
+  val phoneAuthManager =
+    remember(activityContext) {
+      FirebasePhoneAuthManager(
+        context = context,
+        activityProvider = { activityContext.findActivity() },
+      )
+    }
   val viewModel: PnpPayViewModel =
     viewModel(
       factory =
@@ -167,6 +177,8 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
           marketplaceRepo = marketplaceRepo,
           proofImageStorage = proofImageStorage,
           connectivityFlow = connectivityMonitor.isOnline,
+          phoneAuthGateway = phoneAuthManager,
+          firebaseAuthProvider = { runCatching { FirebaseInitializer.getAuth(context) }.getOrNull() },
         )
     )
 
@@ -187,6 +199,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
   var startupPopupStage by rememberSaveable { mutableStateOf(StartupPopupStage.ACCOUNT_SECURITY) }
   var hasShownOrderMoneySafeAlert by rememberSaveable { mutableStateOf(false) }
   var hasAttemptedOneTapAutoSignIn by remember { mutableStateOf(false) }
+  var autoSignInJob by remember { mutableStateOf<Job?>(null) }
 
   DisposableEffect(connectivityMonitor) {
     connectivityMonitor.start()
@@ -201,12 +214,16 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
         runCatching { FirebaseInitializer.getAuth(context) }.getOrNull()
       } ?: return@LaunchedEffect
     val listener = FirebaseAuth.AuthStateListener { auth ->
-      firebaseUser = auth.currentUser
+      if (!phoneAuthManager.isSuppressingAuthStateChanges) {
+        firebaseUser = auth.currentUser
+      }
     }
     val existing = authInstance.currentUser
-    firebaseUser = existing
-    if (existing != null) {
-      viewModel.onFirebaseUserAuthenticated(existing)
+    if (!phoneAuthManager.isSuppressingAuthStateChanges) {
+      firebaseUser = existing
+      if (existing != null) {
+        viewModel.onFirebaseUserAuthenticated(existing)
+      }
     }
     authInstance.addAuthStateListener(listener)
     try {
@@ -253,18 +270,21 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
         firebaseUser == null
     ) {
       hasAttemptedOneTapAutoSignIn = true
-      attemptAutoSignIn(
-        context = activityContext,
-        credentialManager = credentialManagerLazy.value,
-        onAuthSuccess = { user ->
-          firebaseUser = user
-          if (user != null) {
-            viewModel.onFirebaseUserAuthenticated(user)
-          }
-        },
-        onUnauthenticated = {},
-        scope = scope,
-      )
+      autoSignInJob =
+        scope.launch {
+          attemptAutoSignIn(
+            context = activityContext,
+            credentialManager = credentialManagerLazy.value,
+            onAuthSuccess = { user ->
+              firebaseUser = user
+              if (user != null) {
+                viewModel.onFirebaseUserAuthenticated(user)
+              }
+            },
+            onUnauthenticated = {},
+            scope = this,
+          )
+        }
     }
   }
 
@@ -433,8 +453,17 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                     if (user != null) {
                       viewModel.onFirebaseUserAuthenticated(user)
                       showToastMessage("Signed in as ${user.displayName ?: user.email ?: "Google User"}")
+                    } else {
+                      showToastMessage("Google Sign-In did not return a Firebase user session.")
                     }
                   },
+                  signInScope = scope,
+                  onBeforeGoogleSignIn = {
+                    autoSignInJob?.cancel()
+                    autoSignInJob = null
+                  },
+                  firebaseInitError =
+                    (firebaseInitResult as? FirebaseInitializer.InitResult.Failed)?.reason,
                 )
               }
 

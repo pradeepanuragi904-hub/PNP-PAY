@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.AuthCrypto
 import com.example.model.PnpUiState
 import com.example.ui.components.AnimatedGreenButton
 import com.example.ui.components.CountryCodeMobileField
@@ -125,8 +126,9 @@ fun RegistrationScreen(
 
   LaunchedEffect(countryCode, mobileNumber) {
     val cleanDigits = mobileNumber.filter { it.isDigit() }
-    if (cleanDigits.length >= 7) {
-      onCheckMobileExists("$countryCode$cleanDigits") { exists, normalized ->
+    val formatted = AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
+    if (cleanDigits.length >= 7 && formatted != null) {
+      onCheckMobileExists(formatted) { exists, normalized ->
         existingRegisteredMobile = if (exists) normalized else null
       }
     } else {
@@ -383,7 +385,9 @@ fun RegistrationScreen(
 
             OutlinedButton(
               onClick = {
-                val fullMobile = "$countryCode${mobileNumber.trim()}"
+                val fullMobile =
+                  AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
+                    ?: "$countryCode${mobileNumber.trim()}"
                 onSendRegisterOtp(fullMobile) { ok, msg ->
                   if (!ok) errorMessage = msg else errorMessage = null
                   onShowMessage(msg)
@@ -499,7 +503,9 @@ fun RegistrationScreen(
             testTag = "register_submit_button",
             useTurquoiseTheme = true,
             onClick = {
-              val fullMobile = "$countryCode${mobileNumber.trim()}"
+              val fullMobile =
+                AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
+                  ?: "$countryCode${mobileNumber.trim()}"
               onRegisterAccount(
                 fullName,
                 fullMobile,

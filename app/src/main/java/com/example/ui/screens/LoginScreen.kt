@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.AuthCrypto
 import com.example.firebase.GoogleSignInButton
 import com.example.model.PnpUiState
 import com.example.model.USDT_RATE_DISPLAY_LABEL
@@ -57,6 +58,7 @@ import com.example.ui.components.FintechPasswordField
 import com.example.ui.components.MathPuzzleCard
 import com.example.ui.components.UsdtAbstractLogo
 import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.CoroutineScope
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpErrorBg
 import com.example.ui.theme.TurqBorder
@@ -85,6 +87,9 @@ fun LoginScreen(
   onNavigateToRegister: (countryCode: String, mobile: String) -> Unit,
   onShowMessage: (String) -> Unit,
   onGoogleSignInSuccess: (FirebaseUser?) -> Unit = {},
+  signInScope: CoroutineScope? = null,
+  onBeforeGoogleSignIn: () -> Unit = {},
+  firebaseInitError: String? = null,
 ) {
   var countryCode by remember { mutableStateOf(initialCountryCode.ifBlank { "+91" }) }
   var mobileNumber by remember { mutableStateOf(initialMobile) }
@@ -194,6 +199,22 @@ fun LoginScreen(
           modifier = Modifier.padding(20.dp),
           verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+          if (!firebaseInitError.isNullOrBlank()) {
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = PnpErrorBg,
+              border = BorderStroke(1.dp, PnpError.copy(alpha = 0.45f)),
+              modifier = Modifier.fillMaxWidth().testTag("login_firebase_init_error_banner"),
+            ) {
+              Text(
+                text = "Firebase unavailable: $firebaseInitError",
+                style = MaterialTheme.typography.bodySmall,
+                color = PnpError,
+                modifier = Modifier.padding(12.dp),
+              )
+            }
+          }
+
           // Login Mode Tabs: Password vs Login with OTP
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -320,7 +341,9 @@ fun LoginScreen(
 
               OutlinedButton(
                 onClick = {
-                  val fullMobile = "$countryCode${mobileNumber.trim()}"
+                  val fullMobile =
+                    AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
+                      ?: "$countryCode${mobileNumber.trim()}"
                   onSendLoginOtp(fullMobile) { ok, msg ->
                     if (!ok) errorMessage = msg else errorMessage = null
                     onShowMessage(msg)
@@ -443,7 +466,9 @@ fun LoginScreen(
             testTag = "login_submit_button",
             useTurquoiseTheme = true,
             onClick = {
-              val fullMobile = "$countryCode${mobileNumber.trim()}"
+              val fullMobile =
+                AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
+                  ?: "$countryCode${mobileNumber.trim()}"
               if (useOtpLogin) {
                 onLoginWithOtp(fullMobile, otpCode, puzzleAnswer) { ok, msg ->
                   if (!ok) {
@@ -491,6 +516,8 @@ fun LoginScreen(
               errorMessage = msg
               onShowMessage(msg)
             },
+            scope = signInScope,
+            onBeforeLaunch = onBeforeGoogleSignIn,
           )
 
           HorizontalDivider(color = TurqBorder)

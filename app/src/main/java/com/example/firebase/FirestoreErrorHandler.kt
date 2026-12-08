@@ -30,8 +30,8 @@ fun handleFirestoreError(
 
   val currentUser =
     try {
-      FirebaseApp.getInstance()
-      FirebaseAuth.getInstance().currentUser
+      val app = FirebaseApp.getInstance()
+      FirebaseAuth.getInstance(app).currentUser
     } catch (_: Exception) {
       null
     }

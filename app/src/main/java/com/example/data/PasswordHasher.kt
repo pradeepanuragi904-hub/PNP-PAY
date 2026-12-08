@@ -25,6 +25,32 @@ object AuthCrypto {
     return if (hasPlus) "+$digits" else "+$digits"
   }
 
+  /**
+   * Formats a country-code picker value (e.g. "+91") and local mobile input safely into E.164.
+   * Strips leading trunk zeros (e.g. "09876543210" -> "+919876543210") and avoids duplicating
+   * the country calling code when a full number was pasted into the field.
+   */
+  fun combineCountryCodeAndMobile(countryCode: String, rawMobileInput: String): String? {
+    val codeDigits = countryCode.filter { it.isDigit() }
+    val rawTrimmed = rawMobileInput.trim()
+    if (rawTrimmed.startsWith("+")) {
+      return normalizeMobileNumber(rawTrimmed)
+    }
+    var localDigits = rawTrimmed.filter { it.isDigit() }.trimStart('0')
+    if (codeDigits.isNotEmpty() &&
+      localDigits.startsWith(codeDigits) &&
+      localDigits.length - codeDigits.length >= 7
+    ) {
+      localDigits = localDigits.removePrefix(codeDigits).trimStart('0')
+    }
+    if (codeDigits == "91" && localDigits.length != 10) {
+      return null
+    }
+    val combined = "$codeDigits$localDigits"
+    if (combined.length < 7 || combined.length > 15) return null
+    return "+$combined"
+  }
+
   fun validatePasswordStrength(password: String): String? {
     if (password.length < 8) {
       return "Password must be at least 8 characters long."

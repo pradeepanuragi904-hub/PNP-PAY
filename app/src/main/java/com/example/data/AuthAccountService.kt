@@ -2322,6 +2322,35 @@ interface AuthAccountService {
     confirmPassword: String,
   ): ResetPasswordResult
 
+  suspend fun getAccountSnapshotByMobile(rawMobile: String): AccountSnapshot? = null
+
+  suspend fun registerAccountAfterExternalOtpVerification(
+    fullName: String,
+    rawMobile: String,
+    password: String,
+    confirmPassword: String,
+    referralCode: String,
+    attributionSource: ReferralAttributionSource = ReferralAttributionSource.MANUAL_CODE,
+    apkDownloaded: Boolean = false,
+  ): RegisterResult =
+    registerAccountWithAttribution(
+      fullName = fullName,
+      rawMobile = rawMobile,
+      password = password,
+      confirmPassword = confirmPassword,
+      otpCode = null,
+      referralCode = referralCode,
+      attributionSource = attributionSource,
+      apkDownloaded = apkDownloaded,
+    )
+
+  suspend fun resetPasswordAfterExternalOtpVerification(
+    rawMobile: String,
+    newPassword: String,
+    confirmPassword: String,
+  ): ResetPasswordResult =
+    ResetPasswordResult.Error("Password reset after external OTP is not supported.")
+
   suspend fun saveAccountSnapshot(snapshot: AccountSnapshot)
 
   suspend fun updateUserAvatar(userId: String, avatarPath: String?): AccountSnapshot?
@@ -2737,6 +2766,12 @@ class DefaultAuthAccountService(
     return migrateSnapshotStatsBaselineIfNeeded(snap, nowMillis())
   }
 
+  override suspend fun getAccountSnapshotByMobile(rawMobile: String): AccountSnapshot? {
+    val mobile = AuthCrypto.normalizeMobileNumber(rawMobile) ?: return null
+    val snap = database.getAccountByMobile(mobile)?.snapshot ?: return null
+    return migrateSnapshotStatsBaselineIfNeeded(snap, nowMillis())
+  }
+
   override suspend fun requestOtp(rawMobile: String, purpose: OtpPurpose): OtpSendResult {
     val mobile =
       AuthCrypto.normalizeMobileNumber(rawMobile)
@@ -3001,6 +3036,86 @@ class DefaultAuthAccountService(
       )
     }
 
+    val updatedHash = AuthCrypto.hashSecret(newPassword)
+    val ok = database.updatePasswordHash(record.userId, updatedHash, nowMillis())
+    return if (ok) {
+      ResetPasswordResult.Success("Password reset successfully. Please log in with your new password.")
+    } else {
+      ResetPasswordResult.Error("Unable to update password. Please try again.")
+    }
+  }
+
+  override suspend fun registerAccountAfterExternalOtpVerification(
+    fullName: String,
+    rawMobile: String,
+    password: String,
+    confirmPassword: String,
+    referralCode: String,
+    attributionSource: ReferralAttributionSource,
+    apkDownloaded: Boolean,
+  ): RegisterResult {
+    val cleanName = fullName.trim()
+    if (cleanName.length < 2) {
+      return RegisterResult.Error("Enter your full name.")
+    }
+    val mobile =
+      AuthCrypto.normalizeMobileNumber(rawMobile)
+        ?: return RegisterResult.Error("Enter a valid mobile number with country code.")
+    val strengthError = AuthCrypto.validatePasswordStrength(password)
+    if (strengthError != null) {
+      return RegisterResult.Error(strengthError)
+    }
+    if (password != confirmPassword) {
+      return RegisterResult.Error("Passwords do not match.")
+    }
+    if (database.isMobileRegistered(mobile)) {
+      return RegisterResult.AlreadyRegistered(
+        existingMobile = mobile,
+        message = "This mobile number is already registered. Please log in to your existing account.",
+      )
+    }
+    val passwordHash = AuthCrypto.hashSecret(password)
+    val now = nowMillis()
+    return database.createAccountWithReferralAtomically(
+      normalizedMobile = mobile,
+      passwordHash = passwordHash,
+      rawReferralCode = referralCode.trim(),
+      attributionSource = attributionSource,
+      apkDownloaded = apkDownloaded,
+      nowEpochMs = now,
+      dateLabel = formatEpochDateTime(now),
+      initialSnapshotFactory = { uid ->
+        DefaultAccountProvisioner.createNewAccountSnapshot(
+          userId = uid,
+          displayName = cleanName,
+          normalizedMobile = mobile,
+          referralCode = referralCode.trim(),
+          nowEpochMs = now,
+        )
+      },
+    )
+  }
+
+  override suspend fun resetPasswordAfterExternalOtpVerification(
+    rawMobile: String,
+    newPassword: String,
+    confirmPassword: String,
+  ): ResetPasswordResult {
+    val mobile =
+      AuthCrypto.normalizeMobileNumber(rawMobile)
+        ?: return ResetPasswordResult.Error("Enter a valid mobile number.")
+    val strengthError = AuthCrypto.validatePasswordStrength(newPassword)
+    if (strengthError != null) {
+      return ResetPasswordResult.Error(strengthError)
+    }
+    if (newPassword != confirmPassword) {
+      return ResetPasswordResult.Error("Passwords do not match.")
+    }
+    val record =
+      database.getAccountByMobile(mobile)
+        ?: return ResetPasswordResult.AccountNotFound(
+          "No registered password account found for $mobile."
+        )
     val updatedHash = AuthCrypto.hashSecret(newPassword)
     val ok = database.updatePasswordHash(record.userId, updatedHash, nowMillis())
     return if (ok) {

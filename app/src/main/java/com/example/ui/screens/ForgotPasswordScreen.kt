@@ -109,7 +109,7 @@ fun ForgotPasswordScreen(
     if (initialMobile.isNotBlank() && mobileNumber.isBlank()) mobileNumber = initialMobile
   }
 
-  val normalizedMobile = AuthCrypto.normalizeMobileNumber("$countryCode${mobileNumber.trim()}")
+  val normalizedMobile = AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
   val isOtpVerifiedForCurrentMobile =
     !state.forgotPasswordResetToken.isNullOrBlank() &&
       normalizedMobile != null &&
@@ -301,7 +301,9 @@ fun ForgotPasswordScreen(
                 text = "Send Recovery OTP",
                 testTag = "forgot_send_otp_button",
                 onClick = {
-                  val fullMobile = "$countryCode${mobileNumber.trim()}"
+                  val fullMobile =
+                    AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
+                      ?: "$countryCode${mobileNumber.trim()}"
                   onRequestForgotOtp(fullMobile, puzzleAnswer) { ok, msg ->
                     if (ok) {
                       errorMessage = null
@@ -377,7 +379,9 @@ fun ForgotPasswordScreen(
 
                 OutlinedButton(
                   onClick = {
-                    val fullMobile = "$countryCode${mobileNumber.trim()}"
+                    val fullMobile =
+                      AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
+                        ?: "$countryCode${mobileNumber.trim()}"
                     onResendForgotOtp(fullMobile) { ok, msg ->
                       if (ok) {
                         errorMessage = null
@@ -410,7 +414,9 @@ fun ForgotPasswordScreen(
                 text = "Verify OTP",
                 testTag = "forgot_verify_otp_button",
                 onClick = {
-                  val fullMobile = "$countryCode${mobileNumber.trim()}"
+                  val fullMobile =
+                    AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
+                      ?: "$countryCode${mobileNumber.trim()}"
                   onVerifyForgotOtp(fullMobile, otpCode) { ok, msg ->
                     if (ok) {
                       errorMessage = null
@@ -514,7 +520,9 @@ fun ForgotPasswordScreen(
                 text = "Reset Password",
                 testTag = "forgot_submit_button",
                 onClick = {
-                  val fullMobile = "$countryCode${mobileNumber.trim()}"
+                  val fullMobile =
+                    AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
+                      ?: "$countryCode${mobileNumber.trim()}"
                   onCompletePasswordReset(fullMobile, newPassword, confirmPassword) { ok, msg ->
                     if (ok) {
                       errorMessage = null

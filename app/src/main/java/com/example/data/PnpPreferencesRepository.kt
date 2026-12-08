@@ -42,7 +42,7 @@ data class FrontendPreferences(
   val pendingReferralAttribution: PendingReferralAttribution? = null,
 )
 
-class PnpPreferencesRepository(private val context: Context) {
+open class PnpPreferencesRepository(private val context: Context) {
 
   private object Keys {
     val PREFERRED_CURRENCY = stringPreferencesKey("preferred_currency")
@@ -62,7 +62,7 @@ class PnpPreferencesRepository(private val context: Context) {
     val PENDING_REFERRAL_RAW_URI = stringPreferencesKey("pending_referral_raw_uri")
   }
 
-  val preferencesFlow: Flow<FrontendPreferences> =
+  open val preferencesFlow: Flow<FrontendPreferences> by lazy {
     context.pnpDataStore.data.map { prefs ->
       val currencyStr = prefs[Keys.PREFERRED_CURRENCY] ?: CurrencyType.INR.name
       val currency =
@@ -99,16 +99,17 @@ class PnpPreferencesRepository(private val context: Context) {
         pendingReferralAttribution = pendingAttribution,
       )
     }
+  }
 
-  suspend fun savePreferredCurrency(currency: CurrencyType) {
+  open suspend fun savePreferredCurrency(currency: CurrencyType) {
     context.pnpDataStore.edit { prefs -> prefs[Keys.PREFERRED_CURRENCY] = currency.name }
   }
 
-  suspend fun savePreferredScoreTier(tier: String) {
+  open suspend fun savePreferredScoreTier(tier: String) {
     context.pnpDataStore.edit { prefs -> prefs[Keys.PREFERRED_SCORE_TIER] = tier }
   }
 
-  suspend fun saveActiveSession(userId: String?, isAuthenticated: Boolean) {
+  open suspend fun saveActiveSession(userId: String?, isAuthenticated: Boolean) {
     context.pnpDataStore.edit { prefs ->
       prefs[Keys.IS_AUTHENTICATED] = isAuthenticated
       if (userId.isNullOrBlank()) {
@@ -156,7 +157,7 @@ class PnpPreferencesRepository(private val context: Context) {
     }
   }
 
-  suspend fun savePendingReferralAttribution(attribution: PendingReferralAttribution?) {
+  open suspend fun savePendingReferralAttribution(attribution: PendingReferralAttribution?) {
     context.pnpDataStore.edit { prefs ->
       if (attribution == null || attribution.referralCode.isBlank()) {
         prefs.remove(Keys.PENDING_REFERRAL_CODE)

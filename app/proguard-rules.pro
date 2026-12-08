@@ -43,6 +43,11 @@
 -keep class androidx.credentials.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
 
+# Preserve Firebase initialization provider and core FirebaseApp bootstrap
+-keep class com.google.firebase.provider.FirebaseInitProvider { *; }
+-keep class com.google.firebase.FirebaseApp { *; }
+-keep class com.google.firebase.FirebaseOptions { *; }
+
 # Suppress optional missing platform references in transitive libraries
 -dontwarn kotlinx.coroutines.debug.**
 -dontwarn org.conscrypt.**

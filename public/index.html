@@ -1,357 +1,1917 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PNP PAY - Official APK Download</title>
-<meta name="theme-color" content="#020817">
-<meta name="pnp-apk-download-url" content="https://tinyurl.com/469jsvj3">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#030B1E" />
+  <meta name="description" content="PNP PAY — Official Android APK Download. Premium Digital Payment &amp; Earning Platform with ₹5.2 INR Cashback, 1 USDT = ₹114 INR, Secure Experience, Premium Rewards, and 24/7 Support." />
+  <meta name="pnp-apk-download-url" content="https://tinyurl.com/469jsvj3" />
+  <title>PNP PAY — Official Android APK Download</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23FFF5B8'/%3E%3Cstop offset='50%25' stop-color='%23FACC15'/%3E%3Cstop offset='100%25' stop-color='%23CA8A04'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%23071638'/%3E%3Cpath d='M18 19l6-8 8 6 8-6 6 8-3 4H21z' fill='url(%23g)'/%3E%3Ctext x='32' y='49' text-anchor='middle' font-family='Arial,sans-serif' font-weight='900' font-size='28' fill='url(%23g)'%3EP%3C/text%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --navy-deep: #030B1E;
+      --navy-mid: #071638;
+      --royal-blue: #0E2C75;
+      --royal-bright: #2563EB;
+      --electric-cyan: #38BDF8;
+      --gold-light: #FFF5B8;
+      --gold-main: #FACC15;
+      --gold-deep: #CA8A04;
+      --emerald-glow: #22C55E;
+      --emerald-soft: #86EFAC;
+      --teal-usdt: #14B8A6;
+      --text-primary: #F8FAFC;
+      --text-secondary: #CBD5E1;
+      --text-muted: #94A3B8;
+      --glass-bg: rgba(10, 27, 72, 0.72);
+      --glass-border: rgba(56, 189, 248, 0.28);
+      --gold-border: rgba(250, 204, 21, 0.55);
+      --radius-lg: 22px;
+      --radius-md: 16px;
+      --max-w: 1180px;
+    }
 
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{background:#02040b;color:white;font-family:Arial,sans-serif}
-a{text-decoration:none;color:inherit}
-button{font-family:inherit;cursor:pointer}
-:root{--gold:#ffc928;--blue:#0865e9;--navy:#061a38}
-.container{width:96%;max-width:1200px;margin:auto}
-header{height:72px;display:flex;align-items:center;justify-content:space-between;padding:0 2%;border-bottom:1px solid #18365e;background:#02040b}
-.logo{font-size:29px;font-weight:1000;font-style:italic;color:var(--gold)}
-.logo b{font-size:36px}
-nav{display:flex;gap:25px;font-size:14px;font-weight:bold}
-nav a:hover{color:var(--gold)}
-.join{background:linear-gradient(120deg,#fff09a,#ffb900);color:#111;padding:12px 25px;border-radius:30px;font-weight:bold}
-.hero{min-height:440px;display:grid;grid-template-columns:1fr 1fr;align-items:center;padding:35px 2%;background:radial-gradient(ellipse at 75% 40%,#0756b9,#07152e 43%,#02040b 75%);overflow:hidden}
-.hero-content{z-index:2}
-.tag{color:var(--gold);font-size:12px;letter-spacing:2px;font-weight:bold}
-.hero h1{font-size:clamp(45px,6vw,76px);line-height:1.04;margin:18px 0;font-style:italic}
-.hero h1 span{display:block;color:var(--gold);text-shadow:0 0 22px #ffc92866}
-.hero p{font-size:clamp(16px,2vw,22px);line-height:1.5;max-width:520px;margin-bottom:25px}
-.actions{display:flex;gap:12px;flex-wrap:wrap}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:14px 24px;border-radius:35px;font-size:16px;font-weight:900;border:0;transition:.2s}
-.btn:hover{transform:translateY(-3px);filter:brightness(1.1)}
-.gold{background:linear-gradient(120deg,#fff09a,#ffc000,#e99c00);color:#080d18;box-shadow:0 0 20px #ffca2860}
-.outline{border:2px solid var(--gold);color:white;background:#06142a}
-.hero-art{height:360px;display:grid;place-items:center;position:relative}
-.earth{width:min(350px,75vw);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 32% 25%,#a5d8ff,#2379d5 18%,#0751a9 42%,#041b4c 70%,#020817 76%);box-shadow:0 0 75px #0878ff88,inset -35px -25px 65px #000b;border:2px solid #268aff77;position:relative}
-.earth:before{content:"";position:absolute;inset:9%;border:2px solid #80c7ff88;border-radius:50%;transform:scaleX(.43) rotate(25deg)}
-.earth:after{content:"";position:absolute;inset:5% 20%;border:1px solid #80c7ff66;border-radius:50%;transform:rotate(-35deg)}
-.phone{position:absolute;width:150px;height:280px;border:6px solid #bdcce1;border-radius:28px;background:linear-gradient(160deg,#101b32,#02040b);box-shadow:0 0 30px #147aff88;transform:rotate(9deg);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:13px}
-.phone:before{content:"";position:absolute;top:7px;width:55px;height:12px;background:#02040b;border-radius:10px}
-.phone-logo{font-size:22px;color:var(--gold);font-weight:1000}
-.phone-rate{font-size:28px;color:var(--gold);font-weight:1000}
-.phone small{font-size:10px;color:#d9e4f8}
-.phone-safe{font-size:11px;color:#9eea77;font-weight:bold}
-.orbit{position:absolute;width:380px;height:120px;border:4px solid #ffca28;border-left-color:transparent;border-right-color:transparent;border-radius:50%;transform:rotate(-15deg);filter:drop-shadow(0 0 8px #ffbd00)}
-.coin{position:absolute;width:60px;height:60px;border-radius:50%;display:grid;place-items:center;font-size:28px;font-weight:bold;color:#795000;background:linear-gradient(135deg,#fff3a6,#e8a100);border:3px solid #fff0a2;box-shadow:0 0 20px #ffca2880}
-.coin.one{top:8%;left:4%}.coin.two{right:1%;bottom:15%}
-.stats{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0 35px}
-.stat{min-height:95px;border:2px solid #e9b72b;border-radius:18px;display:flex;align-items:center;justify-content:center;gap:18px;background:linear-gradient(120deg,#061a38,#020817);box-shadow:0 5px 15px #ffbd0030}
-.stat-icon{font-size:39px;color:var(--gold)}
-.stat strong{font-size:clamp(27px,4vw,42px);color:var(--gold)}
-.stat span{display:block;font-weight:bold;font-size:15px}
-.heading{text-align:center;margin:30px 0 22px}
-.heading h2{font-size:clamp(27px,4vw,39px);font-style:italic}
-.heading h2 span{color:var(--gold)}
-.heading p{margin-top:8px;font-size:16px;color:#e3eafa}
-.features{display:grid;grid-template-columns:repeat(5,1fr);gap:13px;margin-bottom:30px}
-.feature{min-height:185px;text-align:center;padding:18px 10px;border:2px solid #dcae24;border-radius:18px;background:linear-gradient(145deg,#082451,#020817 80%);box-shadow:inset 0 0 20px #086aff18}
-.feature-icon{font-size:40px;margin-bottom:10px}
-.feature h3{font-size:16px;color:#ffdc44;line-height:1.2;margin-bottom:8px}
-.feature p{font-size:13px;line-height:1.4}
-.rebate{min-height:145px;display:grid;grid-template-columns:1fr 1.5fr .8fr;align-items:center;gap:15px;padding:20px;margin:28px 0;background:linear-gradient(100deg,#0751b8,#06152e 55%,#03102b);border-block:3px solid var(--gold);box-shadow:0 0 22px #087aff55}
-.rebate-label{transform:rotate(-5deg);background:linear-gradient(120deg,#ffe98b,#e9a400);color:#111;padding:12px;border-radius:10px;font-size:clamp(20px,3vw,30px);font-weight:1000;font-style:italic;text-align:center}
-.rebate p{text-align:center;font-size:20px;line-height:1.4;font-weight:bold}
-.rebate p span{color:var(--gold)}
-.gift{font-size:72px;text-align:center}
-.download{display:grid;grid-template-columns:.7fr 2fr .7fr;align-items:center;gap:15px;padding:22px;margin:28px 0;border:2px solid var(--gold);border-radius:20px;background:linear-gradient(120deg,#071a38,#020817 60%,#071c42);box-shadow:0 0 25px #ffbf0030;text-align:center}
-.android{font-size:76px;color:#80e52a}
-.download h2{font-size:clamp(27px,4vw,39px);font-style:italic}
-.download h2 span{color:var(--gold)}
-.download p{color:#d5e5f9;font-size:14px;margin:8px 0}
-.download .btn{min-width:70%;margin-top:8px;font-size:21px}
-.secure{width:110px;height:125px;margin:auto;display:grid;place-items:center;border:5px solid var(--gold);clip-path:polygon(50% 0,100% 18%,90% 75%,50% 100%,10% 75%,0 18%);background:#0751a9;font-size:22px;font-weight:1000;text-align:center}
-.version{font-size:13px!important;margin-top:7px}
-.ref-how{display:grid;grid-template-columns:1.1fr 1fr;gap:14px;margin:15px 0 28px}
-.referral,.how{border:2px solid var(--gold);border-radius:18px;padding:20px;background:linear-gradient(140deg,#071d3e,#020817)}
-.referral{text-align:center}
-.referral h2{font-size:23px;color:#ffdc44;margin-bottom:8px}
-.referral p{font-size:14px;line-height:1.5}
-.ref-code{margin:16px auto;padding:9px;border:2px dashed var(--gold);border-radius:10px;color:var(--gold);font-size:21px;font-weight:bold;letter-spacing:2px;max-width:260px;overflow-wrap:anywhere}
-.ref-buttons{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
-.ref-buttons .btn{font-size:14px;padding:12px 18px}
-.how h2{text-align:center;font-size:25px;color:var(--gold);font-style:italic;margin-bottom:18px}
-.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
-.step b{display:grid;place-items:center;margin:0 auto 10px;width:42px;height:42px;border-radius:50%;background:linear-gradient(120deg,#fff09a,#e8a000);color:#111;font-size:23px}
-.step p{font-size:13px;line-height:1.4;font-weight:bold}
-.notice{font-size:12px;color:#ffdf77;margin-top:12px;line-height:1.5}
-.trust{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;text-align:center;padding:20px 0;border-block:1px solid #9e781d;margin:20px 0}
-.trust div{font-size:12px;color:#d9e5f8}
-.trust b{display:block;color:var(--gold);font-size:22px;margin-bottom:6px}
-footer{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;padding:22px 5px;border-top:2px solid #a77a12;color:#d9e5f8;font-size:13px}
-footer .logo{font-size:23px}
-footer a{margin:0 7px}
-footer a:hover{color:var(--gold)}
-@media(max-width:760px){
-header{height:auto;min-height:65px;gap:10px}
-.logo{font-size:21px}
-.logo b{font-size:27px}
-nav{gap:11px;font-size:11px}
-nav a{font-size:11px}
-.join{padding:9px 13px;font-size:12px}
-.hero{grid-template-columns:1fr;text-align:center;padding-top:38px}
-.hero p{margin:15px auto 22px}
-.actions{justify-content:center}
-.hero-art{height:320px}
-.features{grid-template-columns:repeat(2,1fr)}
-.feature:last-child{grid-column:1/-1}
-.download{grid-template-columns:1fr}
-.android{font-size:55px}
-.secure{width:85px;height:100px;font-size:18px}
-.ref-how{grid-template-columns:1fr}
-}
-@media(max-width:430px){
-nav a:nth-child(2),nav a:nth-child(4){display:none}
-.stats{gap:8px}
-.stat{gap:8px;padding:10px}
-.stat-icon{font-size:27px}
-.stat span{font-size:11px}
-.features{gap:8px}
-.feature{min-height:170px;padding:15px 7px}
-.feature h3{font-size:14px}
-.feature p{font-size:12px}
-.rebate{grid-template-columns:1fr 1fr}
-.rebate-label{font-size:20px}
-.rebate p{font-size:15px}
-.gift{font-size:50px}
-.download .btn{min-width:95%;font-size:18px}
-.steps{gap:4px}
-.step p{font-size:11px}
-footer{justify-content:center;text-align:center}
-}
-</style>
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
+      background-color: var(--navy-deep);
+      color: var(--text-primary);
+      line-height: 1.55;
+      overflow-x: hidden;
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(37, 99, 235, 0.42), transparent 70%),
+        radial-gradient(ellipse 60% 45% at 85% 20%, rgba(250, 204, 21, 0.14), transparent 70%),
+        radial-gradient(ellipse 70% 45% at 15% 65%, rgba(14, 44, 117, 0.45), transparent 75%);
+    }
+
+    /* Subtle animated fintech grid & stardust */
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background-image:
+        linear-gradient(rgba(56, 189, 248, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.045) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(ellipse 85% 70% at 50% 25%, #000 35%, transparent 100%);
+    }
+
+    .page-shell {
+      position: relative;
+      z-index: 1;
+    }
+
+    .container {
+      width: 100%;
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    a {
+      color: inherit;
+    }
+
+    /* Gold typography utility */
+    .gold-gradient-text {
+      background: linear-gradient(180deg, #FFFFFF 0%, var(--gold-light) 35%, var(--gold-main) 72%, var(--gold-deep) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    /* Sticky Top Navigation */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      background: rgba(3, 11, 30, 0.84);
+      border-bottom: 1px solid rgba(250, 204, 21, 0.24);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.42);
+    }
+
+    .navbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 72px;
+      padding: 10px 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      flex-shrink: 0;
+    }
+
+    .brand-mark {
+      width: 46px;
+      height: 46px;
+      border-radius: 13px;
+      background: linear-gradient(145deg, #102B6E, #050F2B);
+      border: 1.5px solid var(--gold-border);
+      box-shadow: 0 0 18px rgba(250, 204, 21, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      display: grid;
+      place-items: center;
+    }
+
+    .brand-text-wrap {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+
+    .brand-name {
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+      letter-spacing: 0.03em;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .nav-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 10px 14px;
+      min-height: 44px;
+      border-radius: 12px;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+      border: 1px solid transparent;
+    }
+
+    .nav-link:hover,
+    .nav-link:focus-visible {
+      color: var(--gold-light);
+      background: rgba(37, 99, 235, 0.2);
+      border-color: rgba(250, 204, 21, 0.28);
+      outline: none;
+    }
+
+    .nav-cta {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 46px;
+      padding: 10px 18px;
+      border-radius: 999px;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 800;
+      color: #0B1221;
+      background: linear-gradient(180deg, var(--gold-light) 0%, var(--gold-main) 52%, #D97706 100%);
+      border: 1.5px solid #FEF08A;
+      box-shadow: 0 6px 20px rgba(250, 204, 21, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .nav-cta:hover,
+    .nav-cta:focus-visible {
+      transform: translateY(-1px);
+      box-shadow: 0 10px 26px rgba(250, 204, 21, 0.5);
+      outline: none;
+    }
+
+    /* Hero Section */
+    .hero {
+      position: relative;
+      padding: 36px 0 28px;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      gap: 36px;
+      align-items: center;
+    }
+
+    .hero-crown-wrap {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-start;
+      margin-bottom: 10px;
+    }
+
+    .hero-crown {
+      margin-left: 44px;
+      margin-bottom: -6px;
+      filter: drop-shadow(0 6px 14px rgba(250, 204, 21, 0.45));
+      animation: floatGentle 4.2s ease-in-out infinite;
+    }
+
+    .hero-title {
+      margin: 0;
+      font-size: clamp(40px, 6.2vw, 68px);
+      font-weight: 900;
+      line-height: 1.02;
+      letter-spacing: 0.02em;
+      text-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    }
+
+    .hero-title-pnp {
+      background: linear-gradient(180deg, #FFFFFF 12%, #E2E8F0 58%, #94A3B8 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero-title-pay {
+      background: linear-gradient(180deg, var(--gold-light) 10%, var(--gold-main) 58%, var(--gold-deep) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero-tagline {
+      margin: 10px 0 18px;
+      font-size: clamp(18px, 2.4vw, 24px);
+      font-weight: 800;
+      font-style: italic;
+      color: var(--gold-light);
+      text-shadow: 0 2px 12px rgba(250, 204, 21, 0.25);
+    }
+
+    .trust-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 18px 10px 12px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(14, 44, 117, 0.92), rgba(7, 22, 56, 0.92));
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      box-shadow: 0 8px 24px rgba(14, 44, 117, 0.45);
+      margin-bottom: 22px;
+      max-width: 100%;
+    }
+
+    .india-flag {
+      width: 34px;
+      height: 24px;
+      border-radius: 5px;
+      overflow: hidden;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    }
+
+    .trust-pill-text {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #F8FAFC;
+      line-height: 1.25;
+    }
+
+    .checklist {
+      list-style: none;
+      margin: 0 0 22px;
+      padding: 0;
+      display: grid;
+      gap: 10px;
+    }
+
+    .checklist li {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 15.5px;
+      font-weight: 600;
+      color: #E2E8F0;
+    }
+
+    .check-badge {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: linear-gradient(145deg, var(--gold-light), var(--gold-main), var(--gold-deep));
+      color: #071638;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 12px rgba(250, 204, 21, 0.4);
+    }
+
+    /* Optional Invite Code Card (Shown only when URL includes referral) */
+    .referral-banner {
+      display: none;
+      margin-bottom: 18px;
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, rgba(14, 44, 117, 0.88), rgba(7, 22, 56, 0.95));
+      border: 1px solid var(--gold-border);
+      box-shadow: 0 8px 24px rgba(250, 204, 21, 0.16);
+    }
+
+    .referral-banner-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .ref-label {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gold-main);
+    }
+
+    .ref-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 20px;
+      font-weight: 800;
+      color: #FFFFFF;
+      letter-spacing: 0.05em;
+    }
+
+    .ref-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: 11px;
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      background: rgba(37, 99, 235, 0.22);
+      color: #F8FAFC;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .btn-ghost:hover {
+      background: rgba(37, 99, 235, 0.42);
+      border-color: var(--gold-border);
+    }
+
+    .status-note {
+      font-size: 12.5px;
+      color: var(--gold-light);
+      margin-top: 8px;
+      min-height: 16px;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .btn-download-hero {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      min-height: 54px;
+      padding: 13px 28px;
+      border-radius: 999px;
+      text-decoration: none;
+      font-size: 16px;
+      font-weight: 900;
+      letter-spacing: 0.03em;
+      color: #091224;
+      background: linear-gradient(180deg, #FFFBEB 0%, var(--gold-light) 25%, var(--gold-main) 70%, var(--gold-deep) 100%);
+      border: 2px solid #FEF08A;
+      box-shadow:
+        0 10px 28px rgba(250, 204, 21, 0.4),
+        0 0 0 4px rgba(250, 204, 21, 0.14),
+        inset 0 2px 2px rgba(255, 255, 255, 0.8);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .btn-download-hero:hover,
+    .btn-download-hero:focus-visible {
+      transform: translateY(-2px);
+      box-shadow:
+        0 14px 34px rgba(250, 204, 21, 0.56),
+        0 0 0 6px rgba(250, 204, 21, 0.22);
+      outline: none;
+    }
+
+    .hero-meta-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      padding: 10px 14px;
+      border-radius: 999px;
+      background: rgba(7, 22, 56, 0.72);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+
+    /* 3D Smartphone Showcase */
+    .phone-stage {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 410px;
+      padding: 16px 8px;
+    }
+
+    .globe-backdrop {
+      position: absolute;
+      width: 340px;
+      height: 340px;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 38% 34%, rgba(56, 189, 248, 0.42), rgba(37, 99, 235, 0.36) 45%, rgba(7, 22, 56, 0.1) 72%, transparent 76%);
+      box-shadow: 0 0 90px rgba(37, 99, 235, 0.45);
+      pointer-events: none;
+      animation: pulseGlow 5s ease-in-out infinite;
+    }
+
+    .globe-svg {
+      position: absolute;
+      width: 340px;
+      height: 340px;
+      opacity: 0.65;
+      pointer-events: none;
+      animation: spinSlow 36s linear infinite;
+    }
+
+    .orbital-ring {
+      position: absolute;
+      width: 360px;
+      height: 120px;
+      border-radius: 50%;
+      border: 3px solid rgba(250, 204, 21, 0.7);
+      box-shadow: 0 0 28px rgba(250, 204, 21, 0.55), inset 0 0 18px rgba(250, 204, 21, 0.35);
+      transform: rotate(-16deg) translateY(34px);
+      pointer-events: none;
+    }
+
+    .phone-3d {
+      position: relative;
+      width: 236px;
+      height: 400px;
+      border-radius: 34px;
+      padding: 8px;
+      background: linear-gradient(145deg, #FEF08A 0%, #D97706 28%, #0F172A 55%, #FACC15 88%, #92400E 100%);
+      box-shadow:
+        18px 26px 55px rgba(0, 0, 0, 0.72),
+        0 0 38px rgba(37, 99, 235, 0.5),
+        inset 0 0 4px rgba(255, 255, 255, 0.55);
+      transform: perspective(900px) rotateY(-12deg) rotateX(4deg) rotateZ(4deg);
+      transition: transform 0.35s ease;
+    }
+
+    .phone-stage:hover .phone-3d {
+      transform: perspective(900px) rotateY(-6deg) rotateX(2deg) rotateZ(2deg);
+    }
+
+    .phone-screen {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 27px;
+      background: linear-gradient(170deg, #0D2F80 0%, #071946 48%, #030B1E 100%);
+      border: 1.5px solid rgba(56, 189, 248, 0.38);
+      padding: 16px 16px 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      box-shadow: inset 0 0 28px rgba(37, 99, 235, 0.45);
+    }
+
+    .phone-notch {
+      width: 72px;
+      height: 14px;
+      margin: 0 auto 8px;
+      border-radius: 999px;
+      background: #020617;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .phone-logo-block {
+      text-align: center;
+      margin-top: 4px;
+    }
+
+    .phone-app-name {
+      margin: 6px 0 2px;
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+    }
+
+    .phone-app-sub {
+      font-size: 11px;
+      font-weight: 600;
+      color: #BAE6FD;
+      letter-spacing: 0.06em;
+    }
+
+    .phone-rates-chip {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: rgba(3, 11, 30, 0.65);
+      border: 1px solid rgba(250, 204, 21, 0.32);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .phone-chart {
+      position: relative;
+      height: 124px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 7px;
+      padding: 12px 6px 6px;
+    }
+
+    .chart-bar {
+      flex: 1;
+      border-radius: 5px 5px 2px 2px;
+      background: linear-gradient(180deg, var(--gold-light) 0%, var(--gold-main) 50%, #B45309 100%);
+      box-shadow: 0 0 12px rgba(250, 204, 21, 0.4);
+      transform-origin: bottom;
+      animation: barPulse 3.2s ease-in-out infinite;
+    }
+
+    .chart-bar:nth-child(1) { height: 26%; animation-delay: 0s; }
+    .chart-bar:nth-child(2) { height: 38%; animation-delay: 0.15s; }
+    .chart-bar:nth-child(3) { height: 50%; animation-delay: 0.3s; }
+    .chart-bar:nth-child(4) { height: 64%; animation-delay: 0.45s; }
+    .chart-bar:nth-child(5) { height: 78%; animation-delay: 0.6s; }
+    .chart-bar:nth-child(6) { height: 94%; animation-delay: 0.75s; }
+
+    .chart-arrow {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    /* Floating Gold Coins */
+    .coin {
+      position: absolute;
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 30%, #FFFBEB 0%, var(--gold-main) 48%, #B45309 100%);
+      border: 2.5px solid #FEF08A;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5), 0 0 20px rgba(250, 204, 21, 0.48);
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 24px;
+      color: #78350F;
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+      user-select: none;
+    }
+
+    .coin-1 {
+      top: 46px;
+      left: 6%;
+      animation: floatCoin 4.4s ease-in-out infinite;
+    }
+
+    .coin-2 {
+      top: 170px;
+      left: 2%;
+      width: 60px;
+      height: 60px;
+      font-size: 26px;
+      animation: floatCoin 5.1s ease-in-out infinite 0.7s;
+    }
+
+    .coin-3 {
+      top: 66px;
+      right: 4%;
+      width: 50px;
+      height: 50px;
+      font-size: 22px;
+      animation: floatCoin 4.8s ease-in-out infinite 0.4s;
+    }
+
+    .coin-4 {
+      top: 190px;
+      right: 6%;
+      width: 46px;
+      height: 46px;
+      font-size: 18px;
+      color: #064E3B;
+      background: radial-gradient(circle at 32% 30%, #CCFBF1 0%, #2DD4BF 48%, #0F766E 100%);
+      border-color: #99F6E4;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5), 0 0 20px rgba(20, 184, 166, 0.55);
+      animation: floatCoin 4.6s ease-in-out infinite 1.1s;
+    }
+
+    /* 100% Safe & Secure Floating Seal */
+    .secure-seal {
+      position: absolute;
+      bottom: 22px;
+      right: 4%;
+      width: 112px;
+      padding: 12px 8px 14px;
+      border-radius: 22px;
+      text-align: center;
+      background: linear-gradient(160deg, #1E3A8A, #071638);
+      border: 2.5px solid var(--gold-main);
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.6), 0 0 24px rgba(250, 204, 21, 0.35);
+      animation: floatGentle 4.8s ease-in-out infinite 0.5s;
+    }
+
+    .secure-seal-badge {
+      width: 30px;
+      height: 30px;
+      margin: 0 auto 6px;
+      border-radius: 50%;
+      background: linear-gradient(180deg, #38BDF8, #2563EB);
+      border: 1.5px solid #FEF08A;
+      display: grid;
+      place-items: center;
+    }
+
+    .secure-seal-pct {
+      font-size: 18px;
+      font-weight: 900;
+      line-height: 1;
+      color: var(--gold-light);
+    }
+
+    .secure-seal-sub {
+      margin-top: 3px;
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: #FFFFFF;
+      line-height: 1.15;
+    }
+
+    /* Highlight Metrics Section (Cashback ₹5.2 & 1 USDT = ₹114 INR) */
+    .rates-section {
+      padding: 10px 0 32px;
+    }
+
+    .rates-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 22px;
+    }
+
+    .rate-card {
+      position: relative;
+      border-radius: var(--radius-lg);
+      padding: 24px 24px 34px;
+      background: linear-gradient(145deg, rgba(10, 28, 72, 0.94), rgba(3, 11, 30, 0.96));
+      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55);
+      overflow: visible;
+    }
+
+    .rate-card--cashback {
+      border: 1.5px solid rgba(34, 197, 94, 0.72);
+      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55), 0 0 28px rgba(34, 197, 94, 0.22);
+    }
+
+    .rate-card--usdt {
+      border: 1.5px solid rgba(250, 204, 21, 0.76);
+      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55), 0 0 28px rgba(250, 204, 21, 0.2);
+    }
+
+    .rate-card-body {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .rate-icon-orb {
+      width: 78px;
+      height: 78px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+    }
+
+    .rate-icon-orb--cashback {
+      background: radial-gradient(circle at 32% 30%, rgba(134, 239, 172, 0.28), rgba(22, 163, 74, 0.22) 65%, rgba(5, 46, 22, 0.9));
+      border: 2px solid #4ADE80;
+      box-shadow: 0 0 24px rgba(34, 197, 94, 0.35);
+      color: #86EFAC;
+    }
+
+    .rate-icon-orb--usdt {
+      background: radial-gradient(circle at 32% 30%, #2DD4BF 0%, #0D9488 55%, #064E3B 100%);
+      border: 2.5px solid #99F6E4;
+      box-shadow: 0 0 24px rgba(20, 184, 166, 0.45);
+      color: #FFFFFF;
+    }
+
+    .rate-info {
+      min-width: 0;
+    }
+
+    .rate-label {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #E2E8F0;
+      margin-bottom: 4px;
+    }
+
+    .rate-value {
+      font-size: clamp(34px, 4.5vw, 48px);
+      font-weight: 900;
+      line-height: 1.05;
+      letter-spacing: -0.01em;
+    }
+
+    .rate-value--cashback {
+      background: linear-gradient(180deg, #DCFCE7 0%, #4ADE80 60%, #16A34A 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .rate-value--usdt {
+      background: linear-gradient(180deg, #FFFBEB 0%, var(--gold-main) 60%, var(--gold-deep) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .rate-sub {
+      margin-top: 6px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #F1F5F9;
+    }
+
+    .rate-ribbon {
+      position: absolute;
+      left: 50%;
+      bottom: -15px;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      padding: 6px 22px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 800;
+      font-style: italic;
+      color: #111827;
+      background: linear-gradient(180deg, var(--gold-light) 0%, var(--gold-main) 65%, var(--gold-deep) 100%);
+      border: 1.5px solid #FEF9C3;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    }
+
+    /* Section Headings */
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      margin: 26px 0 24px;
+      text-align: center;
+    }
+
+    .section-divider-line {
+      height: 2px;
+      width: 72px;
+      max-width: 16vw;
+      background: linear-gradient(90deg, transparent, var(--gold-main), transparent);
+      position: relative;
+    }
+
+    .section-divider-line::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      width: 8px;
+      height: 8px;
+      background: var(--gold-main);
+      transform: translateY(-50%) rotate(45deg);
+      box-shadow: 0 0 10px var(--gold-main);
+    }
+
+    .section-divider-line--left::after { right: 0; }
+    .section-divider-line--right::after { left: 0; }
+
+    .section-title {
+      margin: 0;
+      font-size: clamp(24px, 3.2vw, 34px);
+      font-weight: 900;
+      letter-spacing: 0.01em;
+    }
+
+    /* Why Choose PNP PAY Grid */
+    .why-section {
+      padding: 16px 0 30px;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .feature-card {
+      border-radius: 18px;
+      padding: 20px 14px;
+      text-align: center;
+      background: linear-gradient(165deg, rgba(20, 56, 138, 0.65), rgba(7, 22, 56, 0.92));
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .feature-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--gold-border);
+      box-shadow: 0 14px 32px rgba(37, 99, 235, 0.3), 0 0 18px rgba(250, 204, 21, 0.18);
+    }
+
+    .feature-icon {
+      width: 52px;
+      height: 52px;
+      margin: 0 auto 12px;
+      border-radius: 15px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(145deg, rgba(250, 204, 21, 0.18), rgba(37, 99, 235, 0.28));
+      border: 1px solid rgba(250, 204, 21, 0.45);
+      color: var(--gold-main);
+    }
+
+    .feature-title {
+      margin: 0 0 6px;
+      font-size: 15.5px;
+      font-weight: 800;
+      color: #FFFFFF;
+    }
+
+    .feature-desc {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      line-height: 1.4;
+    }
+
+    /* Recharge Rebate + Download CTA Banner */
+    .cta-section {
+      padding: 12px 0 34px;
+    }
+
+    .cta-panel {
+      display: grid;
+      grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+      gap: 24px;
+      align-items: center;
+      padding: 26px;
+      border-radius: 26px;
+      background: linear-gradient(145deg, rgba(14, 44, 117, 0.72), rgba(4, 13, 35, 0.96));
+      border: 1.5px solid var(--gold-border);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55), 0 0 32px rgba(37, 99, 235, 0.26);
+    }
+
+    .rebate-card {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 20px;
+      border-radius: 20px;
+      background: linear-gradient(135deg, rgba(7, 22, 56, 0.92), rgba(20, 56, 138, 0.72));
+      border: 1.5px solid rgba(250, 204, 21, 0.6);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+    }
+
+    .rebate-gift-box {
+      width: 68px;
+      height: 68px;
+      border-radius: 18px;
+      flex-shrink: 0;
+      background: linear-gradient(145deg, #2563EB, #1E3A8A);
+      border: 2px solid var(--gold-main);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 22px rgba(37, 99, 235, 0.5);
+    }
+
+    .rebate-title {
+      margin: 0 0 4px;
+      font-size: 20px;
+      font-weight: 900;
+      font-style: italic;
+      color: var(--gold-light);
+    }
+
+    .rebate-sub {
+      margin: 0;
+      font-size: 13.5px;
+      color: #E2E8F0;
+    }
+
+    .rebate-tag {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #DC2626, #EF4444);
+      color: #FFFFFF;
+      font-size: 11.5px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+    }
+
+    .download-column {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+    }
+
+    .btn-download-main {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      width: 100%;
+      max-width: 460px;
+      min-height: 64px;
+      padding: 16px 30px;
+      border-radius: 999px;
+      text-decoration: none;
+      font-size: clamp(18px, 2.5vw, 23px);
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      color: #091224;
+      background: linear-gradient(180deg, #FFFBEB 0%, var(--gold-light) 26%, var(--gold-main) 68%, var(--gold-deep) 100%);
+      border: 2.5px solid #FEF08A;
+      box-shadow:
+        0 12px 34px rgba(250, 204, 21, 0.45),
+        0 0 0 5px rgba(250, 204, 21, 0.14),
+        inset 0 2px 3px rgba(255, 255, 255, 0.85);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .btn-download-main:hover,
+    .btn-download-main:focus-visible {
+      transform: translateY(-2px) scale(1.01);
+      box-shadow:
+        0 16px 40px rgba(250, 204, 21, 0.62),
+        0 0 0 7px rgba(250, 204, 21, 0.22);
+      outline: none;
+    }
+
+    .version-bar {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 8px 18px;
+      border-radius: 999px;
+      background: rgba(3, 11, 30, 0.78);
+      border: 1px solid rgba(250, 204, 21, 0.35);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--gold-light);
+    }
+
+    .download-hint {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    /* Trust Strip */
+    .trust-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 22px;
+      padding: 16px 18px;
+      border-radius: 18px;
+      background: rgba(5, 15, 42, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+    }
+
+    .trust-item {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #E2E8F0;
+    }
+
+    /* Install & 24/7 Support Section */
+    .support-section {
+      padding: 16px 0 42px;
+    }
+
+    .support-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 20px;
+    }
+
+    .glass-card {
+      border-radius: 22px;
+      padding: 24px;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.38);
+    }
+
+    .glass-card h3 {
+      margin: 0 0 14px;
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--gold-light);
+    }
+
+    .step-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 12px;
+    }
+
+    .step-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+
+    .step-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+      font-weight: 900;
+      color: #091224;
+      background: linear-gradient(180deg, var(--gold-light), var(--gold-main));
+    }
+
+    .support-badges {
+      display: grid;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .support-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(3, 11, 30, 0.65);
+      border: 1px solid rgba(250, 204, 21, 0.25);
+      font-size: 13.5px;
+    }
+
+    .support-pill strong {
+      color: var(--gold-light);
+    }
+
+    /* Footer */
+    .footer {
+      border-top: 1px solid rgba(250, 204, 21, 0.2);
+      background: rgba(2, 7, 20, 0.92);
+      padding: 22px 0 28px;
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .footer-btn {
+      background: none;
+      border: 0;
+      padding: 6px 4px;
+      min-height: 44px;
+      font: inherit;
+      color: var(--text-secondary);
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .footer-btn:hover {
+      color: var(--gold-light);
+    }
+
+    /* Info Modal for Legal / Policy */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(2, 6, 23, 0.78);
+      backdrop-filter: blur(8px);
+    }
+
+    .modal-backdrop[data-open="true"] {
+      display: flex;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 520px;
+      border-radius: 22px;
+      padding: 24px;
+      background: linear-gradient(155deg, #0E2C75, #050E26);
+      border: 1.5px solid var(--gold-border);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .modal-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--gold-light);
+    }
+
+    .modal-close {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(255, 255, 255, 0.08);
+      color: #FFFFFF;
+      font-size: 20px;
+      cursor: pointer;
+    }
+
+    .modal-body {
+      margin: 0;
+      font-size: 14.5px;
+      color: var(--text-secondary);
+      line-height: 1.6;
+    }
+
+    /* Animations */
+    @keyframes floatGentle {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-7px); }
+    }
+
+    @keyframes floatCoin {
+      0%, 100% { transform: translateY(0) rotate(0deg); }
+      50% { transform: translateY(-10px) rotate(6deg); }
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { opacity: 0.82; transform: scale(1); }
+      50% { opacity: 1; transform: scale(1.05); }
+    }
+
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes barPulse {
+      0%, 100% { filter: brightness(1); }
+      50% { filter: brightness(1.18); }
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 1024px) {
+      .features-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .cta-panel {
+        grid-template-columns: 1fr;
+      }
+      .trust-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 860px) {
+      .nav-links {
+        display: none;
+      }
+      .hero-grid {
+        grid-template-columns: 1fr;
+        gap: 24px;
+      }
+      .rates-grid,
+      .support-grid {
+        grid-template-columns: 1fr;
+      }
+      .phone-stage {
+        min-height: 360px;
+      }
+      .phone-3d {
+        width: 214px;
+        height: 360px;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .features-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .features-grid .feature-card:last-child {
+        grid-column: 1 / -1;
+      }
+      .trust-strip {
+        grid-template-columns: 1fr;
+      }
+      .rate-card-body {
+        gap: 14px;
+      }
+      .rate-icon-orb {
+        width: 64px;
+        height: 64px;
+      }
+      .hero-crown {
+        margin-left: 26px;
+      }
+      .coin-1 { left: 2%; }
+      .coin-2 { left: 0; width: 48px; height: 48px; font-size: 20px; }
+      .coin-3 { right: 2%; width: 44px; height: 44px; font-size: 18px; }
+      .coin-4 { right: 2%; width: 42px; height: 42px; font-size: 16px; }
+      .secure-seal { right: 1%; width: 96px; padding: 10px 6px; }
+      .orbital-ring { width: 300px; height: 96px; }
+      .globe-backdrop, .globe-svg { width: 270px; height: 270px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+      }
+    }
+  </style>
 </head>
-
 <body>
-<div class="container">
+  <div class="bg-grid" aria-hidden="true"></div>
 
-<header>
-<a href="#home" class="logo"><b>ℙ</b> PNP PAY</a>
-<nav>
-<a href="#home">Home</a>
-<a href="#features">Features</a>
-<a href="#download">Download</a>
-<a href="#support">Support</a>
-</nav>
-<a class="join" href="#download">Join Now</a>
-</header>
+  <div class="page-shell">
+    <!-- Top Header -->
+    <header class="navbar">
+      <div class="container navbar-inner">
+        <a href="#home" class="brand" aria-label="PNP PAY Home">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="30" height="30" viewBox="0 0 64 64" fill="none">
+              <defs>
+                <linearGradient id="navGold" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#FFF5B8" />
+                  <stop offset="55%" stop-color="#FACC15" />
+                  <stop offset="100%" stop-color="#CA8A04" />
+                </linearGradient>
+              </defs>
+              <path d="M16 18l7-9 9 7 9-7 7 9-4 5H20l-4-5z" fill="url(#navGold)" />
+              <path d="M21 27h14c7 0 11 4 11 10s-4 10-11 10h-6v9h-8V27zm8 7v6h6c2.5 0 4-1.2 4-3s-1.5-3-4-3h-6z" fill="url(#navGold)" />
+            </svg>
+          </div>
+          <div class="brand-text-wrap">
+            <span class="brand-name gold-gradient-text">PNP PAY</span>
+            <span class="brand-sub">Premium Digital Payment Platform</span>
+          </div>
+        </a>
 
-<main>
-<section class="hero" id="home">
-<div class="hero-content">
-<div class="tag">✦ YOUR SMART PAYMENT EXPERIENCE</div>
-<h1>Welcome to <span>PNP PAY</span></h1>
-<p>Experience a smarter digital payment platform with rewards, cashback and a simple user experience.</p>
-<div class="actions">
-<a href="#download" class="btn gold">⬇ Download APK</a>
-<a href="#features" class="btn outline">Explore Features →</a>
-</div>
-</div>
-<div class="hero-art">
-<div class="earth"></div>
-<div class="orbit"></div>
-<div class="phone">
-<div class="phone-logo">ℙ PNP PAY</div>
-<small>YOUR DIGITAL WALLET</small>
-<div class="phone-rate">₹114</div>
-<small>USDT RATE</small>
-<div class="phone-safe">🛡 Secure & Safe</div>
-</div>
-<div class="coin one">₹</div>
-<div class="coin two">₹</div>
-</div>
-</section>
+        <nav class="nav-links" aria-label="Primary Navigation">
+          <a href="#home" class="nav-link">Home</a>
+          <a href="#security" class="nav-link">Security</a>
+          <a href="#rewards" class="nav-link">Rewards</a>
+          <a href="#support" class="nav-link">Support</a>
+        </nav>
 
-<section class="stats">
-<div class="stat">
-<div class="stat-icon">🎁</div>
-<div><strong>5.2%</strong><span>Cashback Rate</span></div>
-</div>
-<div class="stat">
-<div class="stat-icon">📈</div>
-<div><strong>₹114</strong><span>Displayed USDT Rate</span></div>
-</div>
-</section>
+        <a
+          id="headerDownloadBtn"
+          class="nav-cta"
+          href="https://tinyurl.com/469jsvj3"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Download PNP PAY Android APK"
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span>Download APK</span>
+        </a>
+      </div>
+    </header>
 
-<section id="features">
-<div class="heading">
-<h2>Why Choose <span>PNP PAY?</span></h2>
-<p>A simple and convenient digital payment experience</p>
-</div>
-<div class="features">
-<div class="feature">
-<div class="feature-icon">🛡️</div>
-<h3>Trusted Protection</h3>
-<p>Your account is always safe.</p>
-</div>
-<div class="feature">
-<div class="feature-icon">⚡</div>
-<h3>Instant Transactions</h3>
-<p>Fast & smooth payments.</p>
-</div>
-<div class="feature">
-<div class="feature-icon">🎁</div>
-<h3>Massive Rewards</h3>
-<p>Earn more with PNP PAY.</p>
-</div>
-<div class="feature">
-<div class="feature-icon">🚀</div>
-<h3>Quick Experience</h3>
-<p>Simple & easy to use.</p>
-</div>
-<div class="feature">
-<div class="feature-icon">🎧</div>
-<h3>24/7 Support</h3>
-<p>We are here for you anytime.</p>
-</div>
-</div>
-</section>
+    <main>
+      <!-- Hero Section -->
+      <section id="home" class="hero">
+        <div class="container hero-grid">
+          <div>
+            <div class="hero-crown-wrap">
+              <svg class="hero-crown" width="66" height="44" viewBox="0 0 72 48" fill="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="heroCrownGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#FFFBEB" />
+                    <stop offset="45%" stop-color="#FACC15" />
+                    <stop offset="100%" stop-color="#B45309" />
+                  </linearGradient>
+                </defs>
+                <path d="M8 38L4 14l18 11L36 6l14 19 18-11-4 24H8z" fill="url(#heroCrownGrad)" stroke="#FEF08A" stroke-width="1.5" />
+                <rect x="10" y="39" width="52" height="5" rx="2.5" fill="url(#heroCrownGrad)" />
+                <circle cx="36" cy="5" r="3" fill="#FFF5B8" />
+                <circle cx="5" cy="13" r="2.5" fill="#FFF5B8" />
+                <circle cx="67" cy="13" r="2.5" fill="#FFF5B8" />
+              </svg>
+              <h1 class="hero-title">
+                <span class="hero-title-pnp">PNP</span> <span class="hero-title-pay">PAY</span>
+              </h1>
+            </div>
 
-<section class="rebate">
-<div class="rebate-label">SPECIAL<br>Recharge Rebate</div>
-<p>Discover available recharge cashback and reward offers inside <span>PNP PAY.</span></p>
-<div class="gift">🎁</div>
-</section>
+            <p class="hero-tagline">Your Money. Your Rewards. Your Future.</p>
 
-<section class="download" id="download">
-<div class="android">🤖</div>
-<div>
-<h2>Download <span>PNP PAY</span></h2>
-<p>Get the official Android APK and start using PNP PAY.</p>
-<a class="btn gold" id="downloadBtn" href="#">⬇ Download APK</a>
-<p class="version">Version: v1.0.0 &nbsp; | &nbsp; APK Size: Approx. 28 MB</p>
-</div>
-<div class="secure">100%<br>Secure</div>
-</section>
+            <div class="trust-pill">
+              <svg class="india-flag" viewBox="0 0 36 24" aria-hidden="true">
+                <rect width="36" height="8" y="0" fill="#FF9933" />
+                <rect width="36" height="8" y="8" fill="#FFFFFF" />
+                <rect width="36" height="8" y="16" fill="#138808" />
+                <circle cx="18" cy="12" r="3.1" fill="none" stroke="#000080" stroke-width="1.1" />
+                <circle cx="18" cy="12" r="0.9" fill="#000080" />
+              </svg>
+              <span class="trust-pill-text">India's Most Trusted Earning &amp; Payment Platform</span>
+            </div>
 
-<section class="ref-how" id="invite">
-<div class="referral">
-<h2>👥 Invite Friends & Get Rewards</h2>
-<p>Share your referral code and invite friends to PNP PAY.</p>
-<div class="ref-code" id="refCode">PNP PAY</div>
-<div class="ref-buttons">
-<button class="btn gold" id="copyCode">▣ Copy Code</button>
-<a class="btn" style="background:#0874ee;color:white" id="openApp" href="pnppay://invite?apk=1">➜ Open App</a>
-</div>
-<div class="notice" id="refNotice">Referral rewards are subject to app eligibility and verification.</div>
-</div>
-<div class="how">
-<h2>How It Works?</h2>
-<div class="steps">
-<div class="step"><b>1</b><p>Share<br>Your Invite</p></div>
-<div class="step"><b>2</b><p>Download &<br>Register</p></div>
-<div class="step"><b>3</b><p>Get<br>Rewards</p></div>
-</div>
-</div>
-</section>
+            <ul class="checklist">
+              <li>
+                <span class="check-badge" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                </span>
+                <span>Secure Experience &amp; Protected Wallet</span>
+              </li>
+              <li>
+                <span class="check-badge" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                </span>
+                <span>Super-Fast Withdrawal &amp; Instant Processing</span>
+              </li>
+              <li>
+                <span class="check-badge" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                </span>
+                <span>Premium Rewards &amp; Cashback ₹5.2 INR</span>
+              </li>
+              <li>
+                <span class="check-badge" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                </span>
+                <span>1 USDT = ₹114 INR Live Conversion Rate</span>
+              </li>
+              <li>
+                <span class="check-badge" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                </span>
+                <span>24/7 Support &amp; Refer-and-Earn Benefits</span>
+              </li>
+            </ul>
 
-<div class="trust">
-<div><b>✓</b>Secure & Reliable</div>
-<div><b>⚡</b>Fast & Stable</div>
-<div><b>✓</b>Easy Experience</div>
-<div><b>🌐</b>Digital Platform</div>
-</div>
-</main>
+            <!-- Referral Attribution Box (Automatically shown only when a referral query/path is present) -->
+            <div id="referralBox" class="referral-banner" aria-live="polite">
+              <div class="referral-banner-top">
+                <div>
+                  <div class="ref-label">Invite Referral Code Attached</div>
+                  <div id="referralCodeText" class="ref-code"></div>
+                </div>
+                <span class="hero-meta-tag">Auto-prefills in app</span>
+              </div>
+              <div class="ref-actions">
+                <a id="openAppBtn" class="btn-ghost" href="pnppay://invite">Open in PNP PAY App</a>
+                <button id="copyRefBtn" class="btn-ghost" type="button">Copy Referral Code</button>
+              </div>
+              <div id="statusMsg" class="status-note"></div>
+            </div>
 
-<footer id="support">
-<div class="logo">ℙ PNP PAY</div>
-<div>
-<a href="#privacy">Privacy Policy</a> |
-<a href="#terms">Terms & Conditions</a> |
-<a href="https://t.me/Pnppaylivechat" target="_blank">Contact Us</a>
-</div>
-<div>Follow Us: <a href="https://t.me/Pnppaylivechat" target="_blank">✈ Telegram</a></div>
-</footer>
+            <div class="hero-actions">
+              <a
+                id="heroDownloadBtn"
+                class="btn-download-main"
+                style="width:auto; min-height:56px; font-size:16.5px; padding:14px 28px;"
+                href="https://tinyurl.com/469jsvj3"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span>DOWNLOAD APK</span>
+              </a>
+              <span class="hero-meta-tag">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4ADE80" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></svg>
+                <span>Public Access • No Login Needed to Download</span>
+              </span>
+            </div>
+          </div>
 
-</div>
+          <!-- 3D Smartphone Showcase Graphic -->
+          <div class="phone-stage" aria-label="PNP PAY 3D Mobile Platform Showcase">
+            <div class="globe-backdrop" aria-hidden="true"></div>
+            <svg class="globe-svg" viewBox="0 0 200 200" fill="none" aria-hidden="true">
+              <circle cx="100" cy="100" r="88" stroke="#38BDF8" stroke-width="1" stroke-dasharray="4 4" />
+              <ellipse cx="100" cy="100" rx="88" ry="34" stroke="#38BDF8" stroke-width="0.9" />
+              <ellipse cx="100" cy="100" rx="88" ry="64" stroke="#60A5FA" stroke-width="0.8" />
+              <ellipse cx="100" cy="100" rx="34" ry="88" stroke="#38BDF8" stroke-width="0.9" />
+              <ellipse cx="100" cy="100" rx="64" ry="88" stroke="#60A5FA" stroke-width="0.8" />
+              <line x1="12" y1="100" x2="188" y2="100" stroke="#38BDF8" stroke-width="0.8" />
+              <line x1="100" y1="12" x2="100" y2="188" stroke="#38BDF8" stroke-width="0.8" />
+            </svg>
+            <div class="orbital-ring" aria-hidden="true"></div>
 
-<script>
-(function(){
-"use strict";
+            <div class="phone-3d">
+              <div class="phone-screen">
+                <div>
+                  <div class="phone-notch" aria-hidden="true"></div>
+                  <div class="phone-logo-block">
+                    <svg width="56" height="56" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="phoneGold" x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stop-color="#FFFBEB" />
+                          <stop offset="50%" stop-color="#FACC15" />
+                          <stop offset="100%" stop-color="#CA8A04" />
+                        </linearGradient>
+                      </defs>
+                      <path d="M16 17l7-8 9 7 9-7 7 8-4 5H20l-4-5z" fill="url(#phoneGold)" />
+                      <circle cx="32" cy="40" r="18" fill="rgba(37, 99, 235, 0.35)" stroke="url(#phoneGold)" stroke-width="2" />
+                      <path d="M24 30h10c5 0 8 2.8 8 7s-3 7-8 7h-4v7h-6V30zm6 4.8v4.4h4c1.8 0 2.8-.9 2.8-2.2s-1-2.2-2.8-2.2h-4z" fill="url(#phoneGold)" />
+                    </svg>
+                    <div class="phone-app-name gold-gradient-text">PNP PAY</div>
+                    <div class="phone-app-sub">Earn • Play • Withdraw</div>
+                  </div>
+                </div>
 
-function sanitizeReferral(value){
-return String(value||"").trim().replace(/[^a-zA-Z0-9_-]/g,"").slice(0,64);
-}
+                <div class="phone-rates-chip">
+                  <span style="color:#4ADE80;">Cashback ₹5.2</span>
+                  <span style="color:#FACC15;">1 USDT = ₹114</span>
+                </div>
 
-function getReferralCode(){
-const params=new URLSearchParams(window.location.search);
-let code=params.get("ref")||params.get("referral")||params.get("code")||params.get("invite");
-if(!code){
-const match=window.location.pathname.match(/\/invite\/([^/]+)/i);
-if(match)code=match[1];
-}
-return sanitizeReferral(code);
-}
+                <div class="phone-chart" aria-hidden="true">
+                  <div class="chart-bar"></div>
+                  <div class="chart-bar"></div>
+                  <div class="chart-bar"></div>
+                  <div class="chart-bar"></div>
+                  <div class="chart-bar"></div>
+                  <div class="chart-bar"></div>
+                  <svg class="chart-arrow" viewBox="0 0 200 120" fill="none">
+                    <path d="M12 94 Q 90 74 176 16" stroke="#FFF5B8" stroke-width="4" stroke-linecap="round" />
+                    <path d="M162 14 L180 14 L177 32" stroke="#FFF5B8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </div>
+              </div>
+            </div>
 
-function resolveConfiguredApkUrl(){
-const meta=document.querySelector('meta[name="pnp-apk-download-url"]');
-const configured=window.PNP_APK_DOWNLOAD_URL||(meta?meta.getAttribute("content"):"");
-try{
-const url=new URL(String(configured||"").trim());
-if(url.protocol!=="https:")return "";
-if(url.hostname==="github.com"&&url.pathname.toLowerCase().includes("/pnppay/pnppay-android"))return "";
-return url.href;
-}catch(error){return "";}
-}
+            <!-- Floating Fintech Coins -->
+            <div class="coin coin-1" aria-hidden="true">₹</div>
+            <div class="coin coin-2" aria-hidden="true">₹</div>
+            <div class="coin coin-3" aria-hidden="true">₹</div>
+            <div class="coin coin-4" aria-hidden="true">₮</div>
 
-const referralCode=getReferralCode();
-const codeElement=document.getElementById("refCode");
-const copyButton=document.getElementById("copyCode");
-const openApp=document.getElementById("openApp");
-const downloadButton=document.getElementById("downloadBtn");
-const notice=document.getElementById("refNotice");
+            <!-- 100% Safe & Secure Seal -->
+            <div class="secure-seal">
+              <div class="secure-seal-badge" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              </div>
+              <div class="secure-seal-pct">100%</div>
+              <div class="secure-seal-sub">SAFE &amp; SECURE</div>
+            </div>
+          </div>
+        </div>
+      </section>
 
-codeElement.textContent=referralCode||"PNP PAY";
+      <!-- Live Platform Highlight Cards -->
+      <section class="rates-section" aria-label="Platform Cashback and USDT Rates">
+        <div class="container rates-grid">
+          <article class="rate-card rate-card--cashback">
+            <div class="rate-card-body">
+              <div class="rate-icon-orb rate-icon-orb--cashback" aria-hidden="true">
+                <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                  <path d="M16 16h5v5" />
+                  <text x="12" y="15.5" text-anchor="middle" fill="currentColor" stroke="none" font-size="10" font-weight="900">₹</text>
+                </svg>
+              </div>
+              <div class="rate-info">
+                <div class="rate-label">Cashback Rate</div>
+                <div class="rate-value rate-value--cashback">₹5.2 <span style="font-size:0.54em;">INR</span></div>
+                <div class="rate-sub">Cashback ₹5.2 INR on Eligible Tasks</div>
+              </div>
+            </div>
+            <div class="rate-ribbon">Earn More, Every Task</div>
+          </article>
 
-if(referralCode){
-openApp.href="pnppay://invite?ref="+encodeURIComponent(referralCode)+"&apk=1";
-}
+          <article class="rate-card rate-card--usdt">
+            <div class="rate-card-body">
+              <div class="rate-icon-orb rate-icon-orb--usdt" aria-hidden="true">
+                <span style="font-size:34px;line-height:1;">₮</span>
+              </div>
+              <div class="rate-info">
+                <div class="rate-label">USDT Rate</div>
+                <div class="rate-value rate-value--usdt">₹114</div>
+                <div class="rate-sub">1 USDT = ₹114 INR</div>
+              </div>
+            </div>
+            <div class="rate-ribbon">Trade Smarter, Earn Bigger</div>
+          </article>
+        </div>
+      </section>
 
-copyButton.addEventListener("click",async function(){
-const text=referralCode||"PNP PAY";
-try{
-await navigator.clipboard.writeText(text);
-copyButton.textContent="✓ Copied!";
-}catch(error){
-const area=document.createElement("textarea");
-area.value=text;
-document.body.appendChild(area);
-area.select();
-try{
-document.execCommand("copy");
-copyButton.textContent="✓ Copied!";
-}catch(e){
-copyButton.textContent="Copy Failed";
-}
-area.remove();
-}
-setTimeout(()=>copyButton.textContent="▣ Copy Code",2000);
-});
+      <!-- Why Choose PNP PAY -->
+      <section id="security" class="why-section">
+        <div class="container">
+          <div class="section-header" id="rewards">
+            <span class="section-divider-line section-divider-line--left" aria-hidden="true"></span>
+            <h2 class="section-title">Why Choose <span class="gold-gradient-text">PNP PAY?</span></h2>
+            <span class="section-divider-line section-divider-line--right" aria-hidden="true"></span>
+          </div>
 
-const apkUrl=resolveConfiguredApkUrl();
-if(apkUrl){
-downloadButton.href=apkUrl;
-downloadButton.target="_blank";
-downloadButton.rel="noopener";
-}else{
-downloadButton.href="#";
-downloadButton.addEventListener("click",function(e){
-e.preventDefault();
-notice.textContent="APK download link is not configured. Please contact support.";
-});
-}
-})();
-</script>
+          <div class="features-grid">
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></svg>
+              </div>
+              <h3 class="feature-title">Secure Experience</h3>
+              <p class="feature-desc">Encrypted Firebase authentication and protected wallet balances.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>
+              </div>
+              <h3 class="feature-title">Instant Transactions</h3>
+              <p class="feature-desc">Fast order processing with real-time status tracking and alerts.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 12 20 22 4 22 4 12" /><rect x="2" y="7" width="20" height="5" /><line x1="12" y1="22" x2="12" y2="7" /><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" /><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" /></svg>
+              </div>
+              <h3 class="feature-title">Premium Rewards</h3>
+              <p class="feature-desc">Earn ₹5.2 INR cashback, USDT bonuses, and invite milestones.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
+              </div>
+              <h3 class="feature-title">Trusted Protection</h3>
+              <p class="feature-desc">Verified payout workflows built for smooth, reliable settlements.</p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6" /><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" /></svg>
+              </div>
+              <h3 class="feature-title">24/7 Support</h3>
+              <p class="feature-desc">Round-the-clock customer assistance right inside the PNP PAY app.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Recharge Rebate & Official APK Download CTA -->
+      <section class="cta-section" aria-label="Official APK Download">
+        <div class="container">
+          <div class="cta-panel">
+            <div class="rebate-card">
+              <div class="rebate-gift-box" aria-hidden="true">
+                <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#FACC15" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 12 20 22 4 22 4 12" />
+                  <rect x="2" y="7" width="20" height="5" />
+                  <line x1="12" y1="22" x2="12" y2="7" />
+                  <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" />
+                  <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" />
+                </svg>
+              </div>
+              <div>
+                <h3 class="rebate-title">Recharge Rebate &amp; Rewards</h3>
+                <p class="rebate-sub">Recharge More, Get More Benefits with Cashback ₹5.2 INR &amp; 1 USDT = ₹114 INR.</p>
+                <span class="rebate-tag">OFFICIAL RELEASE</span>
+              </div>
+            </div>
+
+            <div class="download-column">
+              <a
+                id="downloadApkBtn"
+                class="btn-download-main"
+                href="https://tinyurl.com/469jsvj3"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span>DOWNLOAD APK</span>
+              </a>
+
+              <div class="version-bar">
+                <span>Official Android APK (v1.1)</span>
+                <span aria-hidden="true">•</span>
+                <span>HTTPS Verified Link</span>
+                <span aria-hidden="true">•</span>
+                <span>Under 25 MB</span>
+              </div>
+
+              <div class="download-hint">
+                Tap <strong>DOWNLOAD APK</strong> above to start your download manually. Downloads never begin automatically.
+              </div>
+            </div>
+          </div>
+
+          <div class="trust-strip">
+            <div class="trust-item">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2" /><line x1="12" y1="18" x2="12.01" y2="18" /></svg>
+              <span>Android APK Ready</span>
+            </div>
+            <div class="trust-item">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4ADE80" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></svg>
+              <span>100% Secure Experience</span>
+            </div>
+            <div class="trust-item">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FACC15" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z" /><path d="M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z" /></svg>
+              <span>Fast &amp; Stable Performance</span>
+            </div>
+            <div class="trust-item">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></svg>
+              <span>24/7 Support Available</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Install Guide & 24/7 Support -->
+      <section id="support" class="support-section">
+        <div class="container support-grid">
+          <div class="glass-card">
+            <h3>How to Install PNP PAY APK</h3>
+            <ol class="step-list">
+              <li class="step-item">
+                <span class="step-num">1</span>
+                <span>Click the <strong>DOWNLOAD APK</strong> button to open the official release package on your Android device.</span>
+              </li>
+              <li class="step-item">
+                <span class="step-num">2</span>
+                <span>Open the downloaded <code>.apk</code> file and allow installation from your browser if prompted by Android Settings.</span>
+              </li>
+              <li class="step-item">
+                <span class="step-num">3</span>
+                <span>Launch <strong>PNP PAY</strong>, sign in with your account, and start enjoying ₹5.2 INR cashback &amp; 1 USDT = ₹114 INR rates.</span>
+              </li>
+            </ol>
+          </div>
+
+          <div class="glass-card">
+            <h3>24/7 Support &amp; Platform Summary</h3>
+            <p style="margin:0 0 12px;font-size:14px;color:var(--text-secondary);">
+              Need help with deposits, withdrawals, or APK installation? Our support desk operates 24/7 inside the official PNP PAY app.
+            </p>
+            <div class="support-badges">
+              <div class="support-pill">
+                <span>Cashback Rate</span>
+                <strong>₹5.2 INR</strong>
+              </div>
+              <div class="support-pill">
+                <span>USDT Exchange</span>
+                <strong>1 USDT = ₹114 INR</strong>
+              </div>
+              <div class="support-pill">
+                <span>Customer Care</span>
+                <strong>24/7 Live Support</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <div class="container footer-inner">
+        <div>&copy; 2026 PNP PAY. All Rights Reserved.</div>
+        <div class="footer-links">
+          <button class="footer-btn" type="button" data-modal="privacy">Privacy Policy</button>
+          <button class="footer-btn" type="button" data-modal="terms">Terms &amp; Conditions</button>
+          <button class="footer-btn" type="button" data-modal="contact">24/7 Support</button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Info Modal -->
+  <div id="infoModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle" data-open="false">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modalTitle" class="modal-title">Information</h3>
+        <button id="modalCloseBtn" class="modal-close" type="button" aria-label="Close dialog">&times;</button>
+      </div>
+      <p id="modalBody" class="modal-body"></p>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var DEFAULT_APK_URL = "https://tinyurl.com/469jsvj3";
+
+      function sanitizeReferralCode(raw) {
+        if (!raw) return "";
+        var clean = String(raw).trim().toUpperCase().replace(/\s+/g, "");
+        return /^[A-Z0-9_-]{3,64}$/.test(clean) ? clean : "";
+      }
+
+      function resolveReferralCode() {
+        var params = new URLSearchParams(window.location.search);
+        var fromQuery =
+          params.get("ref") ||
+          params.get("referral") ||
+          params.get("code") ||
+          params.get("invite") ||
+          "";
+        if (sanitizeReferralCode(fromQuery)) return sanitizeReferralCode(fromQuery);
+        var path = window.location.pathname || "";
+        var idx = path.toLowerCase().indexOf("/invite/");
+        if (idx >= 0) {
+          var segment = path.slice(idx + 8).split("/")[0];
+          return sanitizeReferralCode(decodeURIComponent(segment || ""));
+        }
+        return "";
+      }
+
+      function resolveConfiguredApkUrl() {
+        var meta = document.querySelector('meta[name="pnp-apk-download-url"]');
+        var raw = (window.PNP_APK_DOWNLOAD_URL || (meta ? meta.getAttribute("content") : "") || DEFAULT_APK_URL).trim();
+        if (!raw || raw.indexOf("https://") !== 0) return DEFAULT_APK_URL;
+        return raw;
+      }
+
+      var refCode = resolveReferralCode();
+      var apkUrl = resolveConfiguredApkUrl();
+      var referralBox = document.getElementById("referralBox");
+      var referralCodeText = document.getElementById("referralCodeText");
+      var headerDownloadBtn = document.getElementById("headerDownloadBtn");
+      var heroDownloadBtn = document.getElementById("heroDownloadBtn");
+      var downloadApkBtn = document.getElementById("downloadApkBtn");
+      var openAppBtn = document.getElementById("openAppBtn");
+      var copyRefBtn = document.getElementById("copyRefBtn");
+      var statusMsg = document.getElementById("statusMsg");
+
+      function copyToken() {
+        if (!refCode || !navigator.clipboard || !navigator.clipboard.writeText) return;
+        navigator.clipboard.writeText("pnppay-ref:" + refCode).then(function () {
+          if (statusMsg) {
+            statusMsg.textContent = "Referral token copied for automatic registration prefill.";
+          }
+        }).catch(function () {});
+      }
+
+      [headerDownloadBtn, heroDownloadBtn, downloadApkBtn].forEach(function (btn) {
+        if (!btn) return;
+        btn.href = apkUrl;
+        btn.addEventListener("click", function () {
+          copyToken();
+        });
+      });
+
+      if (refCode && referralBox && referralCodeText && openAppBtn && copyRefBtn) {
+        referralBox.style.display = "block";
+        referralCodeText.textContent = refCode;
+        openAppBtn.href = "pnppay://invite?ref=" + encodeURIComponent(refCode) + "&apk=1";
+        copyRefBtn.addEventListener("click", copyToken);
+        openAppBtn.addEventListener("click", copyToken);
+      }
+
+      // Footer legal & support modal
+      var modal = document.getElementById("infoModal");
+      var modalTitle = document.getElementById("modalTitle");
+      var modalBody = document.getElementById("modalBody");
+      var modalCloseBtn = document.getElementById("modalCloseBtn");
+      var modalCopy = {
+        privacy: {
+          title: "Privacy Policy",
+          body: "PNP PAY respects your privacy. This public download page requires no login and stores zero personal credentials. Account authentication, wallet records, and encrypted transactions inside the Android application are protected via Firebase Security."
+        },
+        terms: {
+          title: "Terms & Conditions",
+          body: "Displayed platform rates (Cashback ₹5.2 INR and 1 USDT = ₹114 INR) apply to verified transactions inside the official PNP PAY Android application. Always download the official APK exclusively from this verified page."
+        },
+        contact: {
+          title: "24/7 Customer Support",
+          body: "Our dedicated 24/7 Support team is available directly inside the PNP PAY Android app under My Account → Help & Support for instant assistance with orders, deposits, and payouts."
+        }
+      };
+
+      function closeModal() {
+        if (modal) modal.setAttribute("data-open", "false");
+      }
+
+      document.querySelectorAll("[data-modal]").forEach(function (trigger) {
+        trigger.addEventListener("click", function () {
+          var key = trigger.getAttribute("data-modal");
+          var info = modalCopy[key];
+          if (!info || !modal) return;
+          modalTitle.textContent = info.title;
+          modalBody.textContent = info.body;
+          modal.setAttribute("data-open", "true");
+        });
+      });
+
+      if (modalCloseBtn) modalCloseBtn.addEventListener("click", closeModal);
+      if (modal) {
+        modal.addEventListener("click", function (e) {
+          if (e.target === modal) closeModal();
+        });
+      }
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") closeModal();
+      });
+    })();
+  </script>
 </body>
 </html>

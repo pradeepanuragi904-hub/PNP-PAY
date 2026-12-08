@@ -3,8 +3,7 @@ package com.example.firebase
 import android.content.Context
 import com.example.R
 import com.example.model.*
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -24,21 +23,22 @@ import kotlinx.coroutines.tasks.await
  * bank accounts, UPI details, wallet ledger, admin approvals, audit logs, payment provider events,
  * and global AppConfiguration.
  */
-class PnpMarketplaceFirestoreRepository(dbProvider: () -> FirebaseFirestore) {
+class PnpMarketplaceFirestoreRepository(
+  dbProvider: () -> FirebaseFirestore,
+  private val authProvider: () -> FirebaseAuth = { FirebaseAuth.getInstance() },
+) {
 
   private val db: FirebaseFirestore by lazy(dbProvider)
 
-  constructor(db: FirebaseFirestore) : this({ db })
+  constructor(db: FirebaseFirestore) : this({ db }, { FirebaseAuth.getInstance() })
 
   constructor(context: Context) : this(
-    {
-      val appCtx = context.applicationContext
-      FirebaseFirestore.getInstance(appCtx.getString(R.string.firestore_database_id))
-    }
+    dbProvider = { FirebaseInitializer.getFirestore(context.applicationContext ?: context) },
+    authProvider = { FirebaseInitializer.getAuth(context.applicationContext ?: context) },
   )
 
-  private val auth
-    get() = Firebase.auth
+  private val auth: FirebaseAuth
+    get() = authProvider()
 
   private fun requireUid(): String =
     auth.currentUser?.uid

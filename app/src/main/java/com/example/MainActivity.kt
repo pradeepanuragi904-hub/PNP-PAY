@@ -63,17 +63,15 @@ import com.example.data.PnpPreferencesRepository
 import com.example.data.ProfilePhotoStorage
 import com.example.data.ProofImageStorage
 import com.example.data.ReferralAttributionHelper
+import com.example.firebase.FirebaseInitializer
 import com.example.firebase.PnpFirestoreRepository
 import com.example.firebase.PnpMarketplaceFirestoreRepository
 import com.example.firebase.attemptAutoSignIn
-import com.example.firebase.isFirebaseConfigured
 import com.example.firebase.signOutFromFirebase
 import com.example.model.CurrencyType
 import com.example.model.OFFLINE_ERROR_MESSAGE
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.auth
 import com.example.ui.components.AccountSecurityPopupDialog
 import com.example.ui.components.HighestCommissionPopupDialog
 import com.example.ui.components.LaunchSplashOverlay
@@ -122,6 +120,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    FirebaseInitializer.ensureInitialized(applicationContext)
     latestIntentFlow.value = intent
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
@@ -145,14 +144,16 @@ class MainActivity : ComponentActivity() {
 fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
   val activityContext = LocalContext.current
   val context = activityContext.applicationContext
+  val firebaseInitResult = remember(context) { FirebaseInitializer.ensureInitialized(context) }
+  val firebaseConfigured = firebaseInitResult.isSuccess
   val prefsRepo = remember { PnpPreferencesRepository(context) }
   val firestoreRepo =
-    remember(context) {
-      if (isFirebaseConfigured(context)) PnpFirestoreRepository(context) else null
+    remember(context, firebaseConfigured) {
+      if (firebaseConfigured) PnpFirestoreRepository(context) else null
     }
   val marketplaceRepo =
-    remember(context) {
-      if (isFirebaseConfigured(context)) PnpMarketplaceFirestoreRepository(context) else null
+    remember(context, firebaseConfigured) {
+      if (firebaseConfigured) PnpMarketplaceFirestoreRepository(context) else null
     }
   val proofImageStorage = remember(context) { ProofImageStorage(context) }
   val photoStorage = remember(context) { ProfilePhotoStorage(context) }
@@ -177,7 +178,6 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
   val credentialManagerLazy = remember(activityContext) { lazy { CredentialManager.create(activityContext) } }
-  val firebaseConfigured = remember(context) { isFirebaseConfigured(context) }
   var firebaseUser by remember { mutableStateOf<FirebaseUser?>(null) }
   var paymentCurrencyOverride by remember { mutableStateOf<CurrencyType?>(null) }
   var showPaymentHistory by remember { mutableStateOf(false) }
@@ -198,7 +198,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
     yield()
     val authInstance =
       withContext(Dispatchers.IO) {
-        runCatching { Firebase.auth }.getOrNull()
+        runCatching { FirebaseInitializer.getAuth(context) }.getOrNull()
       } ?: return@LaunchedEffect
     val listener = FirebaseAuth.AuthStateListener { auth ->
       firebaseUser = auth.currentUser

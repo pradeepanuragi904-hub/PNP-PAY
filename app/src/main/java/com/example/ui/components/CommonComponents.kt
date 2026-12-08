@@ -125,6 +125,7 @@ object PnpRoutes {
   const val WALLET = "wallet"
   const val WITHDRAWAL = "withdrawal"
   const val ADMIN_PANEL = "admin_panel"
+  const val APK_DOWNLOAD = "apk_download"
 }
 
 fun formatInr(amount: Double): String = "₹${String.format("%,.2f", amount)}"

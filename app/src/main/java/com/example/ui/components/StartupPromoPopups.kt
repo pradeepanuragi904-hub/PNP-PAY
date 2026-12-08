@@ -426,6 +426,7 @@ fun AccountSecurityPopupDialog(
 fun HighestCommissionPopupDialog(
   state: PnpUiState = PnpUiState(),
   onDismiss: () -> Unit,
+  onOpenDownloadPage: (() -> Unit)? = null,
 ) {
   val configuredUsdtRate = USDT_TO_INR_RATE.toInt()
   val configuredCashbackPercent =
@@ -452,6 +453,9 @@ fun HighestCommissionPopupDialog(
             )
           )
           .border(width = 2.5.dp, brush = GoldRimBrush, shape = cardShape)
+          .clickable(enabled = onOpenDownloadPage != null) {
+            onOpenDownloadPage?.invoke()
+          }
           .testTag("popup_highest_commission"),
     ) {
       // Subtle cosmic diagonal glow & bottom golden corner swooshes
@@ -827,7 +831,13 @@ fun HighestCommissionPopupDialog(
           SmallGoldCoinDecoration(modifier = Modifier.size(30.dp))
           Spacer(modifier = Modifier.width(8.dp))
           Button(
-            onClick = onDismiss,
+            onClick = {
+              if (onOpenDownloadPage != null) {
+                onOpenDownloadPage()
+              } else {
+                onDismiss()
+              }
+            },
             shape = RoundedCornerShape(50),
             colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color(0xFF1A053A)),
             contentPadding = PaddingValues(0.dp),

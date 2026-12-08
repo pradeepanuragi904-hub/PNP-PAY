@@ -27,8 +27,7 @@ import com.example.model.deduplicateTransactionsByOrderCode
 import com.example.model.isValidUsdtWithdrawalAddress
 import com.example.model.registrationCashbackOrderCode
 import com.example.model.registrationCashbackTxId
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -49,21 +48,22 @@ sealed interface FirestoreSyncState<out T> {
   data class Error(val message: String) : FirestoreSyncState<Nothing>
 }
 
-class PnpFirestoreRepository(dbProvider: () -> FirebaseFirestore) {
+class PnpFirestoreRepository(
+  dbProvider: () -> FirebaseFirestore,
+  private val authProvider: () -> FirebaseAuth = { FirebaseAuth.getInstance() },
+) {
 
   private val db: FirebaseFirestore by lazy(dbProvider)
 
-  constructor(db: FirebaseFirestore) : this({ db })
+  constructor(db: FirebaseFirestore) : this({ db }, { FirebaseAuth.getInstance() })
 
   constructor(context: Context) : this(
-    {
-      val appCtx = context.applicationContext
-      FirebaseFirestore.getInstance(appCtx.getString(R.string.firestore_database_id))
-    }
+    dbProvider = { FirebaseInitializer.getFirestore(context.applicationContext ?: context) },
+    authProvider = { FirebaseInitializer.getAuth(context.applicationContext ?: context) },
   )
 
-  private val auth
-    get() = Firebase.auth
+  private val auth: FirebaseAuth
+    get() = authProvider()
 
   private fun requireUserId(): String {
     return auth.currentUser?.uid

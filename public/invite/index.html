@@ -3,145 +3,243 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PNP Pay Invite — Download Official APK</title>
-  <!-- Set your real GitHub Release APK URL below before publishing -->
-  <meta name="pnp-apk-download-url" content="" />
+  <meta name="theme-color" content="#030B1E" />
+  <meta name="pnp-apk-download-url" content="https://tinyurl.com/469jsvj3" />
+  <title>PNP PAY Invite — Official Android APK Download</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23FFF5B8'/%3E%3Cstop offset='50%25' stop-color='%23FACC15'/%3E%3Cstop offset='100%25' stop-color='%23CA8A04'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%23071638'/%3E%3Cpath d='M18 19l6-8 8 6 8-6 6 8-3 4H21z' fill='url(%23g)'/%3E%3Ctext x='32' y='49' text-anchor='middle' font-family='Arial,sans-serif' font-weight='900' font-size='28' fill='url(%23g)'%3EP%3C/text%3E%3C/svg%3E" />
   <style>
     :root {
-      --bg: #f4faf7;
-      --card: #ffffff;
-      --border: #d5e8dc;
-      --green: #0b8a4e;
-      --green-dark: #076639;
-      --green-soft: #e8f5ee;
-      --text: #0f2419;
-      --muted: #4b6357;
-      --warn-bg: #fff8e6;
-      --warn-border: #f0d48a;
-      --warn-text: #7a5400;
+      --navy-deep: #030B1E;
+      --navy-mid: #071638;
+      --royal-blue: #0E2C75;
+      --gold-light: #FFF5B8;
+      --gold-main: #FACC15;
+      --gold-deep: #CA8A04;
+      --text-primary: #F8FAFC;
+      --text-secondary: #CBD5E1;
+      --text-muted: #94A3B8;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
+      min-height: 100vh;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--navy-deep);
+      color: var(--text-primary);
       line-height: 1.5;
-      padding: 24px 16px 48px;
+      padding: 28px 16px 48px;
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% 0%, rgba(37, 99, 235, 0.4), transparent 70%),
+        radial-gradient(ellipse 60% 45% at 85% 25%, rgba(250, 204, 21, 0.14), transparent 70%);
     }
-    .container { max-width: 540px; margin: 0 auto; }
+    .container {
+      max-width: 580px;
+      margin: 0 auto;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 18px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--gold-light);
+      font-weight: 900;
+      font-size: 20px;
+      letter-spacing: 0.04em;
+    }
+    .home-link {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      text-decoration: none;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      background: rgba(7, 22, 56, 0.72);
+    }
     .hero {
-      background: linear-gradient(135deg, var(--green), var(--green-dark));
-      color: #ffffff;
-      border-radius: 22px;
+      background: linear-gradient(145deg, rgba(14, 44, 117, 0.92), rgba(7, 22, 56, 0.96));
+      border: 1.5px solid rgba(250, 204, 21, 0.55);
+      border-radius: 24px;
       padding: 28px 24px;
-      box-shadow: 0 12px 28px rgba(11, 138, 78, 0.18);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
       margin-bottom: 18px;
     }
     .badge {
       display: inline-block;
-      background: rgba(255, 255, 255, 0.18);
-      color: #ffffff;
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      padding: 5px 10px;
+      background: rgba(250, 204, 21, 0.16);
+      border: 1px solid rgba(250, 204, 21, 0.5);
+      color: var(--gold-light);
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      padding: 5px 12px;
       border-radius: 999px;
       margin-bottom: 12px;
     }
-    h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.2; }
-    .hero p { margin: 0; color: rgba(255, 255, 255, 0.92); font-size: 15px; }
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(26px, 4vw, 32px);
+      line-height: 1.15;
+    }
+    .hero p {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 15px;
+    }
+    .rates-mini {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 18px;
+    }
+    .rate-mini-box {
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(3, 11, 30, 0.65);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+    }
+    .rate-mini-label {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+    .rate-mini-val {
+      font-size: 18px;
+      font-weight: 900;
+      color: var(--gold-light);
+      margin-top: 2px;
+    }
     .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 20px;
+      background: rgba(7, 22, 56, 0.86);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 22px;
+      padding: 22px;
       margin-bottom: 16px;
-      box-shadow: 0 4px 14px rgba(15, 36, 25, 0.04);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
     }
     .ref-box {
-      background: var(--green-soft);
-      border: 1px solid var(--border);
+      display: none;
+      background: rgba(14, 44, 117, 0.68);
+      border: 1px solid rgba(250, 204, 21, 0.55);
       border-radius: 14px;
       padding: 14px 16px;
       margin-bottom: 16px;
     }
     .ref-label {
-      font-size: 12px;
-      font-weight: 700;
+      font-size: 11.5px;
+      font-weight: 800;
       text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--green-dark);
+      letter-spacing: 0.06em;
+      color: var(--gold-main);
       margin-bottom: 4px;
     }
     .ref-code {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 18px;
-      font-weight: 700;
-      color: var(--text);
+      font-size: 20px;
+      font-weight: 800;
+      color: #FFFFFF;
       word-break: break-all;
     }
     .btn {
       display: flex;
       align-items: center;
       justify-content: center;
+      gap: 10px;
       width: 100%;
-      min-height: 48px;
-      border-radius: 12px;
+      min-height: 52px;
+      border-radius: 999px;
       border: 0;
-      font-size: 15px;
-      font-weight: 700;
+      font-size: 16px;
+      font-weight: 800;
       cursor: pointer;
       text-decoration: none;
-      padding: 12px 18px;
+      padding: 12px 20px;
       margin-bottom: 10px;
     }
-    .btn-primary { background: var(--green); color: #ffffff; }
-    .btn-primary[aria-disabled="true"] { background: #9db8aa; cursor: not-allowed; opacity: 0.85; }
-    .btn-secondary {
-      background: var(--green-soft);
-      color: var(--green-dark);
-      border: 1px solid var(--border);
+    .btn-primary {
+      color: #091224;
+      background: linear-gradient(180deg, #FFFBEB 0%, var(--gold-light) 26%, var(--gold-main) 68%, var(--gold-deep) 100%);
+      border: 2px solid #FEF08A;
+      box-shadow: 0 10px 28px rgba(250, 204, 21, 0.38);
     }
-    .notice {
-      background: var(--warn-bg);
-      border: 1px solid var(--warn-border);
-      color: var(--warn-text);
-      border-radius: 12px;
-      padding: 12px 14px;
+    .btn-secondary {
+      background: rgba(37, 99, 235, 0.22);
+      color: #F8FAFC;
+      border: 1px solid rgba(56, 189, 248, 0.38);
+      border-radius: 14px;
+    }
+    .status-note {
       font-size: 13px;
+      color: var(--gold-light);
+      margin-top: 8px;
+      min-height: 18px;
+      text-align: center;
+    }
+    .trust-note {
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--text-muted);
       margin-top: 8px;
     }
-    .status-note { font-size: 13px; color: var(--muted); margin-top: 8px; min-height: 18px; }
   </style>
 </head>
 <body>
   <main class="container">
+    <div class="topbar">
+      <a href="/" class="brand">PNP PAY</a>
+      <a href="/" class="home-link">Official Home</a>
+    </div>
+
     <section class="hero">
-      <div class="badge">INVITE &amp; EARN</div>
-      <h1>You Were Invited to PNP Pay</h1>
-      <p>Register to receive ₹200 instant wallet cashback. Complete ₹10,000 in verified deposits so your referrer earns the ₹400 referral bonus.</p>
+      <div class="badge">INVITE &amp; EARN • OFFICIAL RELEASE</div>
+      <h1>You Were Invited to PNP PAY</h1>
+      <p>Download the official Android APK for a Secure Experience, Premium Rewards, and 24/7 Support. Manual download starts only when you tap the button below.</p>
+      <div class="rates-mini">
+        <div class="rate-mini-box">
+          <div class="rate-mini-label">Cashback</div>
+          <div class="rate-mini-val" style="color:#4ADE80;">₹5.2 INR</div>
+        </div>
+        <div class="rate-mini-box">
+          <div class="rate-mini-label">USDT Rate</div>
+          <div class="rate-mini-val">1 USDT = ₹114 INR</div>
+        </div>
+      </div>
     </section>
 
     <section class="card">
-      <div id="referralBox" class="ref-box" style="display:none;">
+      <div id="referralBox" class="ref-box">
         <div class="ref-label">Captured Referral Code</div>
         <div id="referralCodeText" class="ref-code"></div>
       </div>
 
-      <a id="downloadApkBtn" class="btn btn-primary" href="#" aria-disabled="true">Download APK</a>
-      <a id="openAppBtn" class="btn btn-secondary" href="pnppay://invite">Open in PNP Pay App</a>
+      <a
+        id="downloadApkBtn"
+        class="btn btn-primary"
+        href="https://tinyurl.com/469jsvj3"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        DOWNLOAD APK
+      </a>
+      <a id="openAppBtn" class="btn btn-secondary" href="pnppay://invite">Open in PNP PAY App</a>
       <button id="copyRefBtn" class="btn btn-secondary" type="button" style="display:none;">Copy Referral Code</button>
 
-      <div id="apkNotice" class="notice">
-        Latest GitHub Release APK URL is not configured yet. Configure <code>&lt;meta name="pnp-apk-download-url"&gt;</code> with the real GitHub Release <code>.apk</code> URL.
-      </div>
       <div id="statusMsg" class="status-note"></div>
+      <div class="trust-note">Public access • HTTPS secured • No automatic downloads</div>
     </section>
   </main>
 
   <script>
     (function () {
+      var DEFAULT_APK_URL = "https://tinyurl.com/469jsvj3";
       function sanitizeReferralCode(raw) {
         if (!raw) return "";
         var clean = String(raw).trim().toUpperCase().replace(/\s+/g, "");
@@ -161,9 +259,8 @@
       }
       function resolveConfiguredApkUrl() {
         var meta = document.querySelector('meta[name="pnp-apk-download-url"]');
-        var raw = (window.PNP_APK_DOWNLOAD_URL || (meta ? meta.getAttribute("content") : "") || "").trim();
-        if (!raw || raw.indexOf("https://") !== 0) return "";
-        if (raw.indexOf("github.com/pnppay/pnppay-android") >= 0) return "";
+        var raw = (window.PNP_APK_DOWNLOAD_URL || (meta ? meta.getAttribute("content") : "") || DEFAULT_APK_URL).trim();
+        if (!raw || raw.indexOf("https://") !== 0) return DEFAULT_APK_URL;
         return raw;
       }
 
@@ -174,7 +271,6 @@
       var downloadBtn = document.getElementById("downloadApkBtn");
       var openAppBtn = document.getElementById("openAppBtn");
       var copyRefBtn = document.getElementById("copyRefBtn");
-      var apkNotice = document.getElementById("apkNotice");
       var statusMsg = document.getElementById("statusMsg");
 
       function copyToken() {
@@ -192,19 +288,8 @@
         copyRefBtn.addEventListener("click", copyToken);
       }
 
-      if (apkUrl) {
-        downloadBtn.href = apkUrl;
-        downloadBtn.setAttribute("aria-disabled", "false");
-        apkNotice.style.display = "none";
-        downloadBtn.addEventListener("click", copyToken);
-      } else {
-        downloadBtn.addEventListener("click", function (e) {
-          e.preventDefault();
-          copyToken();
-          statusMsg.textContent = "Download APK will activate once the real GitHub Release APK URL is configured.";
-        });
-      }
-
+      downloadBtn.href = apkUrl;
+      downloadBtn.addEventListener("click", copyToken);
       openAppBtn.addEventListener("click", copyToken);
     })();
   </script>

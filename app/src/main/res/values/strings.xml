@@ -1,9 +1,10 @@
 <resources>
     <string name="app_name">PNP Pay</string>
-    <string name="verification_notice">Balances, orders, and rewards require backend verification before settlement.</string>
+    <string name="verification_notice">Balances, orders, and rewards require backend verification</string>
     <string name="nav_home">Home</string>
     <string name="nav_payment">Payment</string>
     <string name="nav_center">Order</string>
     <string name="nav_statistics">Statistics</string>
     <string name="nav_account">My Account</string>
+    <string name="default_web_client_id" translatable="false">553758858584-ma5cbj14k4j9is336l3gb527hgv9b4vg.apps.googleusercontent.com</string>
 </resources>

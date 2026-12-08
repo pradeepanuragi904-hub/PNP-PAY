@@ -2,290 +2,356 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PNP Pay — Official Android APK Download</title>
-  <!-- Set your real GitHub Release APK URL below before publishing -->
-  <meta name="pnp-apk-download-url" content="https://tinyurl.com/469jsvj3">
-  <style> 
-    :root {
-      --bg: #020817;
-      --card: #07152d;
-      --border: #174b91;
-      --green: #ffca28;
-      --green-dark: #b87900;
-      --green-soft: #10284b;
-      --text: #ffffff;
-      --muted: #b9cce9;
-      --warn-bg: #29200b;
-      --warn-border: #d49b20;
-      --warn-text: #ffe08a;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: radial-gradient(ellipse at top, #10366e 0%, transparent 55%), var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-      padding: 24px 16px 48px;
-    }
-    .container {
-      max-width: 540px;
-      margin: 0 auto;
-    }
-    .hero {
-      background: linear-gradient(135deg, #102e60, #030b20);
-      color: #ffffff;
-      border: 1px solid #d6a82e;
-      border-radius: 22px;
-      padding: 28px 24px;
-      box-shadow: 0 0 25px rgba(11, 123, 255, 0.25), 0 0 18px rgba(255, 202, 40, 0.12);
-      margin-bottom: 18px;
-    }
-    .badge {
-      display: inline-block;
-      background: linear-gradient(90deg, #ffbb16, #ffe88a);
-      color: #10101b;
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      padding: 5px 10px;
-      border-radius: 999px;
-      margin-bottom: 12px;
-    }
-    h1 {
-      margin: 0 0 8px;
-      font-size: 28px;
-      line-height: 1.2;
-      background: linear-gradient(90deg, #ffffff, #ffe477, #ffb900);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-    }
-    .hero p {
-      margin: 0;
-      color: #e0eaff;
-      font-size: 15px;
-    }
-    .card {
-      background: linear-gradient(145deg, #0b1d3d, #040d20);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 20px;
-      margin-bottom: 16px;
-      box-shadow: 0 0 16px rgba(0, 123, 255, 0.12), inset 0 0 15px rgba(13, 62, 121, 0.12);
-    }
-    .ref-box {
-      display: none;
-      background: linear-gradient(135deg, #122e50, #07152b);
-      border: 1px solid var(--green-dark);
-      border-radius: 14px;
-      padding: 14px 16px;
-      margin-bottom: 16px;
-    }
-    .ref-label {
-      font-size: 12px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--green);
-      margin-bottom: 4px;
-    }
-    .ref-code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 18px;
-      font-weight: 700;
-      color: var(--text);
-      word-break: break-all;
-    }
-    .btn {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 100%;
-      min-height: 48px;
-      border-radius: 50px;
-      border: 0;
-      font-size: 15px;
-      font-weight: 700;
-      cursor: pointer;
-      text-decoration: none;
-      padding: 12px 18px;
-      margin-bottom: 10px;
-      transition: background 0.15s ease, opacity 0.15s ease;
-    }
-    .btn-primary {
-      background: linear-gradient(100deg, #ffb900, #ffe98b, #ffbb17);
-      color: #10101b;
-      border: 1px solid #fff0a5;
-      box-shadow: 0 0 18px rgba(255, 202, 40, 0.4);
-      font-size: 17px;
-    }
-    .btn-primary:hover:not([aria-disabled="true"]) {
-      background: linear-gradient(100deg, #e6a000, #ffdb62);
-    }
-    .btn-primary[aria-disabled="true"] {
-      background: #555b68;
-      color: #cccccc;
-      cursor: not-allowed;
-      opacity: 0.85;
-    }
-    .btn-secondary {
-      background: linear-gradient(135deg, #103e7c, #071a37);
-      color: #ffffff;
-      border: 1px solid #258fff;
-      box-shadow: 0 0 12px rgba(8, 123, 255, 0.2);
-    }
-    .notice {
-      background: var(--warn-bg);
-      border: 1px solid var(--warn-border);
-      color: var(--warn-text);
-      border-radius: 12px;
-      padding: 12px 14px;
-      font-size: 13px;
-      margin-top: 8px;
-    }
-    .status-note {
-      font-size: 13px;
-      color: var(--muted);
-      margin-top: 8px;
-      min-height: 18px;
-    }
-    .steps {
-      margin: 0;
-      padding-left: 18px;
-      color: var(--muted);
-      font-size: 14px;
-    }
-    .steps li + li { margin-top: 6px; }
-    h2 {
-      color: #ffda65;
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PNP PAY - Official APK Download</title>
+<meta name="theme-color" content="#020817">
+<meta name="pnp-apk-download-url" content="https://tinyurl.com/469jsvj3">
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{background:#02040b;color:white;font-family:Arial,sans-serif}
+a{text-decoration:none;color:inherit}
+button{font-family:inherit;cursor:pointer}
+:root{--gold:#ffc928;--blue:#0865e9;--navy:#061a38}
+.container{width:96%;max-width:1200px;margin:auto}
+header{height:72px;display:flex;align-items:center;justify-content:space-between;padding:0 2%;border-bottom:1px solid #18365e;background:#02040b}
+.logo{font-size:29px;font-weight:1000;font-style:italic;color:var(--gold)}
+.logo b{font-size:36px}
+nav{display:flex;gap:25px;font-size:14px;font-weight:bold}
+nav a:hover{color:var(--gold)}
+.join{background:linear-gradient(120deg,#fff09a,#ffb900);color:#111;padding:12px 25px;border-radius:30px;font-weight:bold}
+.hero{min-height:440px;display:grid;grid-template-columns:1fr 1fr;align-items:center;padding:35px 2%;background:radial-gradient(ellipse at 75% 40%,#0756b9,#07152e 43%,#02040b 75%);overflow:hidden}
+.hero-content{z-index:2}
+.tag{color:var(--gold);font-size:12px;letter-spacing:2px;font-weight:bold}
+.hero h1{font-size:clamp(45px,6vw,76px);line-height:1.04;margin:18px 0;font-style:italic}
+.hero h1 span{display:block;color:var(--gold);text-shadow:0 0 22px #ffc92866}
+.hero p{font-size:clamp(16px,2vw,22px);line-height:1.5;max-width:520px;margin-bottom:25px}
+.actions{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:14px 24px;border-radius:35px;font-size:16px;font-weight:900;border:0;transition:.2s}
+.btn:hover{transform:translateY(-3px);filter:brightness(1.1)}
+.gold{background:linear-gradient(120deg,#fff09a,#ffc000,#e99c00);color:#080d18;box-shadow:0 0 20px #ffca2860}
+.outline{border:2px solid var(--gold);color:white;background:#06142a}
+.hero-art{height:360px;display:grid;place-items:center;position:relative}
+.earth{width:min(350px,75vw);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 32% 25%,#a5d8ff,#2379d5 18%,#0751a9 42%,#041b4c 70%,#020817 76%);box-shadow:0 0 75px #0878ff88,inset -35px -25px 65px #000b;border:2px solid #268aff77;position:relative}
+.earth:before{content:"";position:absolute;inset:9%;border:2px solid #80c7ff88;border-radius:50%;transform:scaleX(.43) rotate(25deg)}
+.earth:after{content:"";position:absolute;inset:5% 20%;border:1px solid #80c7ff66;border-radius:50%;transform:rotate(-35deg)}
+.phone{position:absolute;width:150px;height:280px;border:6px solid #bdcce1;border-radius:28px;background:linear-gradient(160deg,#101b32,#02040b);box-shadow:0 0 30px #147aff88;transform:rotate(9deg);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:13px}
+.phone:before{content:"";position:absolute;top:7px;width:55px;height:12px;background:#02040b;border-radius:10px}
+.phone-logo{font-size:22px;color:var(--gold);font-weight:1000}
+.phone-rate{font-size:28px;color:var(--gold);font-weight:1000}
+.phone small{font-size:10px;color:#d9e4f8}
+.phone-safe{font-size:11px;color:#9eea77;font-weight:bold}
+.orbit{position:absolute;width:380px;height:120px;border:4px solid #ffca28;border-left-color:transparent;border-right-color:transparent;border-radius:50%;transform:rotate(-15deg);filter:drop-shadow(0 0 8px #ffbd00)}
+.coin{position:absolute;width:60px;height:60px;border-radius:50%;display:grid;place-items:center;font-size:28px;font-weight:bold;color:#795000;background:linear-gradient(135deg,#fff3a6,#e8a100);border:3px solid #fff0a2;box-shadow:0 0 20px #ffca2880}
+.coin.one{top:8%;left:4%}.coin.two{right:1%;bottom:15%}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0 35px}
+.stat{min-height:95px;border:2px solid #e9b72b;border-radius:18px;display:flex;align-items:center;justify-content:center;gap:18px;background:linear-gradient(120deg,#061a38,#020817);box-shadow:0 5px 15px #ffbd0030}
+.stat-icon{font-size:39px;color:var(--gold)}
+.stat strong{font-size:clamp(27px,4vw,42px);color:var(--gold)}
+.stat span{display:block;font-weight:bold;font-size:15px}
+.heading{text-align:center;margin:30px 0 22px}
+.heading h2{font-size:clamp(27px,4vw,39px);font-style:italic}
+.heading h2 span{color:var(--gold)}
+.heading p{margin-top:8px;font-size:16px;color:#e3eafa}
+.features{display:grid;grid-template-columns:repeat(5,1fr);gap:13px;margin-bottom:30px}
+.feature{min-height:185px;text-align:center;padding:18px 10px;border:2px solid #dcae24;border-radius:18px;background:linear-gradient(145deg,#082451,#020817 80%);box-shadow:inset 0 0 20px #086aff18}
+.feature-icon{font-size:40px;margin-bottom:10px}
+.feature h3{font-size:16px;color:#ffdc44;line-height:1.2;margin-bottom:8px}
+.feature p{font-size:13px;line-height:1.4}
+.rebate{min-height:145px;display:grid;grid-template-columns:1fr 1.5fr .8fr;align-items:center;gap:15px;padding:20px;margin:28px 0;background:linear-gradient(100deg,#0751b8,#06152e 55%,#03102b);border-block:3px solid var(--gold);box-shadow:0 0 22px #087aff55}
+.rebate-label{transform:rotate(-5deg);background:linear-gradient(120deg,#ffe98b,#e9a400);color:#111;padding:12px;border-radius:10px;font-size:clamp(20px,3vw,30px);font-weight:1000;font-style:italic;text-align:center}
+.rebate p{text-align:center;font-size:20px;line-height:1.4;font-weight:bold}
+.rebate p span{color:var(--gold)}
+.gift{font-size:72px;text-align:center}
+.download{display:grid;grid-template-columns:.7fr 2fr .7fr;align-items:center;gap:15px;padding:22px;margin:28px 0;border:2px solid var(--gold);border-radius:20px;background:linear-gradient(120deg,#071a38,#020817 60%,#071c42);box-shadow:0 0 25px #ffbf0030;text-align:center}
+.android{font-size:76px;color:#80e52a}
+.download h2{font-size:clamp(27px,4vw,39px);font-style:italic}
+.download h2 span{color:var(--gold)}
+.download p{color:#d5e5f9;font-size:14px;margin:8px 0}
+.download .btn{min-width:70%;margin-top:8px;font-size:21px}
+.secure{width:110px;height:125px;margin:auto;display:grid;place-items:center;border:5px solid var(--gold);clip-path:polygon(50% 0,100% 18%,90% 75%,50% 100%,10% 75%,0 18%);background:#0751a9;font-size:22px;font-weight:1000;text-align:center}
+.version{font-size:13px!important;margin-top:7px}
+.ref-how{display:grid;grid-template-columns:1.1fr 1fr;gap:14px;margin:15px 0 28px}
+.referral,.how{border:2px solid var(--gold);border-radius:18px;padding:20px;background:linear-gradient(140deg,#071d3e,#020817)}
+.referral{text-align:center}
+.referral h2{font-size:23px;color:#ffdc44;margin-bottom:8px}
+.referral p{font-size:14px;line-height:1.5}
+.ref-code{margin:16px auto;padding:9px;border:2px dashed var(--gold);border-radius:10px;color:var(--gold);font-size:21px;font-weight:bold;letter-spacing:2px;max-width:260px;overflow-wrap:anywhere}
+.ref-buttons{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.ref-buttons .btn{font-size:14px;padding:12px 18px}
+.how h2{text-align:center;font-size:25px;color:var(--gold);font-style:italic;margin-bottom:18px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.step b{display:grid;place-items:center;margin:0 auto 10px;width:42px;height:42px;border-radius:50%;background:linear-gradient(120deg,#fff09a,#e8a000);color:#111;font-size:23px}
+.step p{font-size:13px;line-height:1.4;font-weight:bold}
+.notice{font-size:12px;color:#ffdf77;margin-top:12px;line-height:1.5}
+.trust{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;text-align:center;padding:20px 0;border-block:1px solid #9e781d;margin:20px 0}
+.trust div{font-size:12px;color:#d9e5f8}
+.trust b{display:block;color:var(--gold);font-size:22px;margin-bottom:6px}
+footer{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;padding:22px 5px;border-top:2px solid #a77a12;color:#d9e5f8;font-size:13px}
+footer .logo{font-size:23px}
+footer a{margin:0 7px}
+footer a:hover{color:var(--gold)}
+@media(max-width:760px){
+header{height:auto;min-height:65px;gap:10px}
+.logo{font-size:21px}
+.logo b{font-size:27px}
+nav{gap:11px;font-size:11px}
+nav a{font-size:11px}
+.join{padding:9px 13px;font-size:12px}
+.hero{grid-template-columns:1fr;text-align:center;padding-top:38px}
+.hero p{margin:15px auto 22px}
+.actions{justify-content:center}
+.hero-art{height:320px}
+.features{grid-template-columns:repeat(2,1fr)}
+.feature:last-child{grid-column:1/-1}
+.download{grid-template-columns:1fr}
+.android{font-size:55px}
+.secure{width:85px;height:100px;font-size:18px}
+.ref-how{grid-template-columns:1fr}
+}
+@media(max-width:430px){
+nav a:nth-child(2),nav a:nth-child(4){display:none}
+.stats{gap:8px}
+.stat{gap:8px;padding:10px}
+.stat-icon{font-size:27px}
+.stat span{font-size:11px}
+.features{gap:8px}
+.feature{min-height:170px;padding:15px 7px}
+.feature h3{font-size:14px}
+.feature p{font-size:12px}
+.rebate{grid-template-columns:1fr 1fr}
+.rebate-label{font-size:20px}
+.rebate p{font-size:15px}
+.gift{font-size:50px}
+.download .btn{min-width:95%;font-size:18px}
+.steps{gap:4px}
+.step p{font-size:11px}
+footer{justify-content:center;text-align:center}
+}
+</style>
 </head>
+
 <body>
-  <main class="container">
-    <section class="hero">
-      <div class="badge">OFFICIAL ANDROID RELEASE</div>
-      <h1>PNP Pay</h1>
-      <p>Download the official PNP Pay Android app. New registrations receive ₹200 instant wallet cashback, plus ₹400 referral rewards when invited friends complete ₹10,000 in verified deposits.</p>
-    </section>
+<div class="container">
 
-    <section class="card">
-      <div id="referralBox" class="ref-box">
-        <div class="ref-label">Invite Referral Code</div>
-        <div id="referralCodeText" class="ref-code"></div>
-        <div class="status-note">Your invite code is copied when you download or open the app so it prefills during registration.</div>
-      </div>
+<header>
+<a href="#home" class="logo"><b>ℙ</b> PNP PAY</a>
+<nav>
+<a href="#home">Home</a>
+<a href="#features">Features</a>
+<a href="#download">Download</a>
+<a href="#support">Support</a>
+</nav>
+<a class="join" href="#download">Join Now</a>
+</header>
 
-      <a id="downloadApkBtn" class="btn btn-primary" href="#" aria-disabled="true">
-        Download APK
-      </a>
+<main>
+<section class="hero" id="home">
+<div class="hero-content">
+<div class="tag">✦ YOUR SMART PAYMENT EXPERIENCE</div>
+<h1>Welcome to <span>PNP PAY</span></h1>
+<p>Experience a smarter digital payment platform with rewards, cashback and a simple user experience.</p>
+<div class="actions">
+<a href="#download" class="btn gold">⬇ Download APK</a>
+<a href="#features" class="btn outline">Explore Features →</a>
+</div>
+</div>
+<div class="hero-art">
+<div class="earth"></div>
+<div class="orbit"></div>
+<div class="phone">
+<div class="phone-logo">ℙ PNP PAY</div>
+<small>YOUR DIGITAL WALLET</small>
+<div class="phone-rate">₹114</div>
+<small>USDT RATE</small>
+<div class="phone-safe">🛡 Secure & Safe</div>
+</div>
+<div class="coin one">₹</div>
+<div class="coin two">₹</div>
+</div>
+</section>
 
-      <a id="openAppBtn" class="btn btn-secondary" href="pnppay://invite">
-        Open in PNP Pay App
-      </a>
+<section class="stats">
+<div class="stat">
+<div class="stat-icon">🎁</div>
+<div><strong>5.2%</strong><span>Cashback Rate</span></div>
+</div>
+<div class="stat">
+<div class="stat-icon">📈</div>
+<div><strong>₹114</strong><span>Displayed USDT Rate</span></div>
+</div>
+</section>
 
-      <button id="copyRefBtn" class="btn btn-secondary" type="button" style="display:none;">
-        Copy Referral Code
-      </button>
+<section id="features">
+<div class="heading">
+<h2>Why Choose <span>PNP PAY?</span></h2>
+<p>A simple and convenient digital payment experience</p>
+</div>
+<div class="features">
+<div class="feature">
+<div class="feature-icon">🛡️</div>
+<h3>Trusted Protection</h3>
+<p>Your account is always safe.</p>
+</div>
+<div class="feature">
+<div class="feature-icon">⚡</div>
+<h3>Instant Transactions</h3>
+<p>Fast & smooth payments.</p>
+</div>
+<div class="feature">
+<div class="feature-icon">🎁</div>
+<h3>Massive Rewards</h3>
+<p>Earn more with PNP PAY.</p>
+</div>
+<div class="feature">
+<div class="feature-icon">🚀</div>
+<h3>Quick Experience</h3>
+<p>Simple & easy to use.</p>
+</div>
+<div class="feature">
+<div class="feature-icon">🎧</div>
+<h3>24/7 Support</h3>
+<p>We are here for you anytime.</p>
+</div>
+</div>
+</section>
 
-      <div id="apkNotice" class="notice">
-        Latest GitHub Release APK URL is not configured yet. Configure <code>&lt;meta name="pnp-apk-download-url"&gt;</code> with the real GitHub Release <code>.apk</code> URL.
-      </div>
-      <div id="statusMsg" class="status-note"></div>
-    </section>
+<section class="rebate">
+<div class="rebate-label">SPECIAL<br>Recharge Rebate</div>
+<p>Discover available recharge cashback and reward offers inside <span>PNP PAY.</span></p>
+<div class="gift">🎁</div>
+</section>
 
-    <section class="card">
-      <h2 style="margin:0 0 10px;font-size:17px;">How Invite &amp; Download Works</h2>
-      <ol class="steps">
-        <li>Download and install the PNP Pay APK from the official GitHub Release link.</li>
-        <li>Your referral code is preserved automatically via app link or clipboard token during registration.</li>
-        <li>Eligible new accounts receive ₹200 instant cashback once after registering.</li>
-        <li>Referrers earn ₹400 once the invited account reaches ₹10,000 in cumulative verified deposits.</li>
-      </ol>
-    </section>
-  </main>
+<section class="download" id="download">
+<div class="android">🤖</div>
+<div>
+<h2>Download <span>PNP PAY</span></h2>
+<p>Get the official Android APK and start using PNP PAY.</p>
+<a class="btn gold" id="downloadBtn" href="#">⬇ Download APK</a>
+<p class="version">Version: v1.0.0 &nbsp; | &nbsp; APK Size: Approx. 28 MB</p>
+</div>
+<div class="secure">100%<br>Secure</div>
+</section>
 
-  <script>
-    (function () {
-      function sanitizeReferralCode(raw) {
-        if (!raw) return "";
-        var clean = String(raw).trim().toUpperCase().replace(/\s+/g, "");
-        return /^[A-Z0-9_-]{3,64}$/.test(clean) ? clean : "";
-      }
+<section class="ref-how" id="invite">
+<div class="referral">
+<h2>👥 Invite Friends & Get Rewards</h2>
+<p>Share your referral code and invite friends to PNP PAY.</p>
+<div class="ref-code" id="refCode">PNP PAY</div>
+<div class="ref-buttons">
+<button class="btn gold" id="copyCode">▣ Copy Code</button>
+<a class="btn" style="background:#0874ee;color:white" id="openApp" href="pnppay://invite?apk=1">➜ Open App</a>
+</div>
+<div class="notice" id="refNotice">Referral rewards are subject to app eligibility and verification.</div>
+</div>
+<div class="how">
+<h2>How It Works?</h2>
+<div class="steps">
+<div class="step"><b>1</b><p>Share<br>Your Invite</p></div>
+<div class="step"><b>2</b><p>Download &<br>Register</p></div>
+<div class="step"><b>3</b><p>Get<br>Rewards</p></div>
+</div>
+</div>
+</section>
 
-      function resolveReferralCode() {
-        var params = new URLSearchParams(window.location.search);
-        var fromQuery =
-          params.get("ref") ||
-          params.get("referral") ||
-          params.get("code") ||
-          params.get("invite") ||
-          "";
-        if (sanitizeReferralCode(fromQuery)) return sanitizeReferralCode(fromQuery);
-        var path = window.location.pathname || "";
-        var idx = path.toLowerCase().indexOf("/invite/");
-        if (idx >= 0) {
-          var segment = path.slice(idx + 8).split("/")[0];
-          return sanitizeReferralCode(decodeURIComponent(segment || ""));
-        }
-        return "";
-      }
+<div class="trust">
+<div><b>✓</b>Secure & Reliable</div>
+<div><b>⚡</b>Fast & Stable</div>
+<div><b>✓</b>Easy Experience</div>
+<div><b>🌐</b>Digital Platform</div>
+</div>
+</main>
 
-      function resolveConfiguredApkUrl() {
-        var meta = document.querySelector('meta[name="pnp-apk-download-url"]');
-        var raw = (window.PNP_APK_DOWNLOAD_URL || (meta ? meta.getAttribute("content") : "") || "").trim();
-        if (!raw || raw.indexOf("https://") !== 0) return "";
-        if (raw.indexOf("github.com/pnppay/pnppay-android") >= 0) return "";
-        return raw;
-      }
+<footer id="support">
+<div class="logo">ℙ PNP PAY</div>
+<div>
+<a href="#privacy">Privacy Policy</a> |
+<a href="#terms">Terms & Conditions</a> |
+<a href="https://t.me/Pnppaylivechat" target="_blank">Contact Us</a>
+</div>
+<div>Follow Us: <a href="https://t.me/Pnppaylivechat" target="_blank">✈ Telegram</a></div>
+</footer>
 
-      var refCode = resolveReferralCode();
-      var apkUrl = resolveConfiguredApkUrl();
-      var referralBox = document.getElementById("referralBox");
-      var referralCodeText = document.getElementById("referralCodeText");
-      var downloadBtn = document.getElementById("downloadApkBtn");
-      var openAppBtn = document.getElementById("openAppBtn");
-      var copyRefBtn = document.getElementById("copyRefBtn");
-      var apkNotice = document.getElementById("apkNotice");
-      var statusMsg = document.getElementById("statusMsg");
+</div>
 
-      function copyToken() {
-        if (!refCode || !navigator.clipboard || !navigator.clipboard.writeText) return;
-        navigator.clipboard.writeText("pnppay-ref:" + refCode).then(function () {
-          statusMsg.textContent = "Referral token copied for automatic registration prefill.";
-        }).catch(function () {});
-      }
+<script>
+(function(){
+"use strict";
 
-      if (refCode) {
-        referralBox.style.display = "block";
-        referralCodeText.textContent = refCode;
-        openAppBtn.href = "pnppay://invite?ref=" + encodeURIComponent(refCode) + "&apk=1";
-        copyRefBtn.style.display = "flex";
-        copyRefBtn.addEventListener("click", copyToken);
-      }
+function sanitizeReferral(value){
+return String(value||"").trim().replace(/[^a-zA-Z0-9_-]/g,"").slice(0,64);
+}
 
-      if (apkUrl) {
-        downloadBtn.href = apkUrl;
-        downloadBtn.setAttribute("aria-disabled", "false");
-        apkNotice.style.display = "none";
-        downloadBtn.addEventListener("click", function () {
-          copyToken();
-        });
-      } else {
-        downloadBtn.addEventListener("click", function (e) {
-          e.preventDefault();
-          copyToken();
-          statusMsg.textContent = "Download APK will activate once the real GitHub Release APK URL is configured.";
-        });
-      }
+function getReferralCode(){
+const params=new URLSearchParams(window.location.search);
+let code=params.get("ref")||params.get("referral")||params.get("code")||params.get("invite");
+if(!code){
+const match=window.location.pathname.match(/\/invite\/([^/]+)/i);
+if(match)code=match[1];
+}
+return sanitizeReferral(code);
+}
 
-      openAppBtn.addEventListener("click", function () {
-        copyToken();
-      });
-    })();
-  </script>
+function resolveConfiguredApkUrl(){
+const meta=document.querySelector('meta[name="pnp-apk-download-url"]');
+const configured=window.PNP_APK_DOWNLOAD_URL||(meta?meta.getAttribute("content"):"");
+try{
+const url=new URL(String(configured||"").trim());
+if(url.protocol!=="https:")return "";
+if(url.hostname==="github.com"&&url.pathname.toLowerCase().includes("/pnppay/pnppay-android"))return "";
+return url.href;
+}catch(error){return "";}
+}
+
+const referralCode=getReferralCode();
+const codeElement=document.getElementById("refCode");
+const copyButton=document.getElementById("copyCode");
+const openApp=document.getElementById("openApp");
+const downloadButton=document.getElementById("downloadBtn");
+const notice=document.getElementById("refNotice");
+
+codeElement.textContent=referralCode||"PNP PAY";
+
+if(referralCode){
+openApp.href="pnppay://invite?ref="+encodeURIComponent(referralCode)+"&apk=1";
+}
+
+copyButton.addEventListener("click",async function(){
+const text=referralCode||"PNP PAY";
+try{
+await navigator.clipboard.writeText(text);
+copyButton.textContent="✓ Copied!";
+}catch(error){
+const area=document.createElement("textarea");
+area.value=text;
+document.body.appendChild(area);
+area.select();
+try{
+document.execCommand("copy");
+copyButton.textContent="✓ Copied!";
+}catch(e){
+copyButton.textContent="Copy Failed";
+}
+area.remove();
+}
+setTimeout(()=>copyButton.textContent="▣ Copy Code",2000);
+});
+
+const apkUrl=resolveConfiguredApkUrl();
+if(apkUrl){
+downloadButton.href=apkUrl;
+downloadButton.target="_blank";
+downloadButton.rel="noopener";
+}else{
+downloadButton.href="#";
+downloadButton.addEventListener("click",function(e){
+e.preventDefault();
+notice.textContent="APK download link is not configured. Please contact support.";
+});
+}
+})();
+</script>
 </body>
 </html>

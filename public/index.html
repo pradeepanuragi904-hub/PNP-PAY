@@ -1,277 +1,88 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PNP Pay — Official Android APK Download</title>
-  <!-- Set your real GitHub Release APK URL below before publishing -->
-  <meta name="pnp-apk-download-url" content="https://tinyurl.com/469jsvj3">
-  <style> 
-    :root {
-      --bg: #f4faf7;
-      --card: #ffffff;
-      --border: #d5e8dc;
-      --green: #0b8a4e;
-      --green-dark: #076639;
-      --green-soft: #e8f5ee;
-      --text: #0f2419;
-      --muted: #4b6357;
-      --warn-bg: #fff8e6;
-      --warn-border: #f0d48a;
-      --warn-text: #7a5400;
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#020817">
+
+<title>PNP PAY - Premium Digital Payment Platform</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html, body {
+    width: 100%;
+    min-height: 100%;
+    background: #020817;
+    font-family: Arial, sans-serif;
+}
+
+.poster-container {
+    width: 100%;
+    max-width: 1024px;
+    margin: auto;
+    position: relative;
+    line-height: 0;
+}
+
+.poster-image {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+/* APK DOWNLOAD BUTTON */
+.download-button {
+    position: absolute;
+    left: 42%;
+    top: 77%;
+    width: 54%;
+    height: 9.2%;
+    display: block;
+    border-radius: 100px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.download-button:focus-visible {
+    outline: 3px solid white;
+    outline-offset: 4px;
+}
+
+@media (max-width: 480px) {
+    .download-button {
+        border-radius: 40px;
     }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-      padding: 24px 16px 48px;
-    }
-    .container {
-      max-width: 540px;
-      margin: 0 auto;
-    }
-    .hero {
-      background: linear-gradient(135deg, var(--green), var(--green-dark));
-      color: #ffffff;
-      border-radius: 22px;
-      padding: 28px 24px;
-      box-shadow: 0 12px 28px rgba(11, 138, 78, 0.18);
-      margin-bottom: 18px;
-    }
-    .badge {
-      display: inline-block;
-      background: rgba(255, 255, 255, 0.18);
-      color: #ffffff;
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      padding: 5px 10px;
-      border-radius: 999px;
-      margin-bottom: 12px;
-    }
-    h1 {
-      margin: 0 0 8px;
-      font-size: 28px;
-      line-height: 1.2;
-    }
-    .hero p {
-      margin: 0;
-      color: rgba(255, 255, 255, 0.92);
-      font-size: 15px;
-    }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 20px;
-      margin-bottom: 16px;
-      box-shadow: 0 4px 14px rgba(15, 36, 25, 0.04);
-    }
-    .ref-box {
-      display: none;
-      background: var(--green-soft);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 14px 16px;
-      margin-bottom: 16px;
-    }
-    .ref-label {
-      font-size: 12px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--green-dark);
-      margin-bottom: 4px;
-    }
-    .ref-code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 18px;
-      font-weight: 700;
-      color: var(--text);
-      word-break: break-all;
-    }
-    .btn {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 100%;
-      min-height: 48px;
-      border-radius: 12px;
-      border: 0;
-      font-size: 15px;
-      font-weight: 700;
-      cursor: pointer;
-      text-decoration: none;
-      padding: 12px 18px;
-      margin-bottom: 10px;
-      transition: background 0.15s ease, opacity 0.15s ease;
-    }
-    .btn-primary {
-      background: var(--green);
-      color: #ffffff;
-    }
-    .btn-primary:hover:not([aria-disabled="true"]) {
-      background: var(--green-dark);
-    }
-    .btn-primary[aria-disabled="true"] {
-      background: #9db8aa;
-      cursor: not-allowed;
-      opacity: 0.85;
-    }
-    .btn-secondary {
-      background: var(--green-soft);
-      color: var(--green-dark);
-      border: 1px solid var(--border);
-    }
-    .notice {
-      background: var(--warn-bg);
-      border: 1px solid var(--warn-border);
-      color: var(--warn-text);
-      border-radius: 12px;
-      padding: 12px 14px;
-      font-size: 13px;
-      margin-top: 8px;
-    }
-    .status-note {
-      font-size: 13px;
-      color: var(--muted);
-      margin-top: 8px;
-      min-height: 18px;
-    }
-    .steps {
-      margin: 0;
-      padding-left: 18px;
-      color: var(--muted);
-      font-size: 14px;
-    }
-    .steps li + li { margin-top: 6px; }
-  </style>
+}
+</style>
 </head>
+
 <body>
-  <main class="container">
-    <section class="hero">
-      <div class="badge">OFFICIAL ANDROID RELEASE</div>
-      <h1>PNP Pay</h1>
-      <p>Download the official PNP Pay Android app. New registrations receive ₹200 instant wallet cashback, plus ₹400 referral rewards when invited friends complete ₹10,000 in verified deposits.</p>
-    </section>
 
-    <section class="card">
-      <div id="referralBox" class="ref-box">
-        <div class="ref-label">Invite Referral Code</div>
-        <div id="referralCodeText" class="ref-code"></div>
-        <div class="status-note">Your invite code is copied when you download or open the app so it prefills during registration.</div>
-      </div>
+<div class="poster-container">
 
-      <a id="downloadApkBtn" class="btn btn-primary" href="#" aria-disabled="true">
-        Download APK
-      </a>
+    <!-- ORIGINAL PNP PAY POSTER -->
+    <img
+        src="pnp-pay-poster.png"
+        class="poster-image"
+        alt="PNP PAY Official Website"
+    >
 
-      <a id="openAppBtn" class="btn btn-secondary" href="pnppay://invite">
-        Open in PNP Pay App
-      </a>
+    <!-- DOWNLOAD APK BUTTON -->
+    <a
+        href="PNP-PAY.apk"
+        class="download-button"
+        download
+        aria-label="Download PNP PAY APK"
+        title="Download PNP PAY APK">
+    </a>
 
-      <button id="copyRefBtn" class="btn btn-secondary" type="button" style="display:none;">
-        Copy Referral Code
-      </button>
+</div>
 
-      <div id="apkNotice" class="notice">
-        Latest GitHub Release APK URL is not configured yet. Configure <code>&lt;meta name="pnp-apk-download-url"&gt;</code> with the real GitHub Release <code>.apk</code> URL.
-      </div>
-      <div id="statusMsg" class="status-note"></div>
-    </section>
-
-    <section class="card">
-      <h2 style="margin:0 0 10px;font-size:17px;">How Invite &amp; Download Works</h2>
-      <ol class="steps">
-        <li>Download and install the PNP Pay APK from the official GitHub Release link.</li>
-        <li>Your referral code is preserved automatically via app link or clipboard token during registration.</li>
-        <li>Eligible new accounts receive ₹200 instant cashback once after registering.</li>
-        <li>Referrers earn ₹400 once the invited account reaches ₹10,000 in cumulative verified deposits.</li>
-      </ol>
-    </section>
-  </main>
-
-  <script>
-    (function () {
-      function sanitizeReferralCode(raw) {
-        if (!raw) return "";
-        var clean = String(raw).trim().toUpperCase().replace(/\s+/g, "");
-        return /^[A-Z0-9_-]{3,64}$/.test(clean) ? clean : "";
-      }
-
-      function resolveReferralCode() {
-        var params = new URLSearchParams(window.location.search);
-        var fromQuery =
-          params.get("ref") ||
-          params.get("referral") ||
-          params.get("code") ||
-          params.get("invite") ||
-          "";
-        if (sanitizeReferralCode(fromQuery)) return sanitizeReferralCode(fromQuery);
-        var path = window.location.pathname || "";
-        var idx = path.toLowerCase().indexOf("/invite/");
-        if (idx >= 0) {
-          var segment = path.slice(idx + 8).split("/")[0];
-          return sanitizeReferralCode(decodeURIComponent(segment || ""));
-        }
-        return "";
-      }
-
-      function resolveConfiguredApkUrl() {
-        var meta = document.querySelector('meta[name="pnp-apk-download-url"]');
-        var raw = (window.PNP_APK_DOWNLOAD_URL || (meta ? meta.getAttribute("content") : "") || "").trim();
-        if (!raw || raw.indexOf("https://") !== 0) return "";
-        if (raw.indexOf("github.com/pnppay/pnppay-android") >= 0) return "";
-        return raw;
-      }
-
-      var refCode = resolveReferralCode();
-      var apkUrl = resolveConfiguredApkUrl();
-      var referralBox = document.getElementById("referralBox");
-      var referralCodeText = document.getElementById("referralCodeText");
-      var downloadBtn = document.getElementById("downloadApkBtn");
-      var openAppBtn = document.getElementById("openAppBtn");
-      var copyRefBtn = document.getElementById("copyRefBtn");
-      var apkNotice = document.getElementById("apkNotice");
-      var statusMsg = document.getElementById("statusMsg");
-
-      function copyToken() {
-        if (!refCode || !navigator.clipboard || !navigator.clipboard.writeText) return;
-        navigator.clipboard.writeText("pnppay-ref:" + refCode).then(function () {
-          statusMsg.textContent = "Referral token copied for automatic registration prefill.";
-        }).catch(function () {});
-      }
-
-      if (refCode) {
-        referralBox.style.display = "block";
-        referralCodeText.textContent = refCode;
-        openAppBtn.href = "pnppay://invite?ref=" + encodeURIComponent(refCode) + "&apk=1";
-        copyRefBtn.style.display = "flex";
-        copyRefBtn.addEventListener("click", copyToken);
-      }
-
-      if (apkUrl) {
-        downloadBtn.href = apkUrl;
-        downloadBtn.setAttribute("aria-disabled", "false");
-        apkNotice.style.display = "none";
-        downloadBtn.addEventListener("click", function () {
-          copyToken();
-        });
-      } else {
-        downloadBtn.addEventListener("click", function (e) {
-          e.preventDefault();
-          copyToken();
-          statusMsg.textContent = "Download APK will activate once the real GitHub Release APK URL is configured.";
-        });
-      }
-
-      openAppBtn.addEventListener("click", function () {
-        copyToken();
-      });
-    })();
-  </script>
 </body>
 </html>

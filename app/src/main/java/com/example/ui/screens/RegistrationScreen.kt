@@ -125,6 +125,14 @@ fun RegistrationScreen(
     if (initialMobile.isNotBlank() && mobileNumber.isBlank()) mobileNumber = initialMobile
   }
 
+  LaunchedEffect(state.autoVerifiedOtpCode, state.otpPurpose) {
+    val detected = state.autoVerifiedOtpCode?.filter { it.isDigit() }?.take(6).orEmpty()
+    if (detected.length == 6 && state.otpPurpose == "REGISTRATION") {
+      otpCode = detected
+      errorMessage = null
+    }
+  }
+
   LaunchedEffect(countryCode, mobileNumber) {
     val cleanDigits = mobileNumber.filter { it.isDigit() }
     val formatted = AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)

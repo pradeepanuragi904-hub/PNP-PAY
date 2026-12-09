@@ -104,6 +104,14 @@ fun LoginScreen(
     if (initialMobile.isNotBlank()) mobileNumber = initialMobile
   }
 
+  LaunchedEffect(state.autoVerifiedOtpCode, state.otpPurpose) {
+    val detected = state.autoVerifiedOtpCode?.filter { it.isDigit() }?.take(6).orEmpty()
+    if (detected.length == 6 && state.otpPurpose == "LOGIN" && useOtpLogin) {
+      otpCode = detected
+      errorMessage = null
+    }
+  }
+
   FintechAuthBackground(useTurquoiseTheme = true) {
     Column(
       modifier =

@@ -63,7 +63,7 @@ class FirebaseInitializationRobolectricTest {
 
     assertTrue(isFirebaseConfigured(context))
     assertEquals(
-      "553758858584-edsv0lt310il1g9jr7emv4je4apcpk89.apps.googleusercontent.com",
+      "553758858584-kl56t6kk2fnm2ecf00784nvjcd4dldg2.apps.googleusercontent.com",
       context.getString(R.string.default_web_client_id),
     )
 

@@ -19,10 +19,60 @@ object AuthCrypto {
 
   fun normalizeMobileNumber(rawMobile: String): String? {
     val trimmed = rawMobile.trim()
+    if (trimmed.isEmpty()) return null
     val hasPlus = trimmed.startsWith("+")
     val digits = trimmed.filter { it.isDigit() }
     if (digits.length < 7 || digits.length > 15) return null
-    return if (hasPlus) "+$digits" else "+$digits"
+
+    if (hasPlus) {
+      if (digits.startsWith("910") && digits.length == 13) {
+        return "+91${digits.substring(3)}"
+      }
+      if (digits.startsWith("0") && digits.length == 11 && digits[1] in '6'..'9') {
+        return "+91${digits.substring(1)}"
+      }
+      return "+$digits"
+    }
+
+    if (digits.startsWith("0") && digits.length == 11 && digits[1] in '6'..'9') {
+      return "+91${digits.substring(1)}"
+    }
+    if (digits.length == 10 && digits[0] in '6'..'9') {
+      return "+91$digits"
+    }
+    if (digits.startsWith("910") && digits.length == 13) {
+      return "+91${digits.substring(3)}"
+    }
+    return "+$digits"
+  }
+
+  /**
+   * Returns ordered candidate keys (canonical E.164 first, then historical raw/unprefixed keys)
+   * so legacy accounts saved prior to strict E.164 normalization can still be matched cleanly.
+   */
+  fun mobileLookupCandidates(rawMobile: String): List<String> {
+    val trimmed = rawMobile.trim()
+    val canonical = normalizeMobileNumber(trimmed)
+    val digits = trimmed.filter { it.isDigit() }
+    val candidates = LinkedHashSet<String>()
+    if (!canonical.isNullOrBlank()) candidates.add(canonical)
+    if (trimmed.isNotEmpty()) candidates.add(trimmed)
+    if (digits.length in 7..15) {
+      candidates.add("+$digits")
+      candidates.add(digits)
+    }
+    val canonDigits = canonical?.removePrefix("+").orEmpty()
+    if (canonDigits.startsWith("91") && canonDigits.length == 12) {
+      val local10 = canonDigits.substring(2)
+      candidates.add("+91$local10")
+      candidates.add("+910$local10")
+      candidates.add("91$local10")
+      candidates.add("+$local10")
+      candidates.add("+0$local10")
+      candidates.add("0$local10")
+      candidates.add(local10)
+    }
+    return candidates.toList()
   }
 
   /**

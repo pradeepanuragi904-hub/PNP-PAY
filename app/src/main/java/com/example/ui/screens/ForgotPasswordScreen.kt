@@ -109,6 +109,14 @@ fun ForgotPasswordScreen(
     if (initialMobile.isNotBlank() && mobileNumber.isBlank()) mobileNumber = initialMobile
   }
 
+  LaunchedEffect(state.autoVerifiedOtpCode, state.otpPurpose) {
+    val detected = state.autoVerifiedOtpCode?.filter { it.isDigit() }?.take(6).orEmpty()
+    if (detected.length == 6 && state.otpPurpose == "PASSWORD_RESET") {
+      otpCode = detected
+      errorMessage = null
+    }
+  }
+
   val normalizedMobile = AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
   val isOtpVerifiedForCurrentMobile =
     !state.forgotPasswordResetToken.isNullOrBlank() &&

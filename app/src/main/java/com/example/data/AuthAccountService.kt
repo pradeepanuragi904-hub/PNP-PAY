@@ -389,6 +389,10 @@ interface AuthDatabaseBackend {
     initialSnapshotFactory: (userId: String) -> AccountSnapshot,
   ): RegisterResult
   suspend fun updatePasswordHash(userId: String, newPasswordHash: String, updatedAtEpochMs: Long): Boolean
+  suspend fun upsertRecoveredAccountWithPassword(
+    snapshot: AccountSnapshot,
+    newPasswordHash: String,
+  ): Boolean = false
   suspend fun updateSnapshot(snapshot: AccountSnapshot): Boolean
 
   suspend fun updateUserAvatarAtomically(
@@ -1577,12 +1581,35 @@ class InMemoryAuthDatabaseBackend : AuthDatabaseBackend {
   private val referralBonusLedger = mutableListOf<ReferralBonusTransaction>()
   private var marketplaceState = SharedMarketplaceState()
 
+  private fun resolveUidByMobileLocked(normalizedMobile: String): String? {
+    val canonical = AuthCrypto.normalizeMobileNumber(normalizedMobile) ?: normalizedMobile.trim()
+    for (candidate in AuthCrypto.mobileLookupCandidates(canonical)) {
+      val uid = mobileToUserId[candidate]
+      if (uid != null && uid in accounts) {
+        if (candidate != canonical && canonical !in mobileToUserId) {
+          mobileToUserId[canonical] = uid
+        }
+        return uid
+      }
+    }
+    val matched =
+      accounts.values.firstOrNull { rec ->
+        val recCanon = AuthCrypto.normalizeMobileNumber(rec.normalizedMobile) ?: rec.normalizedMobile.trim()
+        recCanon == canonical || rec.normalizedMobile in AuthCrypto.mobileLookupCandidates(canonical)
+      }
+    if (matched != null) {
+      mobileToUserId[canonical] = matched.userId
+      return matched.userId
+    }
+    return null
+  }
+
   override suspend fun isMobileRegistered(normalizedMobile: String): Boolean =
-    mutex.withLock { normalizedMobile in mobileToUserId }
+    mutex.withLock { resolveUidByMobileLocked(normalizedMobile) != null }
 
   override suspend fun getAccountByMobile(normalizedMobile: String): StoredAccountRecord? =
     mutex.withLock {
-      val uid = mobileToUserId[normalizedMobile] ?: return@withLock null
+      val uid = resolveUidByMobileLocked(normalizedMobile) ?: return@withLock null
       val rec = accounts[uid] ?: return@withLock null
       val migrated = migrateSnapshotStatsBaselineIfNeeded(rec.snapshot)
       if (migrated !== rec.snapshot) {
@@ -1609,9 +1636,10 @@ class InMemoryAuthDatabaseBackend : AuthDatabaseBackend {
     initialSnapshotFactory: (userId: String) -> AccountSnapshot,
   ): RegisterResult =
     mutex.withLock {
-      if (normalizedMobile in mobileToUserId) {
+      val canonical = AuthCrypto.normalizeMobileNumber(normalizedMobile) ?: normalizedMobile.trim()
+      if (resolveUidByMobileLocked(canonical) != null) {
         return@withLock RegisterResult.AlreadyRegistered(
-          existingMobile = normalizedMobile,
+          existingMobile = canonical,
           message = "This mobile number is already registered. Please log in to your existing account.",
         )
       }
@@ -1623,11 +1651,11 @@ class InMemoryAuthDatabaseBackend : AuthDatabaseBackend {
       val record =
         StoredAccountRecord(
           userId = newUserId,
-          normalizedMobile = normalizedMobile,
+          normalizedMobile = canonical,
           passwordHash = passwordHash,
           snapshot = snapshot,
         )
-      mobileToUserId[normalizedMobile] = newUserId
+      mobileToUserId[canonical] = newUserId
       accounts[newUserId] = record
       RegisterResult.Success(
         account = snapshot,
@@ -1647,6 +1675,34 @@ class InMemoryAuthDatabaseBackend : AuthDatabaseBackend {
           passwordHash = newPasswordHash,
           snapshot = existing.snapshot.copy(updatedAtEpochMs = updatedAtEpochMs),
         )
+      true
+    }
+
+  override suspend fun upsertRecoveredAccountWithPassword(
+    snapshot: AccountSnapshot,
+    newPasswordHash: String,
+  ): Boolean =
+    mutex.withLock {
+      val canonical =
+        AuthCrypto.normalizeMobileNumber(snapshot.normalizedMobile) ?: snapshot.normalizedMobile.trim()
+      if (canonical.isEmpty() || snapshot.userId.isBlank()) return@withLock false
+      val existingUid = resolveUidByMobileLocked(canonical)
+      val targetUid = existingUid ?: snapshot.userId
+      val existingRec = accounts[targetUid]
+      val nextSnapshot =
+        (existingRec?.snapshot ?: snapshot).copy(
+          userId = targetUid,
+          normalizedMobile = canonical,
+          updatedAtEpochMs = System.currentTimeMillis(),
+        )
+      accounts[targetUid] =
+        StoredAccountRecord(
+          userId = targetUid,
+          normalizedMobile = canonical,
+          passwordHash = newPasswordHash,
+          snapshot = nextSnapshot,
+        )
+      mobileToUserId[canonical] = targetUid
       true
     }
 
@@ -1926,9 +1982,10 @@ class InMemoryAuthDatabaseBackend : AuthDatabaseBackend {
     initialSnapshotFactory: (userId: String) -> AccountSnapshot,
   ): RegisterResult =
     mutex.withLock {
-      if (normalizedMobile in mobileToUserId) {
+      val canonical = AuthCrypto.normalizeMobileNumber(normalizedMobile) ?: normalizedMobile.trim()
+      if (resolveUidByMobileLocked(canonical) != null) {
         return@withLock RegisterResult.AlreadyRegistered(
-          existingMobile = normalizedMobile,
+          existingMobile = canonical,
           message = "This mobile number is already registered. Please log in to your existing account.",
         )
       }
@@ -2392,6 +2449,7 @@ interface AuthAccountService {
     rawMobile: String,
     newPassword: String,
     confirmPassword: String,
+    recoveredCloudSnapshot: AccountSnapshot? = null,
   ): ResetPasswordResult =
     ResetPasswordResult.Error("Password reset after external OTP is not supported.")
 
@@ -3146,6 +3204,7 @@ class DefaultAuthAccountService(
     rawMobile: String,
     newPassword: String,
     confirmPassword: String,
+    recoveredCloudSnapshot: AccountSnapshot?,
   ): ResetPasswordResult {
     val mobile =
       AuthCrypto.normalizeMobileNumber(rawMobile)
@@ -3157,12 +3216,21 @@ class DefaultAuthAccountService(
     if (newPassword != confirmPassword) {
       return ResetPasswordResult.Error("Passwords do not match.")
     }
-    val record =
-      database.getAccountByMobile(mobile)
-        ?: return ResetPasswordResult.AccountNotFound(
-          "No registered password account found for $mobile."
-        )
     val updatedHash = AuthCrypto.hashSecret(newPassword)
+    val record = database.getAccountByMobile(mobile)
+    if (record == null) {
+      if (recoveredCloudSnapshot != null) {
+        val saved = database.upsertRecoveredAccountWithPassword(recoveredCloudSnapshot, updatedHash)
+        return if (saved) {
+          ResetPasswordResult.Success("Password reset successfully. Please log in with your new password.")
+        } else {
+          ResetPasswordResult.Error("Unable to restore account for password reset. Please try again.")
+        }
+      }
+      return ResetPasswordResult.AccountNotFound(
+        "No registered password account found for $mobile."
+      )
+    }
     val ok = database.updatePasswordHash(record.userId, updatedHash, nowMillis())
     return if (ok) {
       ResetPasswordResult.Success("Password reset successfully. Please log in with your new password.")

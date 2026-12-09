@@ -1102,6 +1102,8 @@ data class PnpUiState(
   val otpExpiresInSeconds: Long = 0L,
   val otpResendCooldownSeconds: Long = 0L,
   val otpStatusMessage: String? = null,
+  val autoVerifiedOtpCode: String? = null,
+  val isPhoneAutoVerified: Boolean = false,
   val forgotPasswordResetToken: String? = null,
   val forgotPasswordVerifiedMobile: String? = null,
   val loginPuzzle: MathPuzzle = generateEasyMathPuzzle(),

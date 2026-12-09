@@ -11,11 +11,13 @@ import com.example.data.FrontendPreferences
 import com.example.data.InMemoryAuthDatabaseBackend
 import com.example.data.LoginResult
 import com.example.data.OtpPurpose
+import com.example.data.PersistedAuthDatabaseBackend
 import com.example.data.PnpPreferencesRepository
 import com.example.data.RegisterResult
 import com.example.data.UnconfiguredSmsOtpGateway
 import com.example.firebase.FirebaseInitializer
 import com.example.firebase.FirebasePhoneAuthManager
+import com.example.firebase.FirestoreUserAccount
 import com.example.firebase.PhoneAuthGateway
 import com.example.firebase.PhoneAutoVerificationEvent
 import com.example.firebase.PhoneOtpSendOutcome
@@ -126,12 +128,19 @@ class AuthRepairRobolectricTest {
     override fun clearPendingChallenges() {
       clearCalls++
     }
+
+    fun emitAutoVerification(event: PhoneAutoVerificationEvent?) {
+      _autoEvents.value = event
+    }
   }
 
   private class InMemoryPreferencesRepository(context: Context) :
     PnpPreferencesRepository(context) {
     private val state = MutableStateFlow(FrontendPreferences())
     override val preferencesFlow: Flow<FrontendPreferences> = state.asStateFlow()
+
+    var legacyFlatData: LegacyFlatAccountData? = null
+    var accountsDbJson: String? = null
 
     override suspend fun saveActiveSession(userId: String?, isAuthenticated: Boolean) {
       state.value =
@@ -143,6 +152,14 @@ class AuthRepairRobolectricTest {
 
     override suspend fun savePendingReferralAttribution(attribution: PendingReferralAttribution?) {
       state.value = state.value.copy(pendingReferralAttribution = attribution)
+    }
+
+    override suspend fun readLegacyFlatAccountData(): LegacyFlatAccountData? = legacyFlatData
+
+    override suspend fun readAccountsDatabaseJson(): String? = accountsDbJson
+
+    override suspend fun writeAccountsDatabaseJson(json: String) {
+      accountsDbJson = json
     }
   }
 
@@ -260,13 +277,31 @@ class AuthRepairRobolectricTest {
         FirebaseAuthException("ERROR_SESSION_EXPIRED", "expired")
       )
     assertTrue(expiredOtp.contains("expired", ignoreCase = true))
+
+    val billingErr =
+      FirebasePhoneAuthManager.mapVerificationException(
+        FirebaseAuthException("ERROR_BILLING_NOT_ENABLED", "billing disabled")
+      )
+    assertTrue(billingErr.contains("Blaze billing", ignoreCase = true))
+
+    val webCancelled =
+      FirebasePhoneAuthManager.mapVerificationException(
+        FirebaseAuthException("ERROR_WEB_CONTEXT_CANCELED", "cancelled")
+      )
+    assertTrue(webCancelled.contains("reCAPTCHA", ignoreCase = true))
+
+    val userDisabled =
+      FirebasePhoneAuthManager.mapVerificationException(
+        FirebaseAuthException("ERROR_USER_DISABLED", "disabled")
+      )
+    assertTrue(userDisabled.contains("disabled", ignoreCase = true))
   }
 
   @Test
   fun firebasePhoneAuthManager_requiresSentChallengeBeforeSignIn() = runTest {
     val activity = Robolectric.buildActivity(Activity::class.java).create().get()
     FirebaseInitializer.ensureInitialized(activity)
-    val manager = FirebasePhoneAuthManager(activity) { activity }
+    val manager = FirebasePhoneAuthManager(context = activity, activityProvider = { activity })
     assertTrue(manager.isConfigured)
 
     val outcome = manager.verifyOtpAndSignIn("+919876543210", OtpPurpose.LOGIN, "123456")
@@ -481,5 +516,227 @@ class AuthRepairRobolectricTest {
     val newLogin = authService.loginWithPassword("+919844445555", "NewPassword2")
     assertTrue(newLogin is LoginResult.Success)
     assertEquals(originalUserId, (newLogin as LoginResult.Success).account.userId)
+  }
+
+  @Test
+  fun normalizeMobileNumber_and_mobileLookupCandidates_coverAllHistoricalFormats() {
+    assertEquals("+919876543210", AuthCrypto.normalizeMobileNumber("9876543210"))
+    assertEquals("+919876543210", AuthCrypto.normalizeMobileNumber("09876543210"))
+    assertEquals("+919876543210", AuthCrypto.normalizeMobileNumber("919876543210"))
+    assertEquals("+919876543210", AuthCrypto.normalizeMobileNumber("+91 98765 43210"))
+    assertEquals("+919876543210", AuthCrypto.normalizeMobileNumber("+9109876543210"))
+    assertEquals("+919876543210", AuthCrypto.normalizeMobileNumber("+09876543210"))
+    assertEquals("+14155552671", AuthCrypto.normalizeMobileNumber("+14155552671"))
+
+    val candidates = AuthCrypto.mobileLookupCandidates("+919876543210")
+    assertTrue(candidates.contains("+919876543210"))
+    assertTrue(candidates.contains("9876543210"))
+    assertTrue(candidates.contains("09876543210"))
+    assertTrue(candidates.contains("919876543210"))
+    assertTrue(candidates.contains("+9876543210"))
+    assertTrue(candidates.contains("+09876543210"))
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun persistedAuthDatabaseBackend_migratesLegacyFlatDataStoreAndPreservesUidAcrossReset() =
+    runTest {
+      val context = ApplicationProvider.getApplicationContext<Context>()
+      val prefsRepo = InMemoryPreferencesRepository(context)
+      val legacyPasswordHash = AuthCrypto.hashSecret("LegacyPass1")
+      prefsRepo.legacyFlatData =
+        PnpPreferencesRepository.LegacyFlatAccountData(
+          activeUserId = "PNP-LEGACY01",
+          registeredName = "Old PNP Member",
+          registeredMobile = "09876543210",
+          registeredPasswordHash = legacyPasswordHash,
+          claimedLifetimeRewards = setOf("tier_1000"),
+          claimedDailyReward = true,
+        )
+
+      val backend = PersistedAuthDatabaseBackend(prefsRepo)
+      val authService =
+        DefaultAuthAccountService(
+          database = backend,
+          smsGateway = UnconfiguredSmsOtpGateway(),
+        )
+
+      assertTrue(authService.isMobileRegistered("+919876543210"))
+      val login = authService.loginWithPassword("+91 98765 43210", "LegacyPass1")
+      assertTrue("Expected legacy DataStore user to log in cleanly: $login", login is LoginResult.Success)
+      val account = (login as LoginResult.Success).account
+      assertEquals("PNP-LEGACY01", account.userId)
+      assertEquals("+919876543210", account.normalizedMobile)
+      assertEquals(setOf("tier_1000"), account.claimedLifetimeRewards)
+      assertTrue(account.claimedDailyReward)
+
+      // Duplicate registration with same 10-digit mobile must be blocked cleanly
+      val dup =
+        authService.registerAccountWithAttribution(
+          fullName = "Duplicate",
+          rawMobile = "9876543210",
+          password = "Password9",
+          confirmPassword = "Password9",
+          otpCode = null,
+          referralCode = "",
+        )
+      assertTrue(dup is RegisterResult.AlreadyRegistered)
+
+      // Reset password preserves legacy UID and claimed rewards
+      val reset =
+        authService.resetPasswordAfterExternalOtpVerification(
+          rawMobile = "9876543210",
+          newPassword = "UpdatedPass2",
+          confirmPassword = "UpdatedPass2",
+        )
+      assertTrue(reset is com.example.data.ResetPasswordResult.Success)
+      val relogin = authService.loginWithPassword("+919876543210", "UpdatedPass2")
+      assertTrue(relogin is LoginResult.Success)
+      assertEquals("PNP-LEGACY01", (relogin as LoginResult.Success).account.userId)
+      assertEquals(setOf("tier_1000"), relogin.account.claimedLifetimeRewards)
+    }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun viewModel_autoVerificationPopulatesOtpCodeAndClearsTransientState() = runTest {
+    val authService =
+      DefaultAuthAccountService(
+        database = InMemoryAuthDatabaseBackend(),
+        smsGateway = UnconfiguredSmsOtpGateway(),
+      )
+    val fakeGateway = FakePhoneAuthGateway()
+    val vm =
+      PnpPayViewModel(
+        prefsRepository = null,
+        enableCountdownTicker = false,
+        authAccountService = authService,
+        phoneAuthGateway = fakeGateway,
+        firebaseAuthProvider = { null },
+      )
+    advanceUntilIdle()
+
+    var sentOk = false
+    vm.sendAuthOtp("+919855556666", OtpPurpose.LOGIN) { ok, _ -> sentOk = ok }
+    advanceUntilIdle()
+    assertTrue(sentOk)
+
+    fakeGateway.emitAutoVerification(
+      PhoneAutoVerificationEvent(
+        mobile = "+919855556666",
+        purpose = OtpPurpose.LOGIN,
+        message = "SMS code detected automatically for +919855556666.",
+        smsCode = "778899",
+      )
+    )
+    advanceUntilIdle()
+
+    assertEquals("778899", vm.uiState.value.autoVerifiedOtpCode)
+    assertTrue(vm.uiState.value.isPhoneAutoVerified)
+
+    vm.clearTransientOtpState()
+    assertNull(vm.uiState.value.autoVerifiedOtpCode)
+    assertFalse(vm.uiState.value.isPhoneAutoVerified)
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun viewModel_cloudPasswordRecoveryRestoresFirestoreAccountAndPreservesPnpId() = runTest {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    FirebaseInitializer.ensureInitialized(context)
+    val authService =
+      DefaultAuthAccountService(
+        database = InMemoryAuthDatabaseBackend(),
+        smsGateway = UnconfiguredSmsOtpGateway(),
+      )
+    val fakeGateway = FakePhoneAuthGateway()
+    val cloudMobile = "+919866667777"
+    fakeGateway.nextRecoveryOutcome = { mobile, code ->
+      if (mobile == cloudMobile && code == "654321") {
+        PhoneOtpVerifyOutcome.VerifiedForRecovery(
+          verifiedPhoneNumber = mobile,
+          message = "OTP verified for $mobile. Create your new password.",
+          firebaseUid = "firebase-old-uid-01",
+          existingFirestoreAccount =
+            FirestoreUserAccount(
+              uid = "firebase-old-uid-01",
+              displayName = "Cloud Old User",
+              mobileNumber = cloudMobile,
+              pnpAccountId = "PNP-CLOUD99",
+              balanceInr = 1250.50,
+              balanceUsdt = 10.97,
+              currentScore = 300.0,
+              claimedDailyReward = true,
+            ),
+        )
+      } else {
+        PhoneOtpVerifyOutcome.VerifiedForRecovery(
+          verifiedPhoneNumber = mobile,
+          message = "OTP verified",
+          firebaseUid = "firebase-unregistered-uid",
+          existingFirestoreAccount = null,
+        )
+      }
+    }
+
+    val vm =
+      PnpPayViewModel(
+        prefsRepository = null,
+        enableCountdownTicker = false,
+        authAccountService = authService,
+        firestoreRepo = PnpFirestoreRepository(context),
+        phoneAuthGateway = fakeGateway,
+        firebaseAuthProvider = { null },
+      )
+    advanceUntilIdle()
+
+    // Truly unregistered mobile (no local record AND no Firestore users/{uid} doc) must be rejected cleanly
+    var unknownSendOk = false
+    vm.requestForgotPasswordOtp(
+      "+919877778888",
+      vm.uiState.value.forgotPasswordPuzzle.answer.toString(),
+    ) { ok, _ -> unknownSendOk = ok }
+    advanceUntilIdle()
+    assertTrue(unknownSendOk)
+
+    var unknownVerifyOk = true
+    var unknownVerifyMsg = ""
+    vm.verifyForgotPasswordOtp("+919877778888", "654321") { ok, msg ->
+      unknownVerifyOk = ok
+      unknownVerifyMsg = msg
+    }
+    advanceUntilIdle()
+    assertFalse(unknownVerifyOk)
+    assertTrue(unknownVerifyMsg.contains("No registered account", ignoreCase = true))
+    assertNull(vm.uiState.value.forgotPasswordResetToken)
+
+    // Registered cloud user without local cache recovers account cleanly
+    var cloudSendOk = false
+    vm.requestForgotPasswordOtp(
+      cloudMobile,
+      vm.uiState.value.forgotPasswordPuzzle.answer.toString(),
+    ) { ok, _ -> cloudSendOk = ok }
+    advanceUntilIdle()
+    assertTrue(cloudSendOk)
+
+    var cloudVerifyOk = false
+    vm.verifyForgotPasswordOtp(cloudMobile, "654321") { ok, _ -> cloudVerifyOk = ok }
+    advanceUntilIdle()
+    assertTrue(cloudVerifyOk)
+    assertNotNull(vm.uiState.value.forgotPasswordResetToken)
+
+    var resetOk = false
+    vm.completePasswordReset(cloudMobile, "RecoveredPass9", "RecoveredPass9") { ok, _ ->
+      resetOk = ok
+    }
+    advanceUntilIdle()
+    assertTrue(resetOk)
+
+    val loginAfterReset = authService.loginWithPassword(cloudMobile, "RecoveredPass9")
+    assertTrue(loginAfterReset is LoginResult.Success)
+    val recovered = (loginAfterReset as LoginResult.Success).account
+    assertEquals("firebase-old-uid-01", recovered.userId)
+    assertEquals("PNP-CLOUD99", recovered.profile.userId)
+    assertEquals(1250.50, recovered.previewBalanceInr, 0.01)
+    assertTrue(recovered.claimedDailyReward)
   }
 }

@@ -69,6 +69,8 @@ sealed interface PhoneOtpVerifyOutcome {
   data class VerifiedForRecovery(
     val verifiedPhoneNumber: String,
     val message: String,
+    val firebaseUid: String? = null,
+    val existingFirestoreAccount: FirestoreUserAccount? = null,
   ) : PhoneOtpVerifyOutcome
 
   data class InvalidCode(val message: String) : PhoneOtpVerifyOutcome
@@ -108,6 +110,7 @@ interface PhoneAuthGateway {
 class FirebasePhoneAuthManager(
   context: Context,
   private val activityProvider: () -> Activity?,
+  private val firestoreRepoProvider: (() -> PnpFirestoreRepository?)? = null,
 ) : PhoneAuthGateway {
 
   private val appContext: Context = context.applicationContext ?: context
@@ -381,11 +384,16 @@ class FirebasePhoneAuthManager(
       if (user == null) {
         PhoneOtpVerifyOutcome.Error("OTP verification failed to confirm phone ownership.")
       } else {
+        val existingCloud =
+          runCatching { firestoreRepoProvider?.invoke()?.fetchExistingUserAccount(user.uid)?.getOrNull() }
+            .getOrNull()
         synchronized(lock) { challenges.remove(normalized to OtpPurpose.PASSWORD_RESET) }
         _autoVerificationEvents.value = null
         PhoneOtpVerifyOutcome.VerifiedForRecovery(
           verifiedPhoneNumber = verifiedNumber,
           message = "OTP verified for $verifiedNumber. Create your new password.",
+          firebaseUid = user.uid,
+          existingFirestoreAccount = existingCloud,
         )
       }
     } catch (e: CancellationException) {
@@ -452,7 +460,7 @@ class FirebasePhoneAuthManager(
     private const val TAG = "PhoneAuth"
     private const val OTP_TIMEOUT_SECONDS = 60L
     private const val RESEND_TOKEN_TTL_MS = 10 * 60 * 1000L
-    private const val VERIFY_CALLBACK_WAIT_MS = 45_000L
+    private const val VERIFY_CALLBACK_WAIT_MS = 90_000L
 
     fun mapVerificationException(e: Throwable): String {
       if (e is FirebaseNetworkException) {
@@ -466,20 +474,28 @@ class FirebasePhoneAuthManager(
       }
       if (e is FirebaseAuthException) {
         return when (e.errorCode) {
-          "ERROR_INVALID_PHONE_NUMBER" ->
+          "ERROR_INVALID_PHONE_NUMBER",
+          "ERROR_MISSING_PHONE_NUMBER" ->
             "Invalid mobile number format. Include country code (for example +91XXXXXXXXXX)."
           "ERROR_MISSING_CLIENT_IDENTIFIER",
           "ERROR_APP_NOT_AUTHORIZED",
           "ERROR_INVALID_APP_CREDENTIAL" ->
             "Firebase rejected app verification (${e.errorCode}). Register this APK's SHA-1 & SHA-256 in Firebase Console and enable Phone sign-in."
+          "ERROR_BILLING_NOT_ENABLED" ->
+            "Firebase Phone Auth SMS delivery requires the Blaze billing plan enabled in Firebase Console for real mobile numbers."
           "ERROR_QUOTA_EXCEEDED" ->
             "Firebase SMS quota exceeded or billing is required for live SMS delivery."
           "ERROR_TOO_MANY_REQUESTS" ->
             "Too many OTP attempts from this device or number. Please wait before trying again."
-          "ERROR_CAPTCHA_CHECK_FAILED" ->
+          "ERROR_CAPTCHA_CHECK_FAILED",
+          "ERROR_WEB_CONTEXT_CANCELED" ->
             "reCAPTCHA verification failed or was cancelled. Please try again."
+          "ERROR_WEB_CONTEXT_ALREADY_PRESENTED" ->
+            "Security verification is already open. Complete it or retry in a moment."
           "ERROR_OPERATION_NOT_ALLOWED" ->
             "Phone Number sign-in is disabled in Firebase Console Authentication settings."
+          "ERROR_USER_DISABLED" ->
+            "This mobile account has been disabled in Firebase Authentication."
           else ->
             e.localizedMessage?.takeIf { it.isNotBlank() }
               ?: "Phone verification failed (${e.errorCode})."
@@ -502,10 +518,15 @@ class FirebasePhoneAuthManager(
             "Incorrect 6-digit OTP code. Please check the SMS and try again."
           "ERROR_SESSION_EXPIRED" ->
             "OTP session has expired. Tap Send OTP to request a fresh code."
-          "ERROR_INVALID_PHONE_NUMBER" ->
+          "ERROR_INVALID_PHONE_NUMBER",
+          "ERROR_MISSING_PHONE_NUMBER" ->
             "Invalid mobile number format."
           "ERROR_OPERATION_NOT_ALLOWED" ->
             "Phone sign-in provider is not enabled in Firebase Console."
+          "ERROR_USER_DISABLED" ->
+            "This mobile account has been disabled. Please contact support."
+          "ERROR_CREDENTIAL_ALREADY_IN_USE" ->
+            "This mobile number is already linked to another Firebase account."
           else ->
             e.localizedMessage?.takeIf { it.isNotBlank() }
               ?: "OTP verification failed (${e.errorCode})."

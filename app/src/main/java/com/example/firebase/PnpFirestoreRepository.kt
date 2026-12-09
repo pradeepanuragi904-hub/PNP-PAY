@@ -291,6 +291,32 @@ class PnpFirestoreRepository(
     )
   }
 
+  suspend fun fetchExistingUserAccount(expectedUid: String): Result<FirestoreUserAccount?> {
+    val cleanUid = expectedUid.trim()
+    if (cleanUid.isEmpty()) return Result.success(null)
+    val ref = userDocRef(cleanUid)
+    return try {
+      val uid = requireUserId()
+      require(uid == cleanUid) { "Authenticated UID mismatch" }
+      val snap = ref.get().await()
+      if (!snap.exists()) {
+        Result.success(null)
+      } else {
+        Result.success(
+          snap.toObject(
+            FirestoreUserAccount::class.java,
+            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+          )
+        )
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.GET, ref.path)
+      Result.failure(e)
+    }
+  }
+
   suspend fun ensureUserAccountInitialized(
     snapshot: AccountSnapshot,
     email: String?,

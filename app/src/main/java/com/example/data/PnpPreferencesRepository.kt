@@ -150,11 +150,37 @@ open class PnpPreferencesRepository(private val context: Context) {
     }
   }
 
-  suspend fun readAccountsDatabaseJson(): String? {
+  data class LegacyFlatAccountData(
+    val activeUserId: String?,
+    val registeredName: String?,
+    val registeredMobile: String?,
+    val registeredPasswordHash: String?,
+    val claimedLifetimeRewards: Set<String>,
+    val claimedDailyReward: Boolean,
+  )
+
+  open suspend fun readLegacyFlatAccountData(): LegacyFlatAccountData? {
+    val prefs = context.pnpDataStore.data.first()
+    val mobile = prefs[Keys.REGISTERED_MOBILE]?.trim().orEmpty()
+    val hash = prefs[Keys.REGISTERED_PASSWORD_HASH]?.trim().orEmpty()
+    val name = prefs[Keys.REGISTERED_NAME]?.trim().orEmpty()
+    val uid = prefs[Keys.ACTIVE_USER_ID]?.trim().orEmpty()
+    if (mobile.isEmpty() && hash.isEmpty() && uid.isEmpty()) return null
+    return LegacyFlatAccountData(
+      activeUserId = uid.takeIf { it.isNotEmpty() },
+      registeredName = name.takeIf { it.isNotEmpty() },
+      registeredMobile = mobile.takeIf { it.isNotEmpty() },
+      registeredPasswordHash = hash.takeIf { it.isNotEmpty() },
+      claimedLifetimeRewards = prefs[Keys.CLAIMED_LIFETIME_REWARDS] ?: emptySet(),
+      claimedDailyReward = prefs[Keys.CLAIMED_DAILY_REWARD] ?: false,
+    )
+  }
+
+  open suspend fun readAccountsDatabaseJson(): String? {
     return context.pnpDataStore.data.first()[Keys.ACCOUNTS_DATABASE_JSON]
   }
 
-  suspend fun writeAccountsDatabaseJson(json: String) {
+  open suspend fun writeAccountsDatabaseJson(json: String) {
     context.pnpDataStore.edit { prefs ->
       prefs[Keys.ACCOUNTS_DATABASE_JSON] = json
     }
@@ -192,10 +218,35 @@ class PersistedAuthDatabaseBackend(
   private val referralBonusLedger = mutableListOf<ReferralBonusTransaction>()
   private var marketplaceState = SharedMarketplaceState()
 
+  private fun resolveUidByMobileLocked(normalizedMobile: String): String? {
+    val canonical = AuthCrypto.normalizeMobileNumber(normalizedMobile) ?: normalizedMobile.trim()
+    for (candidate in AuthCrypto.mobileLookupCandidates(canonical)) {
+      val uid = mobileToUserId[candidate]
+      if (uid != null && uid in accounts) {
+        if (candidate != canonical && canonical !in mobileToUserId) {
+          mobileToUserId[canonical] = uid
+        }
+        return uid
+      }
+    }
+    val matched =
+      accounts.values.firstOrNull { rec ->
+        val recCanon = AuthCrypto.normalizeMobileNumber(rec.normalizedMobile) ?: rec.normalizedMobile.trim()
+        recCanon == canonical || rec.normalizedMobile in AuthCrypto.mobileLookupCandidates(canonical)
+      }
+    if (matched != null) {
+      mobileToUserId[canonical] = matched.userId
+      return matched.userId
+    }
+    return null
+  }
+
   private suspend fun ensureLoaded() {
     if (loaded) return
     val raw = prefsRepository.readAccountsDatabaseJson()
     val payload = withContext(cpuDispatcher) { AccountSnapshotSerializer.decodeDatabase(raw) }
+    var migratedAny = false
+    val now = System.currentTimeMillis()
     if (payload != null) {
       mobileToUserId.clear()
       mobileToUserId.putAll(payload.mobileToUserId)
@@ -205,20 +256,79 @@ class PersistedAuthDatabaseBackend(
       referralBonusLedger.clear()
       referralBonusLedger.addAll(payload.referralBonusTransactions)
       marketplaceState = payload.sharedMarketplace
-      var migratedAny = false
-      val now = System.currentTimeMillis()
       payload.accounts.forEach { (uid, rec) ->
-        if (rec.snapshot.statsBaselineVersion < CURRENT_STATS_BASELINE_VERSION) {
-          val migratedSnapshot = migrateSnapshotStatsBaselineIfNeeded(rec.snapshot, now)
-          accounts[uid] = rec.copy(snapshot = migratedSnapshot)
+        val canonMobile =
+          AuthCrypto.normalizeMobileNumber(rec.normalizedMobile) ?: rec.normalizedMobile.trim()
+        val updatedRec =
+          if (rec.snapshot.statsBaselineVersion < CURRENT_STATS_BASELINE_VERSION) {
+            migratedAny = true
+            rec.copy(
+              normalizedMobile = canonMobile.ifBlank { rec.normalizedMobile },
+              snapshot = migrateSnapshotStatsBaselineIfNeeded(rec.snapshot, now),
+            )
+          } else if (canonMobile.isNotBlank() && canonMobile != rec.normalizedMobile) {
+            migratedAny = true
+            rec.copy(
+              normalizedMobile = canonMobile,
+              snapshot = rec.snapshot.copy(normalizedMobile = canonMobile),
+            )
+          } else {
+            rec
+          }
+        accounts[uid] = updatedRec
+        if (canonMobile.isNotBlank() && mobileToUserId[canonMobile] == null) {
+          mobileToUserId[canonMobile] = uid
           migratedAny = true
-        } else {
-          accounts[uid] = rec
         }
       }
-      if (migratedAny) {
-        flushLocked()
+    }
+    val legacy = runCatching { prefsRepository.readLegacyFlatAccountData() }.getOrNull()
+    if (
+      legacy != null &&
+        !legacy.registeredMobile.isNullOrBlank() &&
+        !legacy.registeredPasswordHash.isNullOrBlank()
+    ) {
+      val canonicalLegacyMobile =
+        AuthCrypto.normalizeMobileNumber(legacy.registeredMobile) ?: legacy.registeredMobile.trim()
+      val existingUid = resolveUidByMobileLocked(canonicalLegacyMobile)
+      if (existingUid == null) {
+        var uid =
+          legacy.activeUserId?.trim()?.takeIf { it.isNotEmpty() && it !in accounts }
+            ?: AuthCrypto.generatePermanentUserId()
+        while (uid in accounts) {
+          uid = AuthCrypto.generatePermanentUserId()
+        }
+        val legacySnapshot =
+          DefaultAccountProvisioner.createNewAccountSnapshot(
+            userId = uid,
+            displayName = legacy.registeredName?.takeIf { it.isNotBlank() } ?: "PNP Member",
+            normalizedMobile = canonicalLegacyMobile,
+            referralCode = "",
+            nowEpochMs = now,
+            grantRegistrationCashback = true,
+          ).copy(
+            claimedLifetimeRewards = legacy.claimedLifetimeRewards,
+            claimedDailyReward = legacy.claimedDailyReward,
+          )
+        accounts[uid] =
+          StoredAccountRecord(
+            userId = uid,
+            normalizedMobile = canonicalLegacyMobile,
+            passwordHash = legacy.registeredPasswordHash,
+            snapshot = legacySnapshot,
+          )
+        mobileToUserId[canonicalLegacyMobile] = uid
+        migratedAny = true
+      } else {
+        val existingRec = accounts[existingUid]
+        if (existingRec != null && existingRec.passwordHash.isBlank()) {
+          accounts[existingUid] = existingRec.copy(passwordHash = legacy.registeredPasswordHash)
+          migratedAny = true
+        }
       }
+    }
+    if (migratedAny) {
+      flushLocked()
     }
     loaded = true
   }
@@ -239,13 +349,13 @@ class PersistedAuthDatabaseBackend(
   override suspend fun isMobileRegistered(normalizedMobile: String): Boolean =
     mutex.withLock {
       ensureLoaded()
-      normalizedMobile in mobileToUserId
+      resolveUidByMobileLocked(normalizedMobile) != null
     }
 
   override suspend fun getAccountByMobile(normalizedMobile: String): StoredAccountRecord? =
     mutex.withLock {
       ensureLoaded()
-      val uid = mobileToUserId[normalizedMobile] ?: return@withLock null
+      val uid = resolveUidByMobileLocked(normalizedMobile) ?: return@withLock null
       accounts[uid]
     }
 
@@ -262,9 +372,10 @@ class PersistedAuthDatabaseBackend(
   ): RegisterResult =
     mutex.withLock {
       ensureLoaded()
-      if (normalizedMobile in mobileToUserId) {
+      val canonical = AuthCrypto.normalizeMobileNumber(normalizedMobile) ?: normalizedMobile.trim()
+      if (resolveUidByMobileLocked(canonical) != null) {
         return@withLock RegisterResult.AlreadyRegistered(
-          existingMobile = normalizedMobile,
+          existingMobile = canonical,
           message = "This mobile number is already registered. Please log in to your existing account.",
         )
       }
@@ -276,11 +387,11 @@ class PersistedAuthDatabaseBackend(
       val record =
         StoredAccountRecord(
           userId = newUserId,
-          normalizedMobile = normalizedMobile,
+          normalizedMobile = canonical,
           passwordHash = passwordHash,
           snapshot = snapshot,
         )
-      mobileToUserId[normalizedMobile] = newUserId
+      mobileToUserId[canonical] = newUserId
       accounts[newUserId] = record
       flushLocked()
       RegisterResult.Success(
@@ -302,6 +413,36 @@ class PersistedAuthDatabaseBackend(
           passwordHash = newPasswordHash,
           snapshot = existing.snapshot.copy(updatedAtEpochMs = updatedAtEpochMs),
         )
+      flushLocked()
+      true
+    }
+
+  override suspend fun upsertRecoveredAccountWithPassword(
+    snapshot: AccountSnapshot,
+    newPasswordHash: String,
+  ): Boolean =
+    mutex.withLock {
+      ensureLoaded()
+      val canonical =
+        AuthCrypto.normalizeMobileNumber(snapshot.normalizedMobile) ?: snapshot.normalizedMobile.trim()
+      if (canonical.isEmpty() || snapshot.userId.isBlank()) return@withLock false
+      val existingUid = resolveUidByMobileLocked(canonical)
+      val targetUid = existingUid ?: snapshot.userId
+      val existingRec = accounts[targetUid]
+      val nextSnapshot =
+        (existingRec?.snapshot ?: snapshot).copy(
+          userId = targetUid,
+          normalizedMobile = canonical,
+          updatedAtEpochMs = System.currentTimeMillis(),
+        )
+      accounts[targetUid] =
+        StoredAccountRecord(
+          userId = targetUid,
+          normalizedMobile = canonical,
+          passwordHash = newPasswordHash,
+          snapshot = nextSnapshot,
+        )
+      mobileToUserId[canonical] = targetUid
       flushLocked()
       true
     }
@@ -569,9 +710,10 @@ class PersistedAuthDatabaseBackend(
   ): RegisterResult =
     mutex.withLock {
       ensureLoaded()
-      if (normalizedMobile in mobileToUserId) {
+      val canonical = AuthCrypto.normalizeMobileNumber(normalizedMobile) ?: normalizedMobile.trim()
+      if (resolveUidByMobileLocked(canonical) != null) {
         return@withLock RegisterResult.AlreadyRegistered(
-          existingMobile = normalizedMobile,
+          existingMobile = canonical,
           message = "This mobile number is already registered. Please log in to your existing account.",
         )
       }

@@ -219,18 +219,26 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
         firebaseUser = auth.currentUser
       }
     }
-    val existing = authInstance.currentUser
-    if (!phoneAuthManager.isSuppressingAuthStateChanges) {
-      firebaseUser = existing
-      if (existing != null) {
-        val snapshot = AccountSnapshot(
-          userId = existing.uid,
-          email = existing.email ?: ""
-        )
-        firestoreRepo?.ensureUserAccountInitialized(snapshot)
 
-        viewModel.onFirebaseUserAuthenticated(existing)
+    authInstance.addAuthStateListener(listener)
+    try {
+      val existing = authInstance.currentUser
+      if (!phoneAuthManager.isSuppressingAuthStateChanges) {
+        firebaseUser = existing
+        if (existing != null) {
+          val snapshot = AccountSnapshot(
+            userId = existing.uid,
+            normalizedMobile = existing.phoneNumber.orEmpty(),
+            email = existing.email.orEmpty()
+          )
+          firestoreRepo?.ensureUserAccountInitialized(snapshot)
+          viewModel.onFirebaseUserAuthenticated(existing)
+        }
       }
+
+      awaitCancellation()
+    } finally {
+      authInstance.removeAuthStateListener(listener)
     }
   }
 
@@ -246,7 +254,6 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
   }
 
   LaunchedEffect(Unit) {
-    // Yield past the first frame before clipboard IPC.
     yield()
     if (!state.isAuthenticated && state.pendingReferralAttribution == null) {
       val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -346,127 +353,105 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
     }
   }
 
+  fun signOut() {
+    scope.launch {
+      autoSignInJob?.cancel()
+      autoSignInJob = null
+      runCatching { signOutFromFirebase(context) }
+      firebaseUser = null
+      viewModel.signOut()
+    }
+  }
+
+  LaunchedEffect(state.isAuthenticated, currentRoute) {
+    if (state.isAuthenticated && currentRoute == PnpRoutes.LOGIN) {
+      navController.navigate(PnpRoutes.HOME) {
+        popUpTo(PnpRoutes.LOGIN) { inclusive = true }
+        launchSingleTop = true
+      }
+    }
+  }
+
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-    val isExpandedScreen = maxWidth >= 840.dp
-    val showShellNav = currentRoute != null && currentRoute !in authRoutes
+    val isWideScreen = maxWidth >= 700.dp
 
     Scaffold(
       modifier = Modifier.fillMaxSize(),
-      containerColor = PnpBackground,
       contentWindowInsets = WindowInsets.safeDrawing,
-      snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+      snackbarHost = { SnackbarHost(snackbarHostState) },
       bottomBar = {
-        if (
-          showShellNav &&
-            !isExpandedScreen &&
-            (currentRoute in topLevelRoutes ||
-              currentRoute == PnpRoutes.ORDER_DETAIL ||
-              currentRoute == PnpRoutes.WITHDRAWAL)
-        ) {
+        if (state.isAuthenticated && !isWideScreen) {
           PnpBottomBar(
             currentRoute = currentRoute,
-            onNavigate = { route ->
-              if (route == PnpRoutes.PAYMENT) {
-                paymentCurrencyOverride = null
-                showPaymentHistory = false
-              }
-              navigateTopLevel(route)
-            },
+            onNavigate = ::navigateTopLevel,
           )
         }
       },
     ) { innerPadding ->
-      Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-        AnimatedVisibility(visible = !state.isOnline) {
-          Surface(
-            color = PnpErrorBg,
-            modifier = Modifier.fillMaxWidth().testTag("offline_status_banner"),
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Icon(
-                imageVector = Icons.Default.WifiOff,
-                contentDescription = "Offline",
-                tint = PnpError,
-                modifier = Modifier.size(16.dp),
-              )
-              Text(
-                text = OFFLINE_ERROR_MESSAGE,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = PnpError,
-              )
-            }
-          }
-        }
-        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-        if (showShellNav && isExpandedScreen) {
+      Row(
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(innerPadding)
+      ) {
+        if (state.isAuthenticated && isWideScreen) {
           PnpNavigationRail(
             currentRoute = currentRoute,
-            onNavigate = { route ->
-              if (route == PnpRoutes.PAYMENT) {
-                paymentCurrencyOverride = null
-                showPaymentHistory = false
-              }
-              navigateTopLevel(route)
-            },
+            onNavigate = ::navigateTopLevel,
           )
         }
 
         Box(
-          modifier = Modifier.weight(1f).fillMaxHeight(),
-          contentAlignment = Alignment.TopCenter,
+          modifier = Modifier
+            .fillMaxSize()
+            .weight(1f),
         ) {
           NavHost(
             navController = navController,
             startDestination = PnpRoutes.LOGIN,
-            modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
           ) {
-              composable(PnpRoutes.LOGIN) {
-                LoginScreen(
-                  state = state,
-                  initialCountryCode = authDraftCountryCode,
-                  initialMobile = authDraftMobile,
-                  onLoginWithPassword = viewModel::loginWithPassword,
-                  onLoginWithOtp = viewModel::loginWithOtp,
-                  onSendLoginOtp = { fullMobile, onDone ->
-                    viewModel.sendAuthOtp(fullMobile, OtpPurpose.LOGIN, onDone)
-                  },
-                  onRefreshLoginPuzzle = viewModel::refreshLoginPuzzle,
-                  onNavigateToForgotPassword = { code, mobile ->
-                    authDraftCountryCode = code
-                    authDraftMobile = mobile
-                    viewModel.clearTransientOtpState()
-                    viewModel.refreshForgotPasswordPuzzle()
-                    navController.navigate(PnpRoutes.FORGOT_PASSWORD) { launchSingleTop = true }
-                  },
-                  onNavigateToRegister = { code, mobile ->
-                    authDraftCountryCode = code
-                    authDraftMobile = mobile
-                    viewModel.clearTransientOtpState()
-                    navController.navigate(PnpRoutes.REGISTER) { launchSingleTop = true }
-                  },
-                  onShowMessage = ::showToastMessage,
-                  onGoogleSignInSuccess = { user ->
-                    firebaseUser = user
-                    if (user != null) {
-                      viewModel.onFirebaseUserAuthenticated(user)
-                      showToastMessage("Signed in as ${user.displayName ?: user.email ?: "Google User"}")
-                    } else {
-                      showToastMessage("Google Sign-In did not return a Firebase user session.")
-                    }
-                  },
-                  signInScope = scope,
-                  onBeforeGoogleSignIn = {
-                    autoSignInJob?.cancel()
-                    autoSignInJob = null
-                  },
-                  firebaseInitError =
-                    (firebaseInitResult as? FirebaseInitializer.InitResult.Failed)?.reason,
-                )
-              }
+
+            composable(PnpRoutes.LOGIN) {
+              LoginScreen(
+                state = state,
+                initialCountryCode = authDraftCountryCode,
+                initialMobile = authDraftMobile,
+                onSendLoginOtp = { fullMobile, onDone ->
+                  viewModel.sendAuthOtp(fullMobile, OtpPurpose.LOGIN, onDone)
+                },
+                onRefreshLoginPuzzle = viewModel::refreshLoginPuzzle,
+                onNavigateToForgotPassword = { code, mobile ->
+                  authDraftCountryCode = code
+                  authDraftMobile = mobile
+                  viewModel.clearTransientOtpState()
+                  viewModel.refreshForgotPasswordPuzzle()
+                  navController.navigate(PnpRoutes.FORGOT_PASSWORD) { launchSingleTop = true }
+                },
+                onNavigateToRegister = { code, mobile ->
+                  authDraftCountryCode = code
+                  authDraftMobile = mobile
+                  viewModel.clearTransientOtpState()
+                  navController.navigate(PnpRoutes.REGISTER) { launchSingleTop = true }
+                },
+                onShowMessage = ::showToastMessage,
+                onGoogleSignInSuccess = { user ->
+                  firebaseUser = user
+                  if (user != null) {
+                    viewModel.onFirebaseUserAuthenticated(user)
+                    showToastMessage("Signed in as ${user.displayName ?: user.email ?: "Google User"}")
+                  } else {
+                    showToastMessage("Google Sign-In did not return a Firebase user session.")
+                  }
+                },
+                signInScope = scope,
+                onBeforeGoogleSignIn = {
+                  autoSignInJob?.cancel()
+                  autoSignInJob = null
+                },
+                firebaseInitError =
+                  (firebaseInitResult as? FirebaseInitializer.InitResult.Failed)?.reason,
+              )
+            }
 
             composable(PnpRoutes.REGISTER) {
               RegistrationScreen(
@@ -527,24 +512,19 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                   viewModel.clearSelectedUsdtDeposit()
                   navigateTo(PnpRoutes.USDT_DEPOSIT)
                 },
-                onOpenInrPaymentMethods = {
-                  paymentCurrencyOverride = null
-                  showPaymentHistory = false
-                  navigateTopLevel(PnpRoutes.PAYMENT)
-                },
-                onDeposit = { amount, method ->
-                  viewModel.requestDepositPreview(amount, method, ::showToastMessage)
-                },
-                onWithdraw = { amount, target ->
-                  viewModel.requestWithdrawalPreview(amount, target, ::showToastMessage)
-                },
-                onOpenWithdrawal = { navigateTo(PnpRoutes.WITHDRAWAL) },
-                onUploadProfilePhoto = { uri, onDone ->
-                  viewModel.uploadProfilePhoto(uri, photoStorage, onDone)
-                },
-                onRemoveProfilePhoto = { onDone ->
-                  viewModel.removeProfilePhoto(photoStorage, onDone)
-                },
+                onOpenWallet = { navigateTo(PnpRoutes.WALLET) },
+                onOpenPayment = { navigateTo(PnpRoutes.PAYMENT) },
+                onOpenOrders = { navigateTo(PnpRoutes.ORDER) },
+                onOpenAccount = { navigateTo(PnpRoutes.ACCOUNT) },
+                onOpenMessages = { navigateTo(PnpRoutes.MESSAGES) },
+                onOpenStatistics = { navigateTo(PnpRoutes.STATISTICS) },
+                onOpenTaskReward = { navigateTo(PnpRoutes.TASK_REWARD) },
+                onOpenCashback = { navigateTo(PnpRoutes.CASHBACK) },
+                onOpenTeam = { navigateTo(PnpRoutes.TEAM) },
+                onOpenTutorial = { navigateTo(PnpRoutes.TUTORIAL) },
+                onOpenScore = { navigateTo(PnpRoutes.SCORE) },
+                onOpenAdmin = { navigateTo(PnpRoutes.ADMIN_PANEL) },
+                onSignOut = ::signOut,
                 onShowMessage = ::showToastMessage,
               )
             }
@@ -636,9 +616,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
             composable(PnpRoutes.STATISTICS) {
               StatisticsScreen(
                 state = state,
-                onNavigate = ::navigateTo,
-                onRedeemPoints = viewModel::redeemPoints,
-                onRedeemCoins = viewModel::redeemCoins,
+                onBack = { navController.popBackStack() },
                 onShowMessage = ::showToastMessage,
               )
             }
@@ -646,21 +624,11 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
             composable(PnpRoutes.ACCOUNT) {
               MyAccountScreen(
                 state = state,
-                onNavigate = ::navigateTo,
-                onCurrencyPreferenceChange = viewModel::setPreferredCurrency,
-                onLogout = {
-                  signOutFromFirebase(
-                    context = context,
-                    credentialManager = credentialManagerLazy.value,
-                    scope = scope,
-                    onBeforeSignOut = { viewModel.detachFirebaseListeners() },
-                    onSignOutComplete = {
-                      firebaseUser = null
-                      viewModel.logout()
-                      showToastMessage("Signed out of your account")
-                    },
-                  )
-                },
+                onSignOut = ::signOut,
+                onOpenWallet = { navigateTo(PnpRoutes.WALLET) },
+                onOpenMessages = { navigateTo(PnpRoutes.MESSAGES) },
+                onOpenTutorial = { navigateTo(PnpRoutes.TUTORIAL) },
+                onOpenTeam = { navigateTo(PnpRoutes.TEAM) },
                 onUploadProfilePhoto = { uri, onDone ->
                   viewModel.uploadProfilePhoto(uri, photoStorage, onDone)
                 },
@@ -671,133 +639,11 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
               )
             }
 
-            composable(PnpRoutes.TEAM) {
-              TeamScreen(
-                state = state,
-                onResetTeamData = { onDone ->
-                  viewModel.resetTeamData { ok, msg ->
-                    showToastMessage(msg)
-                    onDone(ok, msg)
-                  }
-                },
-                onBack = { navController.popBackStack() },
-                onShowMessage = ::showToastMessage,
-              )
-            }
-
-            composable(PnpRoutes.CASHBACK) {
-              CashbackScreen(
-                state = state,
-                onUpdateQuantity = viewModel::updateCashbackQuantity,
-                onReceiveOffer = { offerId ->
-                  viewModel.receiveCashbackOffer(offerId) { msg ->
-                    showToastMessage(msg)
-                    navigateTo(PnpRoutes.ORDER_DETAIL)
-                  }
-                },
-                onCancelOffer = { offerId ->
-                  viewModel.cancelCashbackClaim(offerId, ::showToastMessage)
-                },
-                onConfirmBatch = {
-                  viewModel.confirmCashbackBatch { msg ->
-                    showToastMessage(msg)
-                    navigateTo(PnpRoutes.ORDER_DETAIL)
-                  }
-                },
-                onBack = { navController.popBackStack() },
-              )
-            }
-
-            composable(PnpRoutes.SCORE) {
-              ScoreScreen(
-                state = state,
-                onChangeScoreTier = { tier, rate ->
-                  viewModel.changeScoreTier(tier, rate)
-                  showToastMessage("Score tier saved: $tier")
-                },
-                onRollOutScore = { pts ->
-                  viewModel.rollOutScorePreview(pts, ::showToastMessage)
-                },
-                onBack = { navController.popBackStack() },
-              )
-            }
-
-            composable(PnpRoutes.MESSAGES) {
-              MessageScreen(
-                state = state,
-                onMarkRead = viewModel::markMessageRead,
-                onMarkAllRead = {
-                  viewModel.markAllMessagesRead()
-                  showToastMessage("All messages marked read")
-                },
-                onBack = { navController.popBackStack() },
-              )
-            }
-
-            composable(PnpRoutes.TUTORIALS) {
-              TutorialScreen(
-                state = state,
-                onBack = { navController.popBackStack() },
-              )
-            }
-
-            composable(PnpRoutes.USDT_DEPOSIT) {
-              UsdtDepositScreen(
-                state = state,
-                onSelectNetwork = viewModel::selectUsdtNetwork,
-                onCreateOrder = viewModel::createUsdtDepositOrder,
-                onSubmitDepositWithProof = viewModel::submitUsdtDepositProof,
-                onSubmitDeposit = viewModel::requestUsdtDepositPreview,
-                onRecheckStatus = viewModel::recheckUsdtDepositStatus,
-                onOpenNotifications = { navigateTo(PnpRoutes.MESSAGES) },
-                onOpenUsdtHistory = {
-                  paymentCurrencyOverride = CurrencyType.USDT
-                  showPaymentHistory = true
-                  navigateTopLevel(PnpRoutes.PAYMENT)
-                },
-                onShowMessage = ::showToastMessage,
-                onBack = {
-                  viewModel.clearSelectedUsdtDeposit()
-                  navController.popBackStack()
-                },
-              )
-            }
-
-            composable(PnpRoutes.TASK_REWARD) {
-              TaskRewardScreen(
-                state = state,
-                onClaimReward = { rewardId, rewardType, onDone ->
-                  viewModel.claimTaskReward(rewardId, rewardType) { ok, msg ->
-                    showToastMessage(msg)
-                    onDone(ok, msg)
-                  }
-                },
-                onOpenCashback = { navigateTo(PnpRoutes.CASHBACK) },
-                onBack = { navController.popBackStack() },
-              )
-            }
-
             composable(PnpRoutes.WALLET) {
               WalletScreen(
                 state = state,
-                onRefreshWallet = { onDone ->
-                  viewModel.refreshWallet { ok, msg ->
-                    showToastMessage(msg)
-                    onDone(ok, msg)
-                  }
-                },
-                onSaveUpi = { provider, upi, onDone ->
-                  viewModel.saveUpiAccount(provider, upi) { ok, msg ->
-                    if (ok) showToastMessage(msg)
-                    onDone(ok, msg)
-                  }
-                },
-                onDeleteUpi = { id, onDone ->
-                  viewModel.deleteUpiAccount(id) { ok, msg ->
-                    showToastMessage(msg)
-                    onDone(ok, msg)
-                  }
-                },
+                onAddUpi = viewModel::addUpiAccount,
+                onDeleteUpi = viewModel::deleteUpiAccount,
                 onToggleUpiEnabled = { id, enabled, onDone ->
                   viewModel.toggleUpiAccountEnabled(id, enabled) { ok, msg ->
                     showToastMessage(msg)
@@ -894,33 +740,74 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                 onApproveDeposit = viewModel::adminApproveDeposit,
                 onRejectDeposit = viewModel::adminRejectDeposit,
                 onVerifyPublicPayment = viewModel::adminVerifyPublicOrderPayment,
-                onReviewReferral = viewModel::adminReviewReferral,
+                onApproveUsdtDeposit = viewModel::adminApproveUsdtDeposit,
+                onRejectUsdtDeposit = viewModel::adminRejectUsdtDeposit,
+                onSearchUser = viewModel::adminSearchUser,
                 onShowMessage = ::showToastMessage,
                 onBack = { navController.popBackStack() },
               )
             }
+
+            composable(PnpRoutes.USDT_DEPOSIT) {
+              UsdtDepositScreen(
+                state = state,
+                onSelectNetwork = viewModel::selectUsdtNetwork,
+                onSubmitDeposit = viewModel::submitUsdtDeposit,
+                onBack = { navController.popBackStack() },
+                onShowMessage = ::showToastMessage,
+              )
+            }
+
+            composable(PnpRoutes.MESSAGES) {
+              MessageScreen(
+                state = state,
+                onBack = { navController.popBackStack() },
+                onShowMessage = ::showToastMessage,
+              )
+            }
+
+            composable(PnpRoutes.TASK_REWARD) {
+              TaskRewardScreen(
+                state = state,
+                onClaimReward = viewModel::claimTaskReward,
+                onBack = { navController.popBackStack() },
+                onShowMessage = ::showToastMessage,
+              )
+            }
+
+            composable(PnpRoutes.CASHBACK) {
+              CashbackScreen(
+                state = state,
+                onBack = { navController.popBackStack() },
+                onShowMessage = ::showToastMessage,
+              )
+            }
+
+            composable(PnpRoutes.TEAM) {
+              TeamScreen(
+                state = state,
+                onBack = { navController.popBackStack() },
+                onShowMessage = ::showToastMessage,
+              )
+            }
+
+            composable(PnpRoutes.TUTORIAL) {
+              TutorialScreen(
+                state = state,
+                onBack = { navController.popBackStack() },
+                onShowMessage = ::showToastMessage,
+              )
+            }
+
+            composable(PnpRoutes.SCORE) {
+              ScoreScreen(
+                state = state,
+                onBack = { navController.popBackStack() },
+                onShowMessage = ::showToastMessage,
+              )
+            }
           }
         }
-      }
-      }
-    }
-
-    LoadingOverlay(isLoading = state.isLoading, message = state.loadingMessage)
-
-    if (!showSplash) {
-      when (startupPopupStage) {
-        StartupPopupStage.ACCOUNT_SECURITY -> {
-          AccountSecurityPopupDialog(
-            onDismiss = { startupPopupStage = advanceStartupPopup(startupPopupStage) },
-          )
-        }
-        StartupPopupStage.HIGHEST_COMMISSION -> {
-          HighestCommissionPopupDialog(
-            state = state,
-            onDismiss = { startupPopupStage = advanceStartupPopup(startupPopupStage) },
-          )
-        }
-        StartupPopupStage.DISMISSED -> Unit
       }
     }
 

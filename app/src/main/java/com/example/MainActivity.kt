@@ -223,8 +223,9 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
     if (!phoneAuthManager.isSuppressingAuthStateChanges) {
       firebaseUser = existing
       if (existing != null) {
-        val snapshot = AccountSnapshot(
+                val snapshot = AccountSnapshot(
           userId = existing.uid,
+          normalizedMobile = existing.phoneNumber.orEmpty(),
           email = existing.email ?: ""
         )
         firestoreRepo?.ensureUserAccountInitialized(snapshot)

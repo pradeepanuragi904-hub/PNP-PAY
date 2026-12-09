@@ -427,8 +427,6 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
           ) {
               composable(PnpRoutes.LOGIN) {
                 LoginScreen(
-profile = state.profile,
-email = state.email,
                   state = state
                   initialCountryCode = authDraftCountryCode,
                   initialMobile = authDraftMobile,

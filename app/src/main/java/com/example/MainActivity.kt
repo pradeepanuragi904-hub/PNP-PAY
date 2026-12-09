@@ -82,7 +82,7 @@ import com.example.ui.components.PnpBottomBar
 import com.example.ui.components.PnpNavigationRail
 import com.example.ui.components.PnpRoutes
 import com.example.ui.components.StartupPopupStage
-import com.example.model.AccountSnapshot
+import com.example.data.AccountSnapshot
 import com.example.ui.components.advanceStartupPopup
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.BuyOrdersHistoryScreen

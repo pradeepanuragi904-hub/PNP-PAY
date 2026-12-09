@@ -223,12 +223,15 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
     if (!phoneAuthManager.isSuppressingAuthStateChanges) {
       firebaseUser = existing
       if (existing != null) {
-        val snapshot = AccountSnapshot(email = existing.email ?: "")
-firestoreRepo?.ensureUserAccountInitialized(snapshot)
+        val snapshot = AccountSnapshot(
+          userId = existing.uid,
+          email = existing.email ?: ""
+        )
+        firestoreRepo?.ensureUserAccountInitialized(snapshot)
 
-  viewModel.onFirebaseUserAuthenticated(existing)
-}
-
+        viewModel.onFirebaseUserAuthenticated(existing)
+      }
+    }
   }
 
   LaunchedEffect(latestIntent) {
@@ -501,7 +504,7 @@ firestoreRepo?.ensureUserAccountInitialized(snapshot)
                 },
                 onVerifyForgotOtp = viewModel::verifyForgotPasswordOtp,
                 onCompletePasswordReset = viewModel::completePasswordReset,
-                onRefreshForgotPuzzle = viewModel::refreshForgotPasswordPuzzle,
+                onRefreshForgotPasswordPuzzle = viewModel::refreshForgotPasswordPuzzle,
                 onResetCompleteToLogin = { code, mobile, message ->
                   authDraftCountryCode = code
                   authDraftMobile = mobile

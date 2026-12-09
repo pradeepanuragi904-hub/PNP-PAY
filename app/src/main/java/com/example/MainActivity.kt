@@ -222,15 +222,10 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
     if (!phoneAuthManager.isSuppressingAuthStateChanges) {
       firebaseUser = existing
       if (existing != null) {
-        viewModel.onFirebaseUserAuthenticated(existing)
-      }
-    }
-    authInstance.addAuthStateListener(listener)
-    try {
-      awaitCancellation()
-    } finally {
-      authInstance.removeAuthStateListener(listener)
-    }
+  firestoreRepo?.ensureUserAccountInitialized(existing)
+  viewModel.onFirebaseUserAuthenticated(existing)
+}
+
   }
 
   LaunchedEffect(latestIntent) {

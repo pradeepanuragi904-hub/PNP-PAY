@@ -7,10 +7,12 @@ import com.example.model.AdminOrderSearchResult
 import com.example.model.CurrencyType
 import com.example.model.DemoOrder
 import com.example.model.DemoTransaction
+import com.example.model.InviteCodeGenerator
 import com.example.model.NEW_USER_REGISTRATION_CASHBACK_INR
 import com.example.model.OrderIdGenerator
 import com.example.model.OrderStatus
 import com.example.model.OrderStatusHistoryEntry
+import com.example.model.PUBLIC_INVITATION_LINK
 import com.example.model.REGISTRATION_CASHBACK_TITLE
 import com.example.model.RewardHistoryRecord
 import com.example.model.TransactionTab
@@ -25,6 +27,8 @@ import com.example.model.WithdrawalStatusStage
 import com.example.model.convertInrToUsdt
 import com.example.model.deduplicateTransactionsByOrderCode
 import com.example.model.isValidUsdtWithdrawalAddress
+import com.example.model.normalizeInvitationLink
+import com.example.model.normalizeReferralCode
 import com.example.model.registrationCashbackOrderCode
 import com.example.model.registrationCashbackTxId
 import com.google.firebase.auth.FirebaseAuth
@@ -330,8 +334,12 @@ class PnpFirestoreRepository(
               mobileNumber = snapshot.normalizedMobile.trim().take(32).takeIf { it.isNotEmpty() },
               pnpAccountId = snapshot.userId.trim().take(64).ifEmpty { "PNP849201" },
               tierLabel = snapshot.profile.tierLabel,
-              invitationCode = snapshot.profile.invitationCode,
-              invitationLink = snapshot.profile.invitationLink,
+              invitationCode =
+                snapshot.profile.invitationCode
+                  .trim()
+                  .takeIf { it.isNotEmpty() && !it.equals("PNP-8492-INV", ignoreCase = true) }
+                  ?: InviteCodeGenerator.generateUniqueInviteCode(),
+              invitationLink = normalizeInvitationLink(snapshot.profile.invitationLink),
               payoutWallet = snapshot.profile.payoutWallet,
               payoutAccount = snapshot.profile.payoutAccount,
               payoutUpi = snapshot.profile.payoutUpi,
@@ -1230,27 +1238,61 @@ class PnpFirestoreRepository(
     invitationCode: String,
     pnpAccountId: String,
     displayName: String,
-  ): Result<Unit> {
+  ): Result<Unit> =
+    ensureUniqueReferralCodePublished(
+      invitationCode = invitationCode,
+      pnpAccountId = pnpAccountId,
+      displayName = displayName,
+    ).map { }
+
+  suspend fun ensureUniqueReferralCodePublished(
+    invitationCode: String,
+    pnpAccountId: String,
+    displayName: String,
+  ): Result<String> {
     val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-    val normCode = com.example.model.normalizeReferralCode(invitationCode)
-    if (normCode.isEmpty()) return Result.success(Unit)
-    val docId = sanitizeFirestoreDocId(normCode)
-    val docPath = "referralCodes/$docId"
+    var candidateCode = normalizeReferralCode(invitationCode)
+    if (candidateCode.isEmpty() || candidateCode == "PNP-8492-INV") {
+      candidateCode = InviteCodeGenerator.generateUniqueInviteCode()
+    }
+    var docPath = "referralCodes/${sanitizeFirestoreDocId(candidateCode)}"
     return try {
-      val ref = referralCodesCol().document(docId)
-      val snap = ref.get().await()
-      if (!snap.exists()) {
-        ref.set(
-          FirestoreReferralCode.toCreateMap(
-            code = normCode,
-            referrerUid = uid,
-            referrerPnpId = pnpAccountId,
-            referrerDisplayName = displayName,
-          )
-        ).await()
+      val seenCollisions = HashSet<String>()
+      var claimedCode = candidateCode
+      for (attempt in 0 until 8) {
+        val docId = sanitizeFirestoreDocId(claimedCode)
+        docPath = "referralCodes/$docId"
+        val ref = referralCodesCol().document(docId)
+        val snap = ref.get().await()
+        if (!snap.exists()) {
+          val claimedNow =
+            db.runTransaction { tx ->
+              val currentSnap = tx.get(ref)
+              if (!currentSnap.exists()) {
+                tx.set(
+                  ref,
+                  FirestoreReferralCode.toCreateMap(
+                    code = claimedCode,
+                    referrerUid = uid,
+                    referrerPnpId = pnpAccountId,
+                    referrerDisplayName = displayName,
+                  ),
+                )
+                true
+              } else {
+                currentSnap.getString("referrerUid") == uid
+              }
+            }.await()
+          if (claimedNow) break
+        } else if (snap.getString("referrerUid") == uid) {
+          break
+        }
+        seenCollisions.add(claimedCode)
+        claimedCode = InviteCodeGenerator.generateUniqueInviteCode(seenCollisions)
       }
-      val normPnpId = com.example.model.normalizeReferralCode(pnpAccountId)
-      if (normPnpId.isNotEmpty() && normPnpId != normCode) {
+
+      val normPnpId = normalizeReferralCode(pnpAccountId)
+      if (normPnpId.isNotEmpty() && normPnpId != claimedCode) {
         val idRef = referralCodesCol().document(sanitizeFirestoreDocId(normPnpId))
         if (!idRef.get().await().exists()) {
           idRef.set(
@@ -1263,11 +1305,28 @@ class PnpFirestoreRepository(
           ).await()
         }
       }
-      Result.success(Unit)
+      Result.success(claimedCode)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.CREATE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun validateReferralCode(rawReferralCode: String): Result<FirestoreReferralCode?> {
+    val cleanCode = normalizeReferralCode(rawReferralCode)
+    if (cleanCode.isEmpty()) return Result.success(null)
+    val docId = sanitizeFirestoreDocId(cleanCode)
+    val docPath = "referralCodes/$docId"
+    return try {
+      val snap = referralCodesCol().document(docId).get().await()
+      val model = if (snap.exists()) snap.toObject(FirestoreReferralCode::class.java) else null
+      Result.success(model)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.GET, docPath)
       Result.failure(e)
     }
   }

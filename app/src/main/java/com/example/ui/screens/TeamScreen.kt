@@ -72,6 +72,7 @@ import com.example.model.REFERRAL_DEPOSIT_TARGET_INR
 import com.example.model.ReferralRecord
 import com.example.model.ReferralStatus
 import com.example.model.TeamMember
+import com.example.model.normalizeInvitationLink
 import com.example.ui.components.DemoBadge
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpConfirmDialog
@@ -109,11 +110,15 @@ fun TeamScreen(
   var showCommissionDetailsDialog by remember { mutableStateOf(false) }
   var showResetTeamDialog by remember { mutableStateOf(false) }
 
+  val displayInvitationLink = remember(state.profile.invitationLink) {
+    normalizeInvitationLink(state.profile.invitationLink)
+  }
+
   fun shareInviteVia(channel: String) {
     val launched =
       ReferralAttributionHelper.shareInviteIntent(
         context = context,
-        invitationLink = state.profile.invitationLink,
+        invitationLink = displayInvitationLink,
         invitationCode = state.profile.invitationCode,
         channelName = channel,
       )
@@ -121,7 +126,7 @@ fun TeamScreen(
       clipboard.setText(
         AnnotatedString(
           ReferralAttributionHelper.buildReferralShareText(
-            invitationLink = state.profile.invitationLink,
+            invitationLink = displayInvitationLink,
             invitationCode = state.profile.invitationCode,
           )
         )
@@ -231,17 +236,17 @@ fun TeamScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
-              text = state.profile.invitationLink,
+              text = displayInvitationLink,
               style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
               color = PnpTextPrimary,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.weight(1f),
+              modifier = Modifier.weight(1f).testTag("team_invitation_link_value"),
             )
             Spacer(modifier = Modifier.width(8.dp))
             Button(
               onClick = {
-                clipboard.setText(AnnotatedString(state.profile.invitationLink))
+                clipboard.setText(AnnotatedString(displayInvitationLink))
                 onShowMessage("Invitation link copied")
               },
               shape = RoundedCornerShape(10.dp),
@@ -256,6 +261,52 @@ fun TeamScreen(
               )
               Spacer(modifier = Modifier.width(4.dp))
               Text("Copy Link", style = MaterialTheme.typography.labelSmall)
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+          Text(
+            text = "My Invite Code",
+            style = MaterialTheme.typography.titleSmall,
+            color = PnpTextSecondary,
+          )
+          Spacer(modifier = Modifier.height(6.dp))
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(PnpBackgroundSecondary)
+                .border(1.dp, PnpGreenBorder, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = state.profile.invitationCode,
+              style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono, fontWeight = FontWeight.SemiBold),
+              color = PnpTextPrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f).testTag("team_invite_code_value"),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+              onClick = {
+                clipboard.setText(AnnotatedString(state.profile.invitationCode))
+                onShowMessage("Invite code copied")
+              },
+              shape = RoundedCornerShape(10.dp),
+              colors = ButtonDefaults.buttonColors(containerColor = PnpGreen, contentColor = Color.White),
+              modifier = Modifier.height(38.dp).testTag("team_copy_invite_code_button"),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Default.ContentCopy,
+                contentDescription = "Copy invite code",
+                modifier = Modifier.size(14.dp),
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("Copy Code", style = MaterialTheme.typography.labelSmall)
             }
           }
 
@@ -297,7 +348,7 @@ fun TeamScreen(
               tag = "share_copy_link",
               modifier = Modifier.weight(1f),
               onClick = {
-                clipboard.setText(AnnotatedString(state.profile.invitationLink))
+                clipboard.setText(AnnotatedString(displayInvitationLink))
                 onShowMessage("Invitation link copied")
               },
             )

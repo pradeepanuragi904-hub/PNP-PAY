@@ -36,6 +36,30 @@ object OrderIdGenerator {
   }
 }
 
+object InviteCodeGenerator {
+  private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+  private const val CODE_LENGTH = 6
+  private val random = SecureRandom()
+
+  fun generateUniqueInviteCode(existingCodes: Set<String> = emptySet()): String {
+    val normalizedExisting =
+      existingCodes.mapTo(HashSet()) { normalizeReferralCode(it) }.apply {
+        add("PNP-8492-INV")
+      }
+    repeat(256) {
+      val sb = StringBuilder(CODE_LENGTH)
+      repeat(CODE_LENGTH) {
+        sb.append(ALPHABET[random.nextInt(ALPHABET.length)])
+      }
+      val candidate = "PNP-$sb"
+      if (normalizeReferralCode(candidate) !in normalizedExisting) return candidate
+    }
+    val fallbackSuffix = System.nanoTime().toString(36).uppercase(Locale.US).takeLast(CODE_LENGTH)
+    return "PNP-$fallbackSuffix"
+  }
+}
+
+
 data class OrderStatusHistoryEntry(
   val status: String,
   val changedAtLabel: String,
@@ -99,6 +123,8 @@ const val USDT_REVIEW_WINDOW_MILLIS = 2L * 60L * 60L * 1000L
 const val USDT_TOTAL_TIMEOUT_MILLIS = USDT_PENDING_WINDOW_MILLIS + USDT_REVIEW_WINDOW_MILLIS
 const val USDT_RATE_DISPLAY_LABEL = "1 USDT = ₹114 INR"
 const val USDT_CONFIGURED_RATE_LABEL = "Configured App Rate: 1 USDT = ₹114 INR"
+
+const val REGISTRATION_OTP_REQUIRED = false
 
 const val CURRENT_STATS_BASELINE_VERSION = 2
 const val DEPOSIT_POINTS_MULTIPLIER = 0.20
@@ -517,7 +543,7 @@ data class UserProfile(
   val displayName: String = "Arjun Sharma",
   val tierLabel: String = "Standard Member",
   val invitationCode: String = "PNP-8492-INV",
-  val invitationLink: String = "https://pnppay.example/invite/PNP849201",
+  val invitationLink: String = PUBLIC_INVITATION_LINK,
   val payoutWallet: String = "",
   val payoutAccount: String = "",
   val payoutUpi: String = "",
@@ -1189,7 +1215,8 @@ const val OFFLINE_ERROR_MESSAGE = "Internet connection required. Please connect 
 
 const val REFERRAL_BONUS_INR = 400.0
 const val REFERRAL_DEPOSIT_TARGET_INR = 10000.0
-const val REFERRAL_INVITE_BASE_URL = "https://pnppay.example/invite"
+const val PUBLIC_INVITATION_LINK = "https://pnp-pay.vercel.app/"
+const val REFERRAL_INVITE_BASE_URL = "https://pnp-pay.vercel.app"
 const val REFERRAL_CUSTOM_SCHEME_BASE = "pnppay://invite"
 const val REFERRAL_APK_DOWNLOAD_URL = ""
 const val PRIMARY_ADMIN_EMAIL = "elonemqx01@gmail.com"
@@ -1280,10 +1307,11 @@ data class ReferralBonusTransaction(
 fun normalizeReferralCode(raw: String): String =
   raw.trim().uppercase(Locale.US).replace(Regex("\\s+"), "")
 
-fun buildReferralLink(codeOrUserId: String): String {
-  val clean = codeOrUserId.trim()
-  return "$REFERRAL_INVITE_BASE_URL/$clean"
-}
+fun normalizeInvitationLink(@Suppress("UNUSED_PARAMETER") rawLink: String? = null): String =
+  PUBLIC_INVITATION_LINK
+
+fun buildReferralLink(@Suppress("UNUSED_PARAMETER") codeOrUserId: String): String =
+  PUBLIC_INVITATION_LINK
 
 fun computeReferralRemainingDepositInr(
   cumulativeVerifiedInr: Double,

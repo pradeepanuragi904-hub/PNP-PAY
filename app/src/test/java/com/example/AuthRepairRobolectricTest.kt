@@ -375,11 +375,11 @@ class AuthRepairRobolectricTest {
     assertTrue(otpLoginMsg.contains("Incorrect", ignoreCase = true))
     assertFalse(vm.uiState.value.isAuthenticated)
 
-    // Registration must reject account creation when Firebase OTP fails
+    // When requireOtp = true, registration must reject account creation when Firebase OTP fails
     val regPuzzle = vm.uiState.value.registerPuzzle.answer.toString()
     var regOk = true
     var regMsg = ""
-    vm.registerAccount(
+    vm.registerAccountWithOtpSetting(
       fullName = "New User",
       fullMobile = "+919833334444",
       password = "Password123",
@@ -387,6 +387,7 @@ class AuthRepairRobolectricTest {
       otpCode = "000000",
       referralCode = "",
       puzzleAnswer = regPuzzle,
+      requireOtp = true,
     ) { ok, msg ->
       regOk = ok
       regMsg = msg
@@ -395,6 +396,22 @@ class AuthRepairRobolectricTest {
     assertFalse(regOk)
     assertTrue(regMsg.contains("Incorrect", ignoreCase = true))
     assertFalse(authService.isMobileRegistered("+919833334444"))
+
+    // When temporary switch REGISTRATION_OTP_REQUIRED is false, registration bypasses OTP without touching Firebase Phone gateway
+    var bypassOk = false
+    vm.registerAccount(
+      fullName = "Direct Reg User",
+      fullMobile = "+919833334455",
+      password = "Password123",
+      confirmPassword = "Password123",
+      otpCode = "",
+      referralCode = "",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+    ) { ok, _ -> bypassOk = ok }
+    advanceUntilIdle()
+    assertTrue(bypassOk)
+    assertTrue(authService.isMobileRegistered("+919833334455"))
+    assertTrue(vm.uiState.value.isAuthenticated)
   }
 
   @OptIn(ExperimentalCoroutinesApi::class)

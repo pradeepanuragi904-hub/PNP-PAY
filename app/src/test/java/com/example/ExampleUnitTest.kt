@@ -67,11 +67,13 @@ import com.example.model.OrderIdGenerator
 import com.example.model.OrderStatus
 import com.example.model.PAYMENT_SECTION_GROUPS
 import com.example.model.PRIMARY_ADMIN_EMAIL
+import com.example.model.PUBLIC_INVITATION_LINK
 import com.example.model.PaymentSectionOrder
 import com.example.model.PnpUiState
 import com.example.model.REAL_BANK_ACCOUNTS
 import com.example.model.REFERRAL_BONUS_INR
 import com.example.model.REGISTRATION_CASHBACK_TITLE
+import com.example.model.REGISTRATION_OTP_REQUIRED
 import com.example.model.RewardType
 import com.example.model.TEAM_B_COMMISSION_RATE_PERCENT
 import com.example.model.TeamMember
@@ -560,7 +562,7 @@ class ExampleUnitTest {
         password = "Password123",
         confirmPassword = "Password123",
         otpCode = generatedOtp,
-        referralCode = "PNP-8492-INV",
+        referralCode = "",
         puzzleAnswer = (regPuzzle.answer + 5).toString(),
       ) { ok, _ -> badPuzzleOk = ok }
       advanceUntilIdle()
@@ -576,7 +578,7 @@ class ExampleUnitTest {
         password = "Password123",
         confirmPassword = "Password123",
         otpCode = generatedOtp,
-        referralCode = "PNP-8492-INV",
+        referralCode = "",
         puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
         onAlreadyExists = { alreadyCalled = true },
       ) { ok, _ -> regOk = ok }
@@ -928,7 +930,7 @@ class ExampleUnitTest {
       password = "UserOne123",
       confirmPassword = "UserOne123",
       otpCode = "",
-      referralCode = "REF1",
+      referralCode = "",
       puzzleAnswer = deviceA.uiState.value.registerPuzzle.answer.toString(),
     ) { _, _ -> }
     advanceUntilIdle()
@@ -3405,7 +3407,20 @@ class ExampleUnitTest {
     )
     val parsed = ReferralAttributionHelper.parseClipboardReferralToken("pnppay-ref:PNP8899AA")
     assertEquals("PNP8899AA", parsed?.referralCode)
-    assertEquals("https://pnppay.example/invite/PNP8899AA", buildReferralLink("PNP8899AA"))
+    assertEquals("https://pnp-pay.vercel.app/", buildReferralLink("PNP8899AA"))
+    assertEquals(
+      "https://pnp-pay.vercel.app/",
+      ReferralAttributionHelper.parseReferralUri("https://pnp-pay.vercel.app/?ref=PNP8899AA")?.let {
+        assertEquals("PNP8899AA", it.referralCode)
+        PUBLIC_INVITATION_LINK
+      },
+    )
+    assertTrue(
+      ReferralAttributionHelper.buildReferralShareText(
+        "https://pnppay.example/invite/LEGACY1",
+        "PNP-TEST99",
+      ).contains("https://pnp-pay.vercel.app/")
+    )
   }
 
   @Test
@@ -3920,6 +3935,256 @@ class ExampleUnitTest {
     assertEquals(300.0, vm.uiState.value.previewBalanceInr, 0.01)
     assertEquals(1, vm.uiState.value.orders.count { it.orderCode == originalOrderCode })
     assertEquals(1, vm.uiState.value.transactions.count { it.title == REGISTRATION_CASHBACK_TITLE })
+  }
+
+  @Test
+  fun registrationOtpSwitch_bypassesOtpWhenDisabledAndEnforcesWhenEnabled() = runTest {
+    assertFalse(REGISTRATION_OTP_REQUIRED)
+    val db = InMemoryAuthDatabaseBackend()
+    val smsSpy = SpySmsOtpGateway()
+    val authService =
+      DefaultAuthAccountService(
+        database = db,
+        smsGateway = smsSpy,
+        ioDispatcher = testDispatcher,
+      )
+    val vm =
+      PnpPayViewModel(
+        enableCountdownTicker = false,
+        authAccountService = authService,
+      )
+
+    // With default REGISTRATION_OTP_REQUIRED = false, registration succeeds without OTP even when SMS gateway is configured
+    val mobileNoOtp = "+919800011122"
+    var regOk = false
+    vm.registerAccount(
+      fullName = "No Otp User",
+      fullMobile = mobileNoOtp,
+      password = "Password123",
+      confirmPassword = "Password123",
+      otpCode = "",
+      referralCode = "",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+    ) { ok, _ -> regOk = ok }
+    advanceUntilIdle()
+    assertTrue(regOk)
+    assertTrue(vm.uiState.value.isAuthenticated)
+    assertEquals(PUBLIC_INVITATION_LINK, vm.uiState.value.profile.invitationLink)
+
+    // Immediate logout & password login works cleanly
+    vm.logout()
+    advanceUntilIdle()
+    var loginOk = false
+    vm.loginWithPassword(mobileNoOtp, "Password123", vm.uiState.value.loginPuzzle.answer.toString()) { ok, _ ->
+      loginOk = ok
+    }
+    advanceUntilIdle()
+    assertTrue(loginOk)
+    assertTrue(vm.uiState.value.isAuthenticated)
+
+    // Flipping switch to requireOtp = true immediately enforces OTP again
+    vm.logout()
+    advanceUntilIdle()
+    var enforcedOk = true
+    var enforcedMsg = ""
+    vm.registerAccountWithOtpSetting(
+      fullName = "Otp Enforced",
+      fullMobile = "+919800011133",
+      password = "Password123",
+      confirmPassword = "Password123",
+      otpCode = "",
+      referralCode = "",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+      requireOtp = true,
+    ) { ok, msg ->
+      enforcedOk = ok
+      enforcedMsg = msg
+    }
+    advanceUntilIdle()
+    assertFalse(enforcedOk)
+    assertTrue(enforcedMsg.contains("OTP", ignoreCase = true))
+  }
+
+  @Test
+  fun uniqueInviteCodes_generatedPerAccountAndRejectInvalidOrDuplicateReferrals() = runTest {
+    val db = InMemoryAuthDatabaseBackend()
+    val authService =
+      DefaultAuthAccountService(
+        database = db,
+        smsGateway = UnconfiguredSmsOtpGateway(),
+        ioDispatcher = testDispatcher,
+      )
+    val vm = PnpPayViewModel(enableCountdownTicker = false, authAccountService = authService)
+
+    // Invalid / non-existent referral code MUST be rejected before creating an account
+    var badRefOk = true
+    var badRefMsg = ""
+    vm.registerAccount(
+      fullName = "Invalid Ref",
+      fullMobile = "+919812300001",
+      password = "Password123",
+      confirmPassword = "Password123",
+      otpCode = "",
+      referralCode = "PNP-DOES-NOT-EXIST",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+    ) { ok, msg ->
+      badRefOk = ok
+      badRefMsg = msg
+    }
+    advanceUntilIdle()
+    assertFalse(badRefOk)
+    assertTrue(badRefMsg.contains("Invalid referral", ignoreCase = true))
+    assertFalse(authService.isMobileRegistered("+919812300001"))
+
+    // Register multiple users and verify every Invite Code is distinct and non-placeholder
+    val generatedCodes = mutableSetOf<String>()
+    val firstMobile = "+919812300010"
+    vm.registerAccount(
+      fullName = "Referrer One",
+      fullMobile = firstMobile,
+      password = "Password123",
+      confirmPassword = "Password123",
+      otpCode = "",
+      referralCode = "",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+    ) { _, _ -> }
+    advanceUntilIdle()
+    val firstCode = vm.uiState.value.profile.invitationCode
+    val firstUid = vm.uiState.value.activeUserId
+    assertTrue(firstCode.startsWith("PNP-"))
+    assertNotEquals("PNP-8492-INV", firstCode)
+    generatedCodes.add(firstCode)
+
+    vm.logout()
+    advanceUntilIdle()
+
+    for (idx in 2..12) {
+      val m = "+9198123000${10 + idx}"
+      var okRes = false
+      vm.registerAccount(
+        fullName = "User $idx",
+        fullMobile = m,
+        password = "Password123",
+        confirmPassword = "Password123",
+        otpCode = "",
+        referralCode = firstCode,
+        puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+      ) { ok, _ -> okRes = ok }
+      advanceUntilIdle()
+      assertTrue(okRes)
+      assertEquals(firstUid, vm.uiState.value.referredByUserId)
+      assertEquals(firstCode, vm.uiState.value.referredByCode)
+      assertEquals(PUBLIC_INVITATION_LINK, vm.uiState.value.profile.invitationLink)
+      assertTrue("Duplicate invite code generated!", generatedCodes.add(vm.uiState.value.profile.invitationCode))
+      vm.logout()
+      advanceUntilIdle()
+    }
+    assertEquals(12, generatedCodes.size)
+
+    // Duplicate referral linking on existing referred account & self-referral blocked
+    val secondUid = db.getAccountByMobile("+919812300012")!!.userId
+    val dupLink = authService.linkReferralOnSignedInAccount(secondUid, firstCode)
+    assertTrue(dupLink is com.example.data.ReferralLinkResult.Rejected)
+
+    val selfLink = authService.linkReferralOnSignedInAccount(firstUid, firstCode)
+    assertTrue(selfLink is com.example.data.ReferralLinkResult.Rejected)
+  }
+
+  @Test
+  fun depositsWorkWithUnverifiedAndExpiredUpi_whileBalanceWaitForVerifiedApproval() = runTest {
+    val db = InMemoryAuthDatabaseBackend()
+    val authService =
+      DefaultAuthAccountService(
+        database = db,
+        smsGateway = UnconfiguredSmsOtpGateway(),
+        ioDispatcher = testDispatcher,
+      )
+    val walletService = DefaultWalletService(ioDispatcher = testDispatcher)
+    val vm =
+      PnpPayViewModel(
+        enableCountdownTicker = false,
+        authAccountService = authService,
+        walletService = walletService,
+      )
+    vm.registerAccount(
+      fullName = "Deposit Member",
+      fullMobile = "+919822211100",
+      password = "Password123",
+      confirmPassword = "Password123",
+      otpCode = "",
+      referralCode = "",
+      puzzleAnswer = vm.uiState.value.registerPuzzle.answer.toString(),
+    ) { _, _ -> }
+    advanceUntilIdle()
+    val startingBalance = vm.uiState.value.previewBalanceInr
+    assertEquals(200.0, startingBalance, 0.01)
+
+    // Add an unverified UPI ID
+    var saveUpiOk = false
+    vm.saveUpiAccount(UpiProvider.PHONEPE, "unverified@ybl") { ok, _ -> saveUpiOk = ok }
+    advanceUntilIdle()
+    assertTrue(saveUpiOk)
+    assertFalse(vm.uiState.value.upiAccounts.first().isVerified)
+
+    // Create INR deposit order & receive payment section order & Wallet Pay In WITHOUT verifying UPI
+    val sectionOrder = getPaymentSectionOrders(0).first()
+    val customOrderAmount = if (sectionOrder.amount == 2000.0) 2500.0 else 2000.0
+    var inrOrderMsg = ""
+    vm.createNewPreviewOrder(customOrderAmount) { inrOrderMsg = it }
+    advanceUntilIdle()
+    assertTrue("Expected created message but got: $inrOrderMsg", inrOrderMsg.contains("created", ignoreCase = true))
+
+    var sectionMsg = ""
+    vm.receivePaymentSectionOrder(sectionOrder) { sectionMsg = it }
+    advanceUntilIdle()
+    assertTrue("Expected received message but got: $sectionMsg", sectionMsg.contains("received", ignoreCase = true))
+
+    var payInOk = false
+    vm.submitWalletDeposit(500.0, onRedirectUrl = {}) { ok, _ -> payInOk = ok }
+    advanceUntilIdle()
+    assertTrue(payInOk)
+
+    // Balance must NOT increase until verified payment settlement
+    assertEquals(startingBalance, vm.uiState.value.previewBalanceInr, 0.01)
+
+    // Expired verified UPI account check: deposits remain allowed while expired UPI is still rejected for payouts
+    val expiredUpi =
+      UpiAccount(
+        id = "upi-expired",
+        provider = UpiProvider.GOOGLE_PAY,
+        upiId = "expired@okicici",
+        isVerified = true,
+        isEnabled = true,
+        verifiedAtEpochMs = System.currentTimeMillis() - 120_000L,
+        verificationExpiresAtEpochMs = System.currentTimeMillis() - 60_000L,
+      )
+    assertTrue(expiredUpi.isExpired(System.currentTimeMillis()))
+    assertFalse(expiredUpi.isActiveAndVerified(System.currentTimeMillis()))
+
+    var secondPayInOk = false
+    vm.submitWalletDeposit(750.0, onRedirectUrl = {}) { ok, _ -> secondPayInOk = ok }
+    advanceUntilIdle()
+    assertTrue(secondPayInOk)
+    assertEquals(startingBalance, vm.uiState.value.previewBalanceInr, 0.01)
+
+    // After earning verified points->INR above ₹500, Payout MUST still require verified UPI
+    val uid = vm.uiState.value.activeUserId
+    authService.awardVerifiedDepositPoints(uid, "dep-pts-1", 500000.0, "DEP-P1", "Verified")
+    vm.loginWithPassword("+919822211100", "Password123", vm.uiState.value.loginPuzzle.answer.toString()) { _, _ -> }
+    advanceUntilIdle()
+    vm.redeemPoints(50000, requestId = "rdm-pts-1") { _, _ -> }
+    advanceUntilIdle()
+    assertTrue(vm.uiState.value.previewBalanceInr >= 600.0)
+
+    var payoutOk = true
+    var payoutMsg = ""
+    vm.submitWalletPayout(600.0, vm.uiState.value.upiAccounts.first().id) { ok, msg ->
+      payoutOk = ok
+      payoutMsg = msg
+    }
+    advanceUntilIdle()
+    assertFalse(payoutOk)
+    assertTrue("Expected UPI verification error but got: $payoutMsg", payoutMsg.contains("verified", ignoreCase = true))
   }
 }
 

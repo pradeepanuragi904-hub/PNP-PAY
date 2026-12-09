@@ -35,6 +35,7 @@ import com.example.model.WithdrawalMethodOption
 import com.example.model.WithdrawalRecord
 import com.example.model.WithdrawalStatusStage
 import com.example.model.buildReferralLink
+import com.example.model.normalizeInvitationLink
 import com.example.model.deduplicateTransactionsByOrderCode
 
 /**
@@ -551,7 +552,7 @@ object AccountSnapshotSerializer {
         displayName = (p["displayName"] as? String) ?: "PNP Pay Member",
         tierLabel = (p["tierLabel"] as? String) ?: "Standard Member",
         invitationCode = invCode,
-        invitationLink = (p["invitationLink"] as? String) ?: buildReferralLink(invCode),
+        invitationLink = normalizeInvitationLink(p["invitationLink"] as? String),
         payoutWallet = if (rawWallet == "PNP Non-Custodial Wallet") "" else rawWallet,
         payoutAccount = if (rawPayoutAcc.startsWith("ACCT-")) "" else rawPayoutAcc,
         payoutUpi = if (rawPayoutUpi.endsWith("@pnpupi")) "" else rawPayoutUpi,

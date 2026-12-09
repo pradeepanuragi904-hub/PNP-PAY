@@ -7,6 +7,7 @@ import com.example.BuildConfig
 import com.example.model.PendingReferralAttribution
 import com.example.model.REFERRAL_APK_DOWNLOAD_URL
 import com.example.model.ReferralAttributionSource
+import com.example.model.normalizeInvitationLink
 import com.example.model.normalizeReferralCode
 import java.net.URLDecoder
 
@@ -44,7 +45,10 @@ object ReferralAttributionHelper {
         rawUri = "pnppay://invite?ref=$code&apk=1",
       )
     }
-    if (raw.contains("/invite", ignoreCase = true) || raw.startsWith("pnppay://", ignoreCase = true)) {
+    if (raw.contains("pnp-pay.vercel.app", ignoreCase = true) ||
+      raw.contains("/invite", ignoreCase = true) ||
+      raw.startsWith("pnppay://", ignoreCase = true)
+    ) {
       return parseReferralUri(raw, sourceHint = ReferralAttributionSource.INSTALL_REFERRER, nowEpochMs = nowEpochMs)
     }
     return null
@@ -140,8 +144,15 @@ object ReferralAttributionHelper {
     return null
   }
 
-  fun buildReferralShareText(invitationLink: String, invitationCode: String): String =
-    "Join PNP Pay using my referral link: $invitationLink (Code: $invitationCode)"
+  fun buildReferralShareText(invitationLink: String, invitationCode: String): String {
+    val cleanLink = normalizeInvitationLink(invitationLink)
+    val cleanCode = normalizeReferralCode(invitationCode)
+    return if (cleanCode.isNotEmpty()) {
+      "Join PNP Pay using my referral link: $cleanLink (Code: $cleanCode)"
+    } else {
+      "Join PNP Pay: $cleanLink"
+    }
+  }
 
   fun shareInviteIntent(
     context: Context,

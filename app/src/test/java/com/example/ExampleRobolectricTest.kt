@@ -126,7 +126,12 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("register_heading").assertIsDisplayed()
     composeTestRule.onNodeWithTag("register_name_input").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("register_send_otp_button").performScrollTo().assertIsDisplayed()
+    if (com.example.model.REGISTRATION_OTP_REQUIRED) {
+      composeTestRule.onNodeWithTag("register_send_otp_button").performScrollTo().assertIsDisplayed()
+    } else {
+      composeTestRule.onNodeWithTag("register_send_otp_button").assertDoesNotExist()
+    }
+    composeTestRule.onNodeWithTag("register_password_input").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("register_submit_button").performScrollTo().assertIsDisplayed()
   }
 }

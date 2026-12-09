@@ -12,10 +12,13 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AdminReferralFilter
 import com.example.model.CURRENT_STATS_BASELINE_VERSION
 import com.example.model.CurrencyType
+import com.example.model.InviteCodeGenerator
 import com.example.model.PendingReferralAttribution
 import com.example.model.ReferralAttributionSource
 import com.example.model.ReferralBonusTransaction
 import com.example.model.ReferralRecord
+import com.example.model.ReferralStatus
+import com.example.model.normalizeInvitationLink
 import com.example.model.normalizeReferralCode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -576,10 +579,46 @@ class PersistedAuthDatabaseBackend(
       while (newUserId in accounts) {
         newUserId = AuthCrypto.generatePermanentUserId()
       }
-      val baseSnapshot = initialSnapshotFactory(newUserId)
+      val existingInviteCodes =
+        accounts.values.mapTo(HashSet()) { normalizeReferralCode(it.snapshot.profile.invitationCode) }
+      val rawBaseSnapshot = initialSnapshotFactory(newUserId)
+      val rawInvNorm = normalizeReferralCode(rawBaseSnapshot.profile.invitationCode)
+      val guaranteedInviteCode =
+        if (rawInvNorm.isEmpty() || rawInvNorm == "PNP-8492-INV" || rawInvNorm in existingInviteCodes) {
+          InviteCodeGenerator.generateUniqueInviteCode(existingInviteCodes)
+        } else {
+          rawBaseSnapshot.profile.invitationCode.trim()
+        }
+      val baseSnapshot =
+        rawBaseSnapshot.copy(
+          profile =
+            rawBaseSnapshot.profile.copy(
+              invitationCode = guaranteedInviteCode,
+              invitationLink = normalizeInvitationLink(rawBaseSnapshot.profile.invitationLink),
+            )
+        )
       val cleanCode = normalizeReferralCode(rawReferralCode)
-      if (cleanCode.isNotEmpty() && cleanCode == normalizeReferralCode(baseSnapshot.profile.invitationCode)) {
-        return@withLock RegisterResult.Error("Self-referral is not permitted.")
+      if (cleanCode.isNotEmpty()) {
+        if (cleanCode == normalizeReferralCode(baseSnapshot.profile.invitationCode)) {
+          return@withLock RegisterResult.Error("Self-referral is not permitted.")
+        }
+        val referrer =
+          resolveReferrerRecordInMap(accounts, cleanCode)
+            ?: return@withLock RegisterResult.Error("Invalid referral code. Please check and try again.")
+        if (referrer.userId == newUserId ||
+          (referrer.normalizedMobile.isNotBlank() && referrer.normalizedMobile == normalizedMobile)
+        ) {
+          return@withLock RegisterResult.Error("Self-referral is not permitted.")
+        }
+        if (normalizedMobile.isNotBlank() &&
+          referralRecords.values.any {
+            it.referredNormalizedMobile.isNotBlank() &&
+              it.referredNormalizedMobile == normalizedMobile &&
+              it.status != ReferralStatus.REJECTED
+          }
+        ) {
+          return@withLock RegisterResult.Error("This mobile number already has a linked referral record.")
+        }
       }
       val record =
         StoredAccountRecord(
@@ -606,6 +645,10 @@ class PersistedAuthDatabaseBackend(
           )
         if (linkRes is ReferralLinkResult.Linked) {
           finalSnapshot = linkRes.updatedReferredSnapshot
+        } else if (linkRes is ReferralLinkResult.Rejected) {
+          accounts.remove(newUserId)
+          mobileToUserId.remove(normalizedMobile)
+          return@withLock RegisterResult.Error(linkRes.reason)
         }
       }
       flushLocked()

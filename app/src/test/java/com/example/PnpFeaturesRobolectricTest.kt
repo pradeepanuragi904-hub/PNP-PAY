@@ -49,13 +49,18 @@ import com.example.model.ManualWithdrawalMethod
 import com.example.model.OrderStatus
 import com.example.model.OrderStatusHistoryEntry
 import com.example.model.PRIMARY_ADMIN_EMAIL
+import com.example.model.PUBLIC_INVITATION_LINK
 import com.example.model.PnpUiState
+import com.example.model.REGISTRATION_OTP_REQUIRED
 import com.example.model.RewardHistoryRecord
 import com.example.model.TeamStats
 import com.example.model.TransactionTab
 import com.example.model.TxStatus
+import com.example.model.UpiAccount
+import com.example.model.UpiProvider
 import com.example.model.UsdtDepositRecord
 import com.example.model.UsdtNetwork
+import com.example.model.UserProfile
 import com.example.model.WithdrawalMethodOption
 import com.example.ui.components.PnpRoutes
 import com.example.ui.screens.AdminPanelScreen
@@ -64,6 +69,7 @@ import com.example.ui.screens.CashbackScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MyAccountScreen
 import com.example.ui.screens.OrderHistoryScreen
+import com.example.ui.screens.RegistrationScreen
 import com.example.ui.screens.StatisticsScreen
 import com.example.ui.screens.TeamScreen
 import com.example.ui.screens.WalletScreen
@@ -1122,6 +1128,130 @@ class PnpFeaturesRobolectricTest {
     assertTrue(monitor.refresh())
     assertTrue(monitor.isOnline.value)
     monitor.stop()
+  }
+
+  @Test
+  fun teamScreen_displaysVercelInvitationLinkAndInviteCodeWithCopyButtons() {
+    val copiedTexts = mutableListOf<String>()
+    val spyClipboard =
+      object : androidx.compose.ui.platform.ClipboardManager {
+        override fun setText(annotatedString: androidx.compose.ui.text.AnnotatedString) {
+          copiedTexts.add(annotatedString.text)
+        }
+        override fun getText(): androidx.compose.ui.text.AnnotatedString? =
+          copiedTexts.lastOrNull()?.let { androidx.compose.ui.text.AnnotatedString(it) }
+      }
+    val messages = mutableListOf<String>()
+    val sampleState =
+      PnpUiState(
+        isAuthenticated = true,
+        activeUserId = "PNP-USER-99",
+        profile =
+          UserProfile(
+            userId = "PNP-USER-99",
+            displayName = "Kavya Nair",
+            invitationCode = "PNP-9K2M7Q",
+            invitationLink = "https://pnppay.example/invite/OLD",
+          ),
+      )
+
+    composeTestRule.setContent {
+      androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalClipboardManager provides spyClipboard
+      ) {
+        PnpPayTheme {
+          TeamScreen(
+            state = sampleState,
+            onBack = {},
+            onShowMessage = { messages.add(it) },
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("team_invitation_link_value"))
+    composeTestRule.onNodeWithTag("team_invitation_link_value").assertTextContains(PUBLIC_INVITATION_LINK)
+    composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("team_invite_code_value"))
+    composeTestRule.onNodeWithTag("team_invite_code_value").assertTextContains("PNP-9K2M7Q")
+
+    composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("team_copy_link_button"))
+    composeTestRule.onNodeWithTag("team_copy_link_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(PUBLIC_INVITATION_LINK, copiedTexts.lastOrNull())
+    assertTrue(messages.any { it.contains("Invitation link copied") })
+
+    composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("team_copy_invite_code_button"))
+    composeTestRule.onNodeWithTag("team_copy_invite_code_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("PNP-9K2M7Q", copiedTexts.lastOrNull())
+    assertTrue(messages.any { it.contains("Invite code copied") })
+
+    composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("team_download_apk_button"))
+    composeTestRule.onNodeWithTag("team_download_apk_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun registrationScreen_hidesOtpControlsWhenTemporarySwitchOffAndPreservesFields() {
+    assertFalse(REGISTRATION_OTP_REQUIRED)
+    composeTestRule.setContent {
+      PnpPayTheme {
+        RegistrationScreen(
+          state = PnpUiState(isOnline = true, isSmsOtpConfigured = true),
+          onCheckMobileExists = { _, cb -> cb(false, null) },
+          onSendRegisterOtp = { _, cb -> cb(true, "Sent") },
+          onRefreshRegisterPuzzle = {},
+          onRegisterAccount = { _, _, _, _, _, _, _, _, cb -> cb(true, "Created") },
+          onAlreadyRegisteredNavigateToLogin = { _, _ -> },
+          onBackToLogin = {},
+          onShowMessage = {},
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("register_name_input").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("register_password_input").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("register_confirm_password_input").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("register_referral_input").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("register_submit_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("register_otp_input").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("register_send_otp_button").assertDoesNotExist()
+  }
+
+  @Test
+  fun walletScreen_preservesVerifyButtonOnUnverifiedUpiCard() {
+    val unverifiedUpi =
+      UpiAccount(
+        id = "upi-unver-1",
+        provider = UpiProvider.PHONEPE,
+        upiId = "member@ybl",
+        isVerified = false,
+        isEnabled = true,
+      )
+    composeTestRule.setContent {
+      PnpPayTheme {
+        WalletScreen(
+          state =
+            PnpUiState(
+              isAuthenticated = true,
+              isOnline = true,
+              upiAccounts = listOf(unverifiedUpi),
+            ),
+          onRefreshWallet = {},
+          onSaveUpi = { _, _, _ -> },
+          onDeleteUpi = { _, _ -> },
+          onSubmitDeposit = { _, _ -> },
+          onSubmitPayout = { _, _, _ -> },
+          onOpenNotifications = {},
+          onOpenFullHistory = {},
+          onOpenUsdtDeposit = {},
+          onBack = {},
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("wallet_verify_upi_upi-unver-1").assertIsDisplayed()
   }
 }
 

@@ -34,6 +34,17 @@
 
                 <data
                     android:scheme="https"
+                    android:host="pnp-pay.vercel.app"
+                    android:pathPrefix="/" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="https"
                     android:host="pnppay.example"
                     android:pathPrefix="/invite" />
             </intent-filter>

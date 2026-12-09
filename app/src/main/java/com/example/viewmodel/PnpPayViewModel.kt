@@ -99,6 +99,7 @@ import com.example.model.PnpUiState
 import com.example.model.PromoBanner
 import com.example.model.REFERRAL_BONUS_INR
 import com.example.model.REGISTRATION_CASHBACK_TITLE
+import com.example.model.REGISTRATION_OTP_REQUIRED
 import com.example.model.ReferralAttributionSource
 import com.example.model.ReferralRecord
 import com.example.model.ReferralStatus
@@ -142,6 +143,7 @@ import com.example.model.isCashbackOrderRecord
 import com.example.model.isLegacyDemoBankAccount
 import com.example.model.isValidUsdtWithdrawalAddress
 import com.example.model.isValidWithdrawalAmount
+import com.example.model.normalizeInvitationLink
 import com.example.model.normalizeReferralCode
 import com.example.model.registrationCashbackOrderCode
 import com.example.model.registrationCashbackTxId
@@ -384,11 +386,23 @@ class PnpPayViewModel(
         val cloudAccount = initResult.getOrNull()
         if (cloudAccount != null) {
           applyFirestoreAccount(cloudAccount)
-          repo.ensureReferralCodePublished(
-            invitationCode = cloudAccount.invitationCode,
-            pnpAccountId = cloudAccount.pnpAccountId,
-            displayName = cloudAccount.displayName,
-          )
+          val publishedCode =
+            repo.ensureUniqueReferralCodePublished(
+              invitationCode = cloudAccount.invitationCode,
+              pnpAccountId = cloudAccount.pnpAccountId,
+              displayName = cloudAccount.displayName,
+            ).getOrNull()
+          if (!publishedCode.isNullOrBlank() && publishedCode != cloudAccount.invitationCode) {
+            _uiState.update { st ->
+              st.copy(
+                profile =
+                  st.profile.copy(
+                    invitationCode = publishedCode,
+                    invitationLink = normalizeInvitationLink(st.profile.invitationLink),
+                  )
+              )
+            }
+          }
           val pendingAttr = _uiState.value.pendingReferralAttribution
           if (pendingAttr != null &&
             pendingAttr.referralCode.isNotBlank() &&
@@ -778,7 +792,7 @@ class PnpPayViewModel(
               displayName = doc.displayName.ifBlank { current.profile.displayName },
               tierLabel = doc.tierLabel.ifBlank { current.profile.tierLabel },
               invitationCode = doc.invitationCode.ifBlank { current.profile.invitationCode },
-              invitationLink = doc.invitationLink.ifBlank { current.profile.invitationLink },
+              invitationLink = normalizeInvitationLink(doc.invitationLink),
               payoutWallet = cleanDocPayoutWallet.ifBlank { current.profile.payoutWallet },
               payoutAccount = cleanDocPayoutAccount.ifBlank { current.profile.payoutAccount },
               payoutUpi = cleanDocPayoutUpi.ifBlank { current.profile.payoutUpi },
@@ -1544,6 +1558,32 @@ class PnpPayViewModel(
     onAlreadyExists: (String) -> Unit = {},
     onDone: (Boolean, String) -> Unit,
   ) {
+    registerAccountWithOtpSetting(
+      fullName = fullName,
+      fullMobile = fullMobile,
+      password = password,
+      confirmPassword = confirmPassword,
+      otpCode = otpCode,
+      referralCode = referralCode,
+      puzzleAnswer = puzzleAnswer,
+      requireOtp = REGISTRATION_OTP_REQUIRED,
+      onAlreadyExists = onAlreadyExists,
+      onDone = onDone,
+    )
+  }
+
+  fun registerAccountWithOtpSetting(
+    fullName: String,
+    fullMobile: String,
+    password: String,
+    confirmPassword: String,
+    otpCode: String,
+    referralCode: String,
+    puzzleAnswer: String,
+    requireOtp: Boolean = REGISTRATION_OTP_REQUIRED,
+    onAlreadyExists: (String) -> Unit = {},
+    onDone: (Boolean, String) -> Unit,
+  ) {
     if (!requireOnline { onDone(false, it) }) return
     val cleanName = fullName.trim()
     val normalized = AuthCrypto.normalizeMobileNumber(fullMobile)
@@ -1576,7 +1616,7 @@ class PnpPayViewModel(
       val effectiveReferralCode =
         referralCode.trim().ifBlank { state.pendingReferralAttribution?.referralCode.orEmpty() }
       val gateway = phoneAuthGateway
-      if (gateway != null) {
+      if (requireOtp && gateway != null) {
         if (authService.isMobileRegistered(normalized)) {
           refreshRegisterPuzzle()
           onAlreadyExists(normalized)
@@ -1593,33 +1633,62 @@ class PnpPayViewModel(
               gateway.verifyOtpAndSignIn(normalized, OtpPurpose.REGISTRATION, otpCode)
           ) {
             is PhoneOtpVerifyOutcome.SignedIn -> {
+              if (effectiveReferralCode.isNotEmpty() && firestoreRepo != null) {
+                val validRef = firestoreRepo.validateReferralCode(effectiveReferralCode).getOrNull()
+                if (validRef == null) {
+                  refreshRegisterPuzzle()
+                  onDone(false, "Invalid referral code. Please check and try again.")
+                  return@launch
+                }
+                if (validRef.referrerUid == verifyOutcome.user.uid) {
+                  refreshRegisterPuzzle()
+                  onDone(false, "Self-referral is not permitted.")
+                  return@launch
+                }
+              }
               val result =
                 authService.registerAccountAfterExternalOtpVerification(
                   fullName = cleanName,
                   rawMobile = verifyOutcome.verifiedPhoneNumber,
                   password = password,
                   confirmPassword = confirmPassword,
-                  referralCode = effectiveReferralCode,
+                  referralCode = if (firestoreRepo != null) "" else effectiveReferralCode,
                   attributionSource =
                     state.pendingReferralAttribution?.source ?: ReferralAttributionSource.MANUAL_CODE,
                   apkDownloaded = state.pendingReferralAttribution?.apkDownloaded ?: false,
                 )
               when (result) {
                 is RegisterResult.Success -> {
-                  prefsRepository?.savePendingReferralAttribution(null)
-                  prefsRepository?.saveActiveSession(verifyOutcome.user.uid, true)
-                  _uiState.update {
-                    it.copy(
-                      pendingReferralAttribution = null,
-                      showReferralLandingOnOpen = false,
-                    )
-                  }
                   if (firestoreRepo != null) {
+                    if (effectiveReferralCode.isNotEmpty()) {
+                      val attrSource =
+                        state.pendingReferralAttribution?.source ?: ReferralAttributionSource.MANUAL_CODE
+                      val apkDown = state.pendingReferralAttribution?.apkDownloaded ?: false
+                      _uiState.update {
+                        it.copy(
+                          pendingReferralAttribution =
+                            PendingReferralAttribution(
+                              referralCode = normalizeReferralCode(effectiveReferralCode),
+                              source = attrSource,
+                              capturedAtEpochMs = nowMillis(),
+                              apkDownloaded = apkDown,
+                            )
+                        )
+                      }
+                    }
                     onFirebaseUserAuthenticated(
                       user = verifyOutcome.user,
                       preferredSeedSnapshot = result.account,
                     )
                   } else {
+                    prefsRepository?.savePendingReferralAttribution(null)
+                    prefsRepository?.saveActiveSession(verifyOutcome.user.uid, true)
+                    _uiState.update {
+                      it.copy(
+                        pendingReferralAttribution = null,
+                        showReferralLandingOnOpen = false,
+                      )
+                    }
                     applyAccountSnapshot(result.account)
                   }
                   val refNotice =
@@ -1674,6 +1743,7 @@ class PnpPayViewModel(
           referralCode = effectiveReferralCode,
           attributionSource = state.pendingReferralAttribution?.source ?: ReferralAttributionSource.MANUAL_CODE,
           apkDownloaded = state.pendingReferralAttribution?.apkDownloaded ?: false,
+          requireOtp = requireOtp,
         )
       when (result) {
         is RegisterResult.Success -> {
@@ -1795,7 +1865,10 @@ class PnpPayViewModel(
           registerPuzzle = generateEasyMathPuzzle(excludeQuestion = state.registerPuzzle.question),
           forgotPasswordPuzzle =
             generateEasyMathPuzzle(excludeQuestion = state.forgotPasswordPuzzle.question),
-          profile = account.profile,
+          profile =
+            account.profile.copy(
+              invitationLink = normalizeInvitationLink(account.profile.invitationLink),
+            ),
           previewBalanceInr = account.previewBalanceInr,
           previewBalanceUsdt = account.previewBalanceUsdt,
           previewRewardInr = account.previewRewardInr,

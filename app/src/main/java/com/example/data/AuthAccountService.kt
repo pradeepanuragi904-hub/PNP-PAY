@@ -11,6 +11,7 @@ import com.example.model.CurrencyType
 import com.example.model.DemoMessage
 import com.example.model.DemoOrder
 import com.example.model.DemoTransaction
+import com.example.model.InviteCodeGenerator
 import com.example.model.MINIMUM_WITHDRAWAL_ERROR
 import com.example.model.MIN_REDEEMABLE_COINS
 import com.example.model.MIN_REDEEMABLE_POINTS
@@ -18,9 +19,11 @@ import com.example.model.NEW_USER_REGISTRATION_CASHBACK_INR
 import com.example.model.NEW_USER_REGISTRATION_POINTS
 import com.example.model.OrderStatus
 import com.example.model.PRIMARY_ADMIN_EMAIL
+import com.example.model.PUBLIC_INVITATION_LINK
 import com.example.model.REFERRAL_BONUS_INR
 import com.example.model.REFERRAL_DEPOSIT_TARGET_INR
 import com.example.model.REGISTRATION_CASHBACK_TITLE
+import com.example.model.REGISTRATION_OTP_REQUIRED
 import com.example.model.ReferralAttributionSource
 import com.example.model.ReferralBonusTransaction
 import com.example.model.ReferralRecord
@@ -46,6 +49,7 @@ import com.example.model.calculateRedemptionInr
 import com.example.model.convertInrToUsdt
 import com.example.model.isReferralAdminAuthorized
 import com.example.model.isValidWithdrawalAmount
+import com.example.model.normalizeInvitationLink
 import com.example.model.normalizeReferralCode
 import com.example.model.registrationCashbackOrderCode
 import com.example.model.registrationCashbackTxId
@@ -1932,10 +1936,46 @@ class InMemoryAuthDatabaseBackend : AuthDatabaseBackend {
       while (newUserId in accounts) {
         newUserId = AuthCrypto.generatePermanentUserId()
       }
-      val baseSnapshot = initialSnapshotFactory(newUserId)
+      val existingInviteCodes =
+        accounts.values.mapTo(HashSet()) { normalizeReferralCode(it.snapshot.profile.invitationCode) }
+      val rawBaseSnapshot = initialSnapshotFactory(newUserId)
+      val rawInvNorm = normalizeReferralCode(rawBaseSnapshot.profile.invitationCode)
+      val guaranteedInviteCode =
+        if (rawInvNorm.isEmpty() || rawInvNorm == "PNP-8492-INV" || rawInvNorm in existingInviteCodes) {
+          InviteCodeGenerator.generateUniqueInviteCode(existingInviteCodes)
+        } else {
+          rawBaseSnapshot.profile.invitationCode.trim()
+        }
+      val baseSnapshot =
+        rawBaseSnapshot.copy(
+          profile =
+            rawBaseSnapshot.profile.copy(
+              invitationCode = guaranteedInviteCode,
+              invitationLink = normalizeInvitationLink(rawBaseSnapshot.profile.invitationLink),
+            )
+        )
       val cleanCode = normalizeReferralCode(rawReferralCode)
-      if (cleanCode.isNotEmpty() && cleanCode == normalizeReferralCode(baseSnapshot.profile.invitationCode)) {
-        return@withLock RegisterResult.Error("Self-referral is not permitted.")
+      if (cleanCode.isNotEmpty()) {
+        if (cleanCode == normalizeReferralCode(baseSnapshot.profile.invitationCode)) {
+          return@withLock RegisterResult.Error("Self-referral is not permitted.")
+        }
+        val referrer =
+          resolveReferrerRecordInMap(accounts, cleanCode)
+            ?: return@withLock RegisterResult.Error("Invalid referral code. Please check and try again.")
+        if (referrer.userId == newUserId ||
+          (referrer.normalizedMobile.isNotBlank() && referrer.normalizedMobile == normalizedMobile)
+        ) {
+          return@withLock RegisterResult.Error("Self-referral is not permitted.")
+        }
+        if (normalizedMobile.isNotBlank() &&
+          referralRecords.values.any {
+            it.referredNormalizedMobile.isNotBlank() &&
+              it.referredNormalizedMobile == normalizedMobile &&
+              it.status != ReferralStatus.REJECTED
+          }
+        ) {
+          return@withLock RegisterResult.Error("This mobile number already has a linked referral record.")
+        }
       }
       val record =
         StoredAccountRecord(
@@ -1962,6 +2002,10 @@ class InMemoryAuthDatabaseBackend : AuthDatabaseBackend {
           )
         if (linkRes is ReferralLinkResult.Linked) {
           finalSnapshot = linkRes.updatedReferredSnapshot
+        } else if (linkRes is ReferralLinkResult.Rejected) {
+          accounts.remove(newUserId)
+          mobileToUserId.remove(normalizedMobile)
+          return@withLock RegisterResult.Error(linkRes.reason)
         }
       }
       RegisterResult.Success(
@@ -2413,6 +2457,7 @@ interface AuthAccountService {
     referralCode: String,
     attributionSource: ReferralAttributionSource = ReferralAttributionSource.MANUAL_CODE,
     apkDownloaded: Boolean = false,
+    requireOtp: Boolean = REGISTRATION_OTP_REQUIRED,
   ): RegisterResult =
     registerAccount(
       fullName = fullName,
@@ -2539,16 +2584,16 @@ object DefaultAccountProvisioner {
     referralCode: String,
     nowEpochMs: Long,
     grantRegistrationCashback: Boolean = true,
+    existingInviteCodes: Set<String> = emptySet(),
   ): AccountSnapshot {
-    val shortSuffix = userId.takeLast(4)
-    val invitationCode = "PNP-$shortSuffix-INV"
+    val invitationCode = InviteCodeGenerator.generateUniqueInviteCode(existingInviteCodes)
     val profile =
       UserProfile(
         userId = userId,
         displayName = displayName,
         tierLabel = "Standard Member",
         invitationCode = invitationCode,
-        invitationLink = com.example.model.buildReferralLink(invitationCode),
+        invitationLink = PUBLIC_INVITATION_LINK,
         payoutWallet = "",
         payoutAccount = "",
         payoutUpi = "",
@@ -2854,6 +2899,7 @@ class DefaultAuthAccountService(
     referralCode: String,
     attributionSource: ReferralAttributionSource,
     apkDownloaded: Boolean,
+    requireOtp: Boolean,
   ): RegisterResult {
     val cleanName = fullName.trim()
     if (cleanName.length < 2) {
@@ -2881,7 +2927,7 @@ class DefaultAuthAccountService(
       )
     }
 
-    if (otpManager.isConfigured) {
+    if (requireOtp && otpManager.isConfigured) {
       val code = otpCode?.trim().orEmpty()
       if (code.isEmpty()) {
         return RegisterResult.Error("Please request and enter the 6-digit SMS OTP.")

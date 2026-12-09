@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.AuthCrypto
 import com.example.model.PnpUiState
+import com.example.model.REGISTRATION_OTP_REQUIRED
 import com.example.ui.components.AnimatedGreenButton
 import com.example.ui.components.CountryCodeMobileField
 import com.example.ui.components.DemoBadge
@@ -344,98 +345,100 @@ fun RegistrationScreen(
             useTurquoiseTheme = true,
           )
 
-          // 5. OTP Verification
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            OutlinedTextField(
-              value = otpCode,
-              onValueChange = { input ->
-                otpCode = input.filter { it.isDigit() }.take(6)
-                errorMessage = null
-              },
-              label = {
-                Text(
-                  if (state.isSmsOtpConfigured) "OTP Verification"
-                  else "OTP (Optional until SMS set)"
-                )
-              },
-              placeholder = { Text("6-digit OTP", color = TurqTextSecondary) },
-              leadingIcon = {
-                Icon(Icons.Default.Sms, contentDescription = null, tint = TurqIcon)
-              },
-              singleLine = true,
-              shape = RoundedCornerShape(14.dp),
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-              colors =
-                OutlinedTextFieldDefaults.colors(
-                  focusedBorderColor = TurqPrimary,
-                  unfocusedBorderColor = TurqBorder,
-                  focusedContainerColor = TurqCardWhite,
-                  unfocusedContainerColor = TurqCardWhite,
-                  focusedLabelColor = TurqIcon,
-                  unfocusedLabelColor = TurqTextSecondary,
-                  focusedTextColor = TurqTextPrimary,
-                  unfocusedTextColor = TurqTextPrimary,
-                ),
-              modifier = Modifier.weight(1f).testTag("register_otp_input"),
-            )
-
-            OutlinedButton(
-              onClick = {
-                val fullMobile =
-                  AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
-                    ?: "$countryCode${mobileNumber.trim()}"
-                onSendRegisterOtp(fullMobile) { ok, msg ->
-                  if (!ok) errorMessage = msg else errorMessage = null
-                  onShowMessage(msg)
-                }
-              },
-              shape = RoundedCornerShape(14.dp),
-              border = BorderStroke(1.2.dp, TurqPrimary),
-              colors =
-                ButtonDefaults.outlinedButtonColors(
-                  containerColor = TurqSoft,
-                  contentColor = TurqIcon,
-                ),
-              contentPadding = PaddingValues(horizontal = 14.dp),
-              modifier = Modifier.height(54.dp).testTag("register_send_otp_button"),
+          // 5. OTP Verification (controlled by temporary REGISTRATION_OTP_REQUIRED switch)
+          if (REGISTRATION_OTP_REQUIRED) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
             ) {
-              Text("Send OTP", style = MaterialTheme.typography.labelLarge)
-            }
-          }
+              OutlinedTextField(
+                value = otpCode,
+                onValueChange = { input ->
+                  otpCode = input.filter { it.isDigit() }.take(6)
+                  errorMessage = null
+                },
+                label = {
+                  Text(
+                    if (state.isSmsOtpConfigured) "OTP Verification"
+                    else "OTP (Optional until SMS set)"
+                  )
+                },
+                placeholder = { Text("6-digit OTP", color = TurqTextSecondary) },
+                leadingIcon = {
+                  Icon(Icons.Default.Sms, contentDescription = null, tint = TurqIcon)
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                colors =
+                  OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = TurqPrimary,
+                    unfocusedBorderColor = TurqBorder,
+                    focusedContainerColor = TurqCardWhite,
+                    unfocusedContainerColor = TurqCardWhite,
+                    focusedLabelColor = TurqIcon,
+                    unfocusedLabelColor = TurqTextSecondary,
+                    focusedTextColor = TurqTextPrimary,
+                    unfocusedTextColor = TurqTextPrimary,
+                  ),
+                modifier = Modifier.weight(1f).testTag("register_otp_input"),
+              )
 
-          if (!state.isSmsOtpConfigured || !state.otpStatusMessage.isNullOrBlank()) {
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = if (state.isSmsOtpConfigured) TurqSoft else TurqPendingBg,
-              border =
-                BorderStroke(
-                  1.dp,
-                  if (state.isSmsOtpConfigured) TurqBorder else TurqPending.copy(alpha = 0.45f),
-                ),
-              modifier = Modifier.fillMaxWidth().testTag("register_otp_status_banner"),
-            ) {
-              Row(
-                modifier = Modifier.padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top,
+              OutlinedButton(
+                onClick = {
+                  val fullMobile =
+                    AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
+                      ?: "$countryCode${mobileNumber.trim()}"
+                  onSendRegisterOtp(fullMobile) { ok, msg ->
+                    if (!ok) errorMessage = msg else errorMessage = null
+                    onShowMessage(msg)
+                  }
+                },
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.2.dp, TurqPrimary),
+                colors =
+                  ButtonDefaults.outlinedButtonColors(
+                    containerColor = TurqSoft,
+                    contentColor = TurqIcon,
+                  ),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                modifier = Modifier.height(54.dp).testTag("register_send_otp_button"),
               ) {
-                Icon(
-                  imageVector = Icons.Default.Info,
-                  contentDescription = null,
-                  tint = if (state.isSmsOtpConfigured) TurqIcon else TurqPending,
-                  modifier = Modifier.size(16.dp),
-                )
-                Text(
-                  text =
-                    state.otpStatusMessage
-                      ?: "SMS OTP provider is not configured. Configure server-side SMS delivery before requiring SMS OTP.",
-                  style = MaterialTheme.typography.labelMedium,
-                  color = if (state.isSmsOtpConfigured) TurqIcon else TurqTextPrimary,
-                )
+                Text("Send OTP", style = MaterialTheme.typography.labelLarge)
+              }
+            }
+
+            if (!state.isSmsOtpConfigured || !state.otpStatusMessage.isNullOrBlank()) {
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (state.isSmsOtpConfigured) TurqSoft else TurqPendingBg,
+                border =
+                  BorderStroke(
+                    1.dp,
+                    if (state.isSmsOtpConfigured) TurqBorder else TurqPending.copy(alpha = 0.45f),
+                  ),
+                modifier = Modifier.fillMaxWidth().testTag("register_otp_status_banner"),
+              ) {
+                Row(
+                  modifier = Modifier.padding(10.dp),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalAlignment = Alignment.Top,
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = null,
+                    tint = if (state.isSmsOtpConfigured) TurqIcon else TurqPending,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Text(
+                    text =
+                      state.otpStatusMessage
+                        ?: "SMS OTP provider is not configured. Configure server-side SMS delivery before requiring SMS OTP.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (state.isSmsOtpConfigured) TurqIcon else TurqTextPrimary,
+                  )
+                }
               }
             }
           }

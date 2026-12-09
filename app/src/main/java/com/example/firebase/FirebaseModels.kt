@@ -152,6 +152,7 @@ data class FirestoreOrder(
   val rewardAmount: Double = 0.0,
   val expirySecondsRemaining: Long = 0L,
   val instructions: String = "",
+  val bankName: String = "",
   val payeeAccount: String = "",
   val payeeName: String = "",
   val ifscCode: String = "",
@@ -177,6 +178,7 @@ data class FirestoreOrder(
       rewardAmount = rewardAmount,
       expirySecondsRemaining = expirySecondsRemaining.toInt().coerceAtLeast(0),
       instructions = instructions,
+      bankName = bankName,
       payeeAccount = payeeAccount,
       payeeName = payeeName,
       ifscCode = ifscCode,
@@ -204,6 +206,7 @@ data class FirestoreOrder(
         "rewardAmount" to order.rewardAmount.coerceAtLeast(0.0),
         "expirySecondsRemaining" to order.expirySecondsRemaining.coerceAtLeast(0),
         "instructions" to order.instructions.take(500),
+        "bankName" to order.bankName.trim().take(120),
         "payeeAccount" to order.payeeAccount.take(64),
         "payeeName" to order.payeeName.take(80),
         "ifscCode" to order.ifscCode.take(32),
@@ -742,6 +745,7 @@ data class FirestoreOrderRecord(
   val orderDate: String = "",
   val orderTime: String = "",
   val paymentMethod: String = "",
+  val bankName: String = "",
   val payoutWallet: String = "",
   val payoutUpi: String = "",
   val transactionId: String = "",
@@ -762,6 +766,7 @@ data class FirestoreOrderRecord(
       orderDate = orderDate,
       orderTime = orderTime,
       paymentMethod = paymentMethod,
+      bankName = bankName,
       payoutWallet = payoutWallet,
       payoutUpi = payoutUpi,
       transactionId = transactionId,
@@ -791,6 +796,7 @@ data class FirestoreOrderRecord(
         "orderDate" to summary.orderDate.take(32),
         "orderTime" to summary.orderTime.take(32),
         "paymentMethod" to summary.paymentMethod.take(80),
+        "bankName" to summary.bankName.trim().take(120),
         "payoutWallet" to summary.payoutWallet.take(128),
         "payoutUpi" to summary.payoutUpi.take(128),
         "transactionId" to summary.transactionId.take(128),
@@ -799,6 +805,44 @@ data class FirestoreOrderRecord(
         "sourceKind" to summary.sourceKind.take(64),
         "createdAtEpochMs" to summary.createdAtEpochMs.coerceAtLeast(0L),
         "updatedAtEpochMs" to summary.updatedAtEpochMs.coerceAtLeast(0L),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )
+  }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreCustomBank(
+  @DocumentId val docId: String = "",
+  val id: String = "",
+  val bankName: String = "",
+  val category: String = com.example.model.IndianBankCategory.CUSTOM.label,
+  val addedByUid: String = "",
+  val addedByEmail: String = "",
+  val createdAtEpochMs: Long = 0L,
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
+) {
+  fun toDomain(): com.example.model.CustomBankRecord =
+    com.example.model.CustomBankRecord(
+      id = id.ifBlank { docId },
+      bankName = bankName,
+      category = category.ifBlank { com.example.model.IndianBankCategory.CUSTOM.label },
+      addedByUid = addedByUid,
+      addedByEmail = addedByEmail,
+      createdAtEpochMs = createdAtEpochMs.takeIf { it > 0L } ?: (createdAt?.toDate()?.time ?: 0L),
+    )
+
+  companion object {
+    fun toCreateMap(record: com.example.model.CustomBankRecord): Map<String, Any> =
+      linkedMapOf(
+        "id" to record.id.trim().take(128),
+        "bankName" to record.bankName.trim().take(120),
+        "category" to record.category.trim().take(64),
+        "addedByUid" to record.addedByUid.trim().take(128),
+        "addedByEmail" to record.addedByEmail.trim().take(160),
+        "createdAtEpochMs" to record.createdAtEpochMs.coerceAtLeast(0L),
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp(),
       )

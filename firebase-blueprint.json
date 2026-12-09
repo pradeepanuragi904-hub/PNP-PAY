@@ -64,6 +64,7 @@
         "rewardAmount": { "type": "number", "description": "Calculated 5.2% cashback reward in INR." },
         "expirySecondsRemaining": { "type": "integer", "description": "Remaining payment window seconds." },
         "instructions": { "type": "string", "description": "Order instructions text." },
+        "bankName": { "type": "string", "description": "Assigned Indian bank name for the order." },
         "payeeAccount": { "type": "string", "description": "Payee account code." },
         "payeeName": { "type": "string", "description": "Payee merchant name." },
         "ifscCode": { "type": "string", "description": "Payee IFSC reference." },
@@ -341,6 +342,7 @@
         "orderDate": { "type": "string" },
         "orderTime": { "type": "string" },
         "paymentMethod": { "type": "string" },
+        "bankName": { "type": "string" },
         "payoutWallet": { "type": "string" },
         "payoutUpi": { "type": "string" },
         "transactionId": { "type": "string" },
@@ -351,6 +353,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["orderCode", "userId", "userName", "amountInr", "orderDate", "orderTime", "paymentMethod", "currentStatus", "statusHistory", "sourceKind", "createdAt", "updatedAt"]
+    },
+    "CustomBank": {
+      "title": "CustomBank",
+      "description": "Authorized Admin-added Indian bank entry synchronized to consumers and admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "bankName": { "type": "string" },
+        "category": { "type": "string" },
+        "addedByUid": { "type": "string" },
+        "addedByEmail": { "type": "string" },
+        "createdAtEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bankName", "category", "addedByUid", "addedByEmail", "createdAtEpochMs", "createdAt", "updatedAt"]
     },
     "RewardHistoryItem": {
       "title": "RewardHistoryItem",
@@ -427,6 +445,10 @@
     "/rewardHistory/{rewardTxId}": {
       "schema": { "$ref": "#/entities/RewardHistoryItem" },
       "description": "Immutable real reward history ledger."
+    },
+    "/customBanks/{bankId}": {
+      "schema": { "$ref": "#/entities/CustomBank" },
+      "description": "Admin-curated custom Indian banks catalog."
     }
   }
 }

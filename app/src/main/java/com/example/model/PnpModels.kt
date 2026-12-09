@@ -100,6 +100,7 @@ data class AdminOrderSearchResult(
   val orderDate: String,
   val orderTime: String,
   val paymentMethod: String,
+  val bankName: String = "",
   val payoutWallet: String = "",
   val payoutUpi: String = "",
   val transactionId: String = "",
@@ -581,6 +582,7 @@ data class DemoOrder(
   val rewardAmount: Double,
   val expirySecondsRemaining: Int,
   val instructions: String,
+  val bankName: String = "",
   val payeeAccount: String,
   val payeeName: String,
   val ifscCode: String,
@@ -977,6 +979,7 @@ data class RealBankAccount(
   val holderName: String,
   val accountNumber: String,
   val ifscCode: String,
+  val bankName: String = resolveDefaultBankName(payeeName = holderName, ifscCode = ifscCode),
 )
 
 val REAL_BANK_ACCOUNTS: List<RealBankAccount> =
@@ -985,16 +988,19 @@ val REAL_BANK_ACCOUNTS: List<RealBankAccount> =
       holderName = "Pragesh Anuragi",
       accountNumber = "4797000100100506",
       ifscCode = "PUNB0479700",
+      bankName = "Punjab National Bank",
     ),
     RealBankAccount(
       holderName = "Mr Pradeep",
       accountNumber = "95400100000649",
       ifscCode = "BARB0BUPG8X",
+      bankName = "Uttar Pradesh Gramin Bank",
     ),
     RealBankAccount(
       holderName = "Prince",
       accountNumber = "251511010000445",
       ifscCode = "BKIDOARYAGB",
+      bankName = "Aryavart Bank",
     ),
   )
 
@@ -1189,6 +1195,7 @@ data class PnpUiState(
   val auditLogs: List<AuditLogEntry> = emptyList(),
   val paymentProviderEvents: List<PaymentProviderEvent> = emptyList(),
   val userDirectory: List<PlatformUserDirectoryEntry> = emptyList(),
+  val customBankNames: List<String> = emptyList(),
   val isOnline: Boolean = true,
 ) {
   val activeOrder: DemoOrder?
@@ -1677,10 +1684,11 @@ fun resolveVerifiedUserPayoutDetails(
   val resolvedPayoutAccount =
     primaryBank?.accountNumber?.trim()?.takeIf { it.isNotEmpty() } ?: cleanProfileAccount
 
-  val activeUpiAccount = state.upiAccounts.firstOrNull { it.isActiveAndVerified(nowMs) }
+  val activeUpiAccount =
+    state.upiAccounts.firstOrNull { it.isEnabled && sanitizeOrderUpiId(it.upiId).isNotEmpty() }
   val activeUpiDetail =
     state.upiDetails.firstOrNull {
-      activeUid.isNotBlank() && it.userId == activeUid && it.isActiveAndVerified(nowMs)
+      activeUid.isNotBlank() && it.userId == activeUid && it.isEnabled && sanitizeOrderUpiId(it.upiId).isNotEmpty()
     }
   val hasAnyUpiRecords =
     state.upiAccounts.isNotEmpty() ||
@@ -1799,8 +1807,7 @@ fun resolveEnabledWithdrawalWallet(
   val activeUid = state.activeUserId.ifBlank { state.profile.userId }
   val enabledUpiAccount =
     state.upiAccounts
-      .filter { it.isEnabled && !it.isExpired(nowMs) && sanitizeOrderUpiId(it.upiId).isNotEmpty() }
-      .sortedByDescending { it.isVerified }
+      .filter { it.isEnabled && sanitizeOrderUpiId(it.upiId).isNotEmpty() }
       .firstOrNull()
   if (enabledUpiAccount != null) {
     return EnabledWithdrawalWallet(
@@ -1815,10 +1822,8 @@ fun resolveEnabledWithdrawalWallet(
         activeUid.isNotBlank() &&
           it.userId == activeUid &&
           it.isEnabled &&
-          !it.isExpired(nowMs) &&
           sanitizeOrderUpiId(it.upiId).isNotEmpty()
       }
-      .sortedByDescending { it.verificationStatus == BankAccountVerificationStatus.VERIFIED }
       .firstOrNull()
   if (enabledUpiDetail != null) {
     return EnabledWithdrawalWallet(

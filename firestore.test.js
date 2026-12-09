@@ -1333,6 +1333,132 @@ test("Role Separation: Limited Admin can inspect orders/rewards but CANNOT mutat
   );
 });
 
+test("Order Bank Name & CustomBanks: admin-only bankName update, consumer read sync, non-admin bankName mutation blocked", async () => {
+  const LIMITED_ADMIN_UID = "bank_limited_admin";
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const limitedAdminDb = testEnv
+    .authenticatedContext(LIMITED_ADMIN_UID, { email: "ops@example.com", email_verified: true })
+    .firestore();
+  const ownerDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: "elonemqx01@gmail.com", email_verified: true })
+    .firestore();
+  const ts = pastTimestamp(5000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("adminUsers").doc(LIMITED_ADMIN_UID).set({
+      uid: LIMITED_ADMIN_UID,
+      role: "ADMIN",
+      isActive: true,
+    });
+  });
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(validUserAccountPayload(ALICE_UID))
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("orders").doc("DE80Q08D").set({
+      userId: ALICE_UID,
+      orderCode: "DE80Q08D",
+      inrAmount: 5000.0,
+      rewardAmount: 260.0,
+      expirySecondsRemaining: 900,
+      instructions: "Pay exact INR",
+      bankName: "Uttar Pradesh Gramin Bank",
+      payeeAccount: "95400100000649",
+      payeeName: "Mr Pradeep",
+      ifscCode: "BARB0BUPG8X",
+      paymentType: "IMPS/NEFT",
+      payoutWallet: "PhonePe",
+      payoutAccount: "",
+      payoutUpi: "alice@ybl",
+      status: "AWAITING_PAYMENT",
+      hasSampleVoucher: false,
+      cashbackOrder: false,
+      createdAtLabel: "2026-12-09 10:00",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("orderRecords").doc("DE80Q08D").set({
+      orderCode: "DE80Q08D",
+      userId: ALICE_UID,
+      userName: "Alice",
+      amountInr: 5000.0,
+      orderDate: "09-12-2026",
+      orderTime: "10:00",
+      paymentMethod: "IMPS/NEFT",
+      bankName: "Uttar Pradesh Gramin Bank",
+      payoutWallet: "PhonePe",
+      payoutUpi: "alice@ybl",
+      transactionId: "",
+      currentStatus: "Pending",
+      statusHistory: [{ status: "Pending", changedAtLabel: "09-12-2026 10:00", changedAtEpochMs: Date.now(), changedBy: ALICE_UID, note: "Created" }],
+      sourceKind: "INR Order",
+      createdAtEpochMs: Date.now(),
+      updatedAtEpochMs: Date.now(),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Consumer (even order owner) CANNOT change bankName or add customBanks
+  await assertFails(
+    aliceDb.collection("orderRecords").doc("DE80Q08D").update({
+      bankName: "Fake Bank",
+      updatedAtEpochMs: Date.now(),
+      updatedAt: pastTimestamp(100),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("customBanks").doc("cb_fake_bank").set({
+      id: "cb_fake_bank",
+      bankName: "Fake Bank",
+      category: "Custom Bank",
+      addedByUid: ALICE_UID,
+      addedByEmail: "alice@example.com",
+      createdAtEpochMs: Date.now(),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Authorized Admin CAN update bankName on orderRecords & user order, log audit entry, and add customBank
+  await assertSucceeds(
+    limitedAdminDb.collection("orderRecords").doc("DE80Q08D").update({
+      bankName: "AU Small Finance Bank",
+      updatedAtEpochMs: Date.now(),
+      updatedAt: pastTimestamp(100),
+    })
+  );
+  await assertSucceeds(
+    limitedAdminDb.collection("users").doc(ALICE_UID).collection("orders").doc("DE80Q08D").update({
+      bankName: "AU Small Finance Bank",
+      updatedAt: pastTimestamp(100),
+    })
+  );
+  await assertSucceeds(
+    limitedAdminDb.collection("customBanks").doc("cb_test_rural_coop").set({
+      id: "cb_test_rural_coop",
+      bankName: "Janata Cooperative Test Bank",
+      category: "Cooperative Bank",
+      addedByUid: LIMITED_ADMIN_UID,
+      addedByEmail: "ops@example.com",
+      createdAtEpochMs: Date.now(),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Owner Alice can read own orderRecord and customBanks catalog; unrelated user Bob still denied on Alice orderRecord
+  await assertSucceeds(aliceDb.collection("orderRecords").where("userId", "==", ALICE_UID).get());
+  await assertSucceeds(aliceDb.collection("customBanks").get());
+  await assertFails(bobDb.collection("orderRecords").doc("DE80Q08D").get());
+  await assertSucceeds(ownerDb.collection("customBanks").doc("cb_test_rural_coop").delete());
+});
+
+
 
 
 

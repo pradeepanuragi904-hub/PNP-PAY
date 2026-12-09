@@ -96,6 +96,10 @@ class PnpFirestoreRepository(
 
   private fun rewardHistoryCol() = db.collection("rewardHistory")
 
+  private fun customBanksCol() = db.collection("customBanks")
+
+  private fun auditLogsCol() = db.collection("auditLogs")
+
   fun observeUserAccount(expectedUid: String): Flow<FirestoreSyncState<FirestoreUserAccount?>> = flow {
     val uid = requireUserId()
     require(uid == expectedUid) { "Authenticated UID mismatch" }
@@ -1979,6 +1983,149 @@ class PnpFirestoreRepository(
           emit(emptyList())
         }
     )
+  }
+
+  fun observeMyOrderRecords(expectedUid: String): Flow<List<AdminOrderSearchResult>> = flow {
+    val uid = requireUserId()
+    require(uid == expectedUid) { "Authenticated UID mismatch" }
+    emitAll(
+      orderRecordsCol()
+        .whereEqualTo("userId", uid)
+        .snapshots()
+        .map { snap ->
+          snap
+            .toObjects(
+              FirestoreOrderRecord::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            )
+            .map { it.toDomain() }
+        }
+        .catch { error ->
+          if (error is CancellationException) throw error
+          emit(emptyList())
+        }
+    )
+  }
+
+  fun observeCustomBanks(): Flow<List<com.example.model.CustomBankRecord>> = flow {
+    requireUserId()
+    emitAll(
+      customBanksCol()
+        .snapshots()
+        .map { snap ->
+          snap
+            .toObjects(
+              FirestoreCustomBank::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            )
+            .map { it.toDomain() }
+            .sortedBy { it.bankName.lowercase() }
+        }
+        .catch { error ->
+          if (error is CancellationException) throw error
+          emit(emptyList())
+        }
+    )
+  }
+
+  suspend fun adminUpdateOrderBankName(
+    summary: AdminOrderSearchResult,
+    oldBankName: String,
+    newBankName: String,
+    adminUid: String,
+    adminEmail: String,
+    createdAtLabel: String,
+    nowEpochMs: Long,
+    addAsCustomBank: Boolean,
+    customBankCategory: String = com.example.model.IndianBankCategory.CUSTOM.label,
+  ): Result<Unit> {
+    val code = OrderIdGenerator.normalize(summary.orderCode)
+    val cleanBank = newBankName.trim().take(120)
+    if (code.isEmpty() || cleanBank.length < 2) {
+      return Result.failure(IllegalArgumentException("Valid order code and bank name required."))
+    }
+    val docId = sanitizeFirestoreDocId(code)
+    val recordRef = orderRecordsCol().document(docId)
+    val auditId = sanitizeFirestoreDocId("bankchg_${docId}_$nowEpochMs")
+    return try {
+      requireUserId()
+      val updatedSummary =
+        summary.copy(
+          orderCode = docId,
+          bankName = cleanBank,
+          updatedAtEpochMs = nowEpochMs,
+        )
+      val snap = recordRef.get().await()
+      if (!snap.exists()) {
+        recordRef.set(FirestoreOrderRecord.toCreateMap(updatedSummary)).await()
+      } else {
+        recordRef.update(
+          mapOf(
+            "bankName" to cleanBank,
+            "updatedAtEpochMs" to nowEpochMs,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        ).await()
+      }
+
+      val targetUid = summary.userId.trim()
+      if (targetUid.isNotEmpty() && !targetUid.startsWith("PNP-")) {
+        val userOrderRef = ordersCol(targetUid).document(docId)
+        val userOrderSnap = runCatching { userOrderRef.get().await() }.getOrNull()
+        if (userOrderSnap?.exists() == true) {
+          userOrderRef.update(
+            mapOf(
+              "bankName" to cleanBank,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
+          ).await()
+        }
+      }
+
+      auditLogsCol().document(auditId).set(
+        mapOf(
+          "id" to auditId,
+          "actorUid" to adminUid.trim().take(128),
+          "actorEmail" to adminEmail.trim().take(160),
+          "action" to "UPDATE_ORDER_BANK",
+          "entityType" to "ORDER_BANK",
+          "entityId" to docId,
+          "orderCode" to docId,
+          "oldBankName" to oldBankName.trim().take(120),
+          "newBankName" to cleanBank,
+          "summary" to "Updated Bank Name for order $docId: ${oldBankName.ifBlank { "(unset)" }} -> $cleanBank",
+          "createdAt" to createdAtLabel.take(32),
+          "createdAtEpochMs" to nowEpochMs,
+        )
+      ).await()
+
+      if (addAsCustomBank) {
+        val bankSlug =
+          cleanBank.lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+            .take(64)
+            .ifBlank { "bank_$nowEpochMs" }
+        val bankDocId = sanitizeFirestoreDocId("cb_$bankSlug")
+        val customRecord =
+          com.example.model.CustomBankRecord(
+            id = bankDocId,
+            bankName = cleanBank,
+            category = customBankCategory.trim().ifBlank { com.example.model.IndianBankCategory.CUSTOM.label },
+            addedByUid = adminUid.trim(),
+            addedByEmail = adminEmail.trim(),
+            createdAtEpochMs = nowEpochMs,
+          )
+        customBanksCol().document(bankDocId).set(FirestoreCustomBank.toCreateMap(customRecord)).await()
+      }
+
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, recordRef.path)
+      Result.failure(e)
+    }
   }
 
   // --- Immutable Reward History Ledger (/rewardHistory/{rewardTxId}) ---

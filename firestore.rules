@@ -138,6 +138,7 @@ service cloud.firestore {
              data.hasSampleVoucher is bool &&
              data.cashbackOrder is bool &&
              isOptionalString(data, 'instructions', 500) &&
+             isOptionalString(data, 'bankName', 120) &&
              isOptionalString(data, 'payeeAccount', 64) &&
              isOptionalString(data, 'payeeName', 80) &&
              isOptionalString(data, 'ifscCode', 32) &&
@@ -367,7 +368,7 @@ service cloud.firestore {
                          ]) &&
                          incoming().keys().hasOnly([
                            'userId', 'orderCode', 'inrAmount', 'rewardAmount',
-                           'expirySecondsRemaining', 'instructions', 'payeeAccount', 'payeeName',
+                           'expirySecondsRemaining', 'instructions', 'bankName', 'payeeAccount', 'payeeName',
                            'ifscCode', 'paymentType', 'payoutWallet', 'payoutAccount', 'payoutUpi',
                            'status', 'voucherUri', 'hasSampleVoucher', 'cashbackOrder',
                            'createdAtLabel', 'paymentExpiresAtEpochMs',
@@ -387,35 +388,44 @@ service cloud.firestore {
                          incoming().inrAmount == existing().inrAmount &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         !(existing().status in ['COMPLETED', 'CANCELLED']) &&
                          (
-                           (isOwner(userId) &&
-                            isValidPnpOrder(incoming(), userId) &&
-                            (
-                              // Action 1: Edit ONLY payoutWallet (UPI app name) strictly before screenshot upload
-                              (!isOrderScreenshotLocked(existing()) &&
-                               incoming().diff(existing()).affectedKeys().hasOnly(['payoutWallet', 'updatedAt'])) ||
-                              // Action 2: Attach single screenshot once per Order ID and lock screenshot + payoutWallet
-                              (!isOrderScreenshotLocked(existing()) &&
-                               incoming().screenshotUploaded == true &&
-                               'voucherUri' in incoming() && incoming().voucherUri is string && incoming().voucherUri.size() > 0 &&
-                               incoming().diff(existing()).affectedKeys().hasOnly([
-                                 'voucherUri', 'hasSampleVoucher', 'screenshotUploaded',
-                                 'screenshotUploadedAtEpochMs', 'status', 'expirySecondsRemaining', 'updatedAt'
-                               ])) ||
-                              // Action 3: Submit for Review without modifying voucher or payout details
-                              (incoming().diff(existing()).affectedKeys().hasOnly([
-                                'hasSampleVoucher', 'status', 'expirySecondsRemaining', 'updatedAt'
-                              ])) ||
-                              // Action 4: Cancel or Expire Order
-                              (incoming().status == 'CANCELLED' &&
-                               incoming().diff(existing()).affectedKeys().hasOnly([
-                                 'status', 'expirySecondsRemaining', 'updatedAt'
-                               ]))
-                            )) ||
-                           // Action: Owner Admin ONLY may update order bank/payout details
-                           (isOwnerAdmin() &&
-                            incoming().diff(existing()).affectedKeys().hasOnly(['payeeAccount', 'payeeName', 'ifscCode', 'payoutWallet', 'payoutAccount', 'payoutUpi', 'updatedAt']))
+                           (
+                             !(existing().status in ['COMPLETED', 'CANCELLED']) &&
+                             (
+                               (isOwner(userId) &&
+                                isValidPnpOrder(incoming(), userId) &&
+                                (
+                                  // Action 1: Edit ONLY payoutWallet (UPI app name) strictly before screenshot upload
+                                  (!isOrderScreenshotLocked(existing()) &&
+                                   incoming().diff(existing()).affectedKeys().hasOnly(['payoutWallet', 'updatedAt'])) ||
+                                  // Action 2: Attach single screenshot once per Order ID and lock screenshot + payoutWallet
+                                  (!isOrderScreenshotLocked(existing()) &&
+                                   incoming().screenshotUploaded == true &&
+                                   'voucherUri' in incoming() && incoming().voucherUri is string && incoming().voucherUri.size() > 0 &&
+                                   incoming().diff(existing()).affectedKeys().hasOnly([
+                                     'voucherUri', 'hasSampleVoucher', 'screenshotUploaded',
+                                     'screenshotUploadedAtEpochMs', 'status', 'expirySecondsRemaining', 'updatedAt'
+                                   ])) ||
+                                  // Action 3: Submit for Review without modifying voucher or payout details
+                                  (incoming().diff(existing()).affectedKeys().hasOnly([
+                                    'hasSampleVoucher', 'status', 'expirySecondsRemaining', 'updatedAt'
+                                  ])) ||
+                                  // Action 4: Cancel or Expire Order
+                                  (incoming().status == 'CANCELLED' &&
+                                   incoming().diff(existing()).affectedKeys().hasOnly([
+                                     'status', 'expirySecondsRemaining', 'updatedAt'
+                                   ]))
+                                )) ||
+                               // Action: Owner Admin ONLY may update order bank/payout details
+                               (isOwnerAdmin() &&
+                                incoming().diff(existing()).affectedKeys().hasOnly(['payeeAccount', 'payeeName', 'ifscCode', 'payoutWallet', 'payoutAccount', 'payoutUpi', 'updatedAt']))
+                             )
+                           ) ||
+                           // Action: Authorized Admin ONLY may update order bankName without altering payeeAccount/payeeName/ifscCode
+                           (isAdmin() &&
+                            isOptionalString(incoming(), 'bankName', 120) &&
+                            incoming().bankName is string && incoming().bankName.size() >= 2 &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['bankName', 'updatedAt']))
                          );
 
         allow delete: if isOwner(userId) && isValidId(orderId);
@@ -1107,10 +1117,11 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'orderCode', 'userId', 'userName', 'amountInr', 'orderDate',
-                         'orderTime', 'paymentMethod', 'payoutWallet', 'payoutUpi',
+                         'orderTime', 'paymentMethod', 'bankName', 'payoutWallet', 'payoutUpi',
                          'transactionId', 'currentStatus', 'statusHistory', 'sourceKind',
                          'createdAtEpochMs', 'updatedAtEpochMs', 'createdAt', 'updatedAt'
                        ]) &&
+                       isOptionalString(incoming(), 'bankName', 120) &&
                        incoming().orderCode == orderCode &&
                        (incoming().userId == request.auth.uid || isAdmin()) &&
                        incoming().amountInr is number && incoming().amountInr >= 0 &&
@@ -1119,7 +1130,6 @@ service cloud.firestore {
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
 
       allow update: if isValidId(orderCode) &&
-                       (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)) &&
                        incoming().orderCode == existing().orderCode &&
                        incoming().userId == existing().userId &&
                        incoming().amountInr == existing().amountInr &&
@@ -1128,11 +1138,21 @@ service cloud.firestore {
                        incoming().statusHistory is list &&
                        incoming().statusHistory.size() >= existing().statusHistory.size() &&
                        incoming().statusHistory.size() <= 50 &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
-                         'currentStatus', 'statusHistory', 'transactionId',
-                         'payoutWallet', 'payoutUpi', 'paymentMethod',
-                         'updatedAtEpochMs', 'updatedAt'
-                       ]);
+                       (
+                         (isAdmin() &&
+                          isOptionalString(incoming(), 'bankName', 120) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'bankName', 'currentStatus', 'statusHistory', 'transactionId',
+                            'payoutWallet', 'payoutUpi', 'paymentMethod',
+                            'updatedAtEpochMs', 'updatedAt'
+                          ])) ||
+                         (isSignedIn() && existing().userId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'currentStatus', 'statusHistory', 'transactionId',
+                            'payoutWallet', 'payoutUpi', 'paymentMethod',
+                            'updatedAtEpochMs', 'updatedAt'
+                          ]))
+                       );
 
       allow delete: if false;
     }
@@ -1161,6 +1181,32 @@ service cloud.firestore {
                        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
 
       allow update, delete: if false;
+    }
+
+    // 27. Admin-Curated Custom Indian Banks (/customBanks/{bankId})
+    match /customBanks/{bankId} {
+      allow get, list: if isSignedIn();
+
+      allow create, update: if isAdmin() &&
+                               isValidId(bankId) &&
+                               incoming().keys().hasAll([
+                                 'id', 'bankName', 'category', 'addedByUid',
+                                 'addedByEmail', 'createdAtEpochMs', 'createdAt', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'id', 'bankName', 'category', 'addedByUid',
+                                 'addedByEmail', 'createdAtEpochMs', 'createdAt', 'updatedAt'
+                               ]) &&
+                               incoming().id == bankId &&
+                               incoming().bankName is string && incoming().bankName.size() >= 2 && incoming().bankName.size() <= 120 &&
+                               incoming().category is string && incoming().category.size() >= 2 && incoming().category.size() <= 64 &&
+                               incoming().addedByUid is string && incoming().addedByUid.size() <= 128 &&
+                               incoming().addedByEmail is string && incoming().addedByEmail.size() <= 160 &&
+                               incoming().createdAtEpochMs is int && incoming().createdAtEpochMs >= 0 &&
+                               incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                               incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow delete: if isOwnerAdmin();
     }
   }
 }

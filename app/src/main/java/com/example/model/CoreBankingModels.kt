@@ -312,6 +312,18 @@ data class AuditLogEntry(
   val summary: String,
   val createdAt: String,
   val createdAtEpochMs: Long,
+  val orderCode: String = "",
+  val oldBankName: String = "",
+  val newBankName: String = "",
+)
+
+data class CustomBankRecord(
+  val id: String,
+  val bankName: String,
+  val category: String = IndianBankCategory.CUSTOM.label,
+  val addedByUid: String = "",
+  val addedByEmail: String = "",
+  val createdAtEpochMs: Long = 0L,
 )
 
 data class PaymentProviderEvent(

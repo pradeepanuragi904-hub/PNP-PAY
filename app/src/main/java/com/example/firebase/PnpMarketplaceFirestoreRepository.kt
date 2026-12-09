@@ -773,6 +773,9 @@ class PnpMarketplaceFirestoreRepository(
       "summary" to a.summary,
       "createdAt" to a.createdAt,
       "createdAtEpochMs" to a.createdAtEpochMs,
+      "orderCode" to a.orderCode,
+      "oldBankName" to a.oldBankName,
+      "newBankName" to a.newBankName,
     )
 
   private fun decodeAudit(d: DocumentSnapshot): AuditLogEntry =
@@ -786,6 +789,9 @@ class PnpMarketplaceFirestoreRepository(
       summary = d.getString("summary").orEmpty(),
       createdAt = d.getString("createdAt").orEmpty(),
       createdAtEpochMs = d.getLong("createdAtEpochMs") ?: 0L,
+      orderCode = d.getString("orderCode").orEmpty(),
+      oldBankName = d.getString("oldBankName").orEmpty(),
+      newBankName = d.getString("newBankName").orEmpty(),
     )
 
   private fun encodeProviderEvent(e: PaymentProviderEvent): Map<String, Any> =

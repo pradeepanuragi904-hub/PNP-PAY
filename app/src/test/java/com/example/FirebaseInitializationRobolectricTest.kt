@@ -62,6 +62,10 @@ class FirebaseInitializationRobolectricTest {
     )
 
     assertTrue(isFirebaseConfigured(context))
+    assertEquals("gen-lang-client-0827302846", context.getString(R.string.project_id))
+    assertEquals("553758858584", context.getString(R.string.gcm_defaultSenderId))
+    assertTrue(context.getString(R.string.google_app_id).startsWith("1:553758858584:android:"))
+    assertTrue(context.getString(R.string.google_api_key).isNotBlank())
     assertEquals(
       "553758858584-kl56t6kk2fnm2ecf00784nvjcd4dldg2.apps.googleusercontent.com",
       context.getString(R.string.default_web_client_id),

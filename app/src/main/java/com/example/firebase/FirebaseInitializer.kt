@@ -77,7 +77,6 @@ object FirebaseInitializer {
       return try {
         val initialized =
           FirebaseApp.initializeApp(appCtx)
-            ?: FirebaseApp.initializeApp(appCtx, resourceOptions)
             ?: existingDefaultApp(appCtx)
 
         if (initialized == null) {
@@ -162,16 +161,16 @@ object FirebaseInitializer {
   private fun collectMissingResourceDiagnostics(context: Context): List<String> {
     val expected =
       listOf(
-        "google_app_id",
-        "google_api_key",
-        "project_id",
-        "gcm_defaultSenderId",
-        "default_web_client_id",
-        "firestore_database_id",
+        "google_app_id" to R.string.google_app_id,
+        "google_api_key" to R.string.google_api_key,
+        "project_id" to R.string.project_id,
+        "gcm_defaultSenderId" to R.string.gcm_defaultSenderId,
+        "default_web_client_id" to R.string.default_web_client_id,
+        "firestore_database_id" to R.string.firestore_database_id,
       )
-    return expected.filter { resName ->
-      val resId = context.resources.getIdentifier(resName, "string", context.packageName)
-      resId == 0 || runCatching { context.getString(resId).isBlank() }.getOrDefault(true)
+    return expected.mapNotNull { (resName, directId) ->
+      val value = runCatching { context.getString(directId) }.getOrNull()
+      if (value.isNullOrBlank()) resName else null
     }
   }
 

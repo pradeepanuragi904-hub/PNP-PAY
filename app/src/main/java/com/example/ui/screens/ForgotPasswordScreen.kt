@@ -118,6 +118,11 @@ fun ForgotPasswordScreen(
   }
 
   val normalizedMobile = AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
+  val isRecoveryOtpCooldownActive =
+    state.otpResendCooldownSeconds > 0L &&
+      state.otpPurpose == "PASSWORD_RESET" &&
+      normalizedMobile != null &&
+      state.otpTargetMobile == normalizedMobile
   val isOtpVerifiedForCurrentMobile =
     !state.forgotPasswordResetToken.isNullOrBlank() &&
       normalizedMobile != null &&
@@ -306,8 +311,9 @@ fun ForgotPasswordScreen(
               }
 
               AnimatedGreenButton(
-                text = "Send Recovery OTP",
+                text = if (state.otpSendingInProgress) "Sending OTP..." else "Send Recovery OTP",
                 testTag = "forgot_send_otp_button",
+                enabled = !state.otpSendingInProgress,
                 onClick = {
                   val fullMobile =
                     AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
@@ -400,6 +406,7 @@ fun ForgotPasswordScreen(
                       onShowMessage(msg)
                     }
                   },
+                  enabled = !state.otpSendingInProgress && !isRecoveryOtpCooldownActive,
                   shape = RoundedCornerShape(14.dp),
                   border = BorderStroke(1.2.dp, PnpGreen),
                   colors =
@@ -410,7 +417,13 @@ fun ForgotPasswordScreen(
                   contentPadding = PaddingValues(horizontal = 14.dp),
                   modifier = Modifier.height(54.dp).testTag("forgot_resend_otp_button"),
                 ) {
-                  Text("Resend OTP", style = MaterialTheme.typography.labelLarge)
+                  val resendLabel =
+                    when {
+                      state.otpSendingInProgress -> "Sending..."
+                      isRecoveryOtpCooldownActive -> "Resend (${state.otpResendCooldownSeconds}s)"
+                      else -> "Resend OTP"
+                    }
+                  Text(resendLabel, style = MaterialTheme.typography.labelLarge)
                 }
               }
 

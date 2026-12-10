@@ -26,6 +26,30 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isMatchedIdentity(data) {
+      return isSignedIn() && (
+        ('phone_number' in request.auth.token &&
+         'mobileNumber' in data && data.mobileNumber is string &&
+         data.mobileNumber.size() > 0 &&
+         request.auth.token.phone_number == data.mobileNumber) ||
+        ('email' in request.auth.token &&
+         'email_verified' in request.auth.token && request.auth.token.email_verified == true &&
+         'email' in data && data.email is string &&
+         data.email.size() > 0 &&
+         request.auth.token.email.lower() == data.email.lower())
+      );
+    }
+
+    function isLinkedParentReader(userId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/users/$(userId)) &&
+             (
+               ('linkedUids' in get(/databases/$(database)/documents/users/$(userId)).data &&
+                request.auth.uid in get(/databases/$(database)/documents/users/$(userId)).data.linkedUids) ||
+               isMatchedIdentity(get(/databases/$(database)/documents/users/$(userId)).data)
+             );
+    }
+
     function isOwnerEmail() {
       return isSignedIn() &&
              'email' in request.auth.token &&
@@ -121,6 +145,7 @@ service cloud.firestore {
              (!('accountFrozen' in data) || data.accountFrozen is bool) &&
              isOptionalNonNegativeNumber(data, 'reservedWithdrawalInr') &&
              isOptionalString(data, 'lastReferralBonusId', 128) &&
+             (!('linkedUids' in data) || (data.linkedUids is list && data.linkedUids.size() <= 20)) &&
              (!('claimedLifetimeRewards' in data) || (
                data.claimedLifetimeRewards is list &&
                data.claimedLifetimeRewards.size() <= 20 &&
@@ -217,6 +242,9 @@ service cloud.firestore {
              data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 40 &&
              data.upiId is string && data.upiId.size() >= 3 && data.upiId.size() <= 100 &&
              (!('verified' in data) || data.verified is bool) &&
+             (!('verificationStatus' in data) || data.verificationStatus in [
+               'NOT_VERIFIED', 'PENDING', 'VERIFIED', 'FAILED', 'REVERIFICATION_REQUIRED', 'SERVICE_UNAVAILABLE'
+             ]) &&
              (!('enabled' in data) || data.enabled is bool) &&
              isOptionalNonNegativeInt(data, 'verifiedAtEpochMs') &&
              isOptionalNonNegativeInt(data, 'verificationExpiresAtEpochMs') &&
@@ -242,7 +270,14 @@ service cloud.firestore {
 
     // 1. User Account Document (/users/{userId})
     match /users/{userId} {
-      allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+      allow get: if isValidId(userId) && (
+        isOwner(userId) ||
+        isAdmin() ||
+        (resource != null && (
+          ('linkedUids' in existing() && request.auth.uid in existing().linkedUids) ||
+          isMatchedIdentity(existing())
+        ))
+      );
       allow list: if isAdmin();
 
       allow create: if isOwner(userId) &&
@@ -263,25 +298,41 @@ service cloud.firestore {
                          'claimedDailyReward', 'claimedLifetimeRewards',
                          'registrationCashbackCredited', 'referredByUserId', 'referredByCode',
                          'role', 'accountFrozen', 'reservedWithdrawalInr', 'lastReferralBonusId',
-                         'createdAt', 'updatedAt'
+                         'linkedUids', 'createdAt', 'updatedAt'
                        ]) &&
-                       (!('role' in incoming()) || incoming().role == 'USER') &&
-                       (!('accountFrozen' in incoming()) || incoming().accountFrozen == false) &&
-                       (!('reservedWithdrawalInr' in incoming()) || incoming().reservedWithdrawalInr == 0) &&
                        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        isValidUserAccount(incoming(), userId) &&
                        (
                          // Either initialize at ₹0 without registration cashback
-                         (incoming().balanceInr == 0 &&
+                         ((!('role' in incoming()) || incoming().role == 'USER') &&
+                          (!('accountFrozen' in incoming()) || incoming().accountFrozen == false) &&
+                          (!('reservedWithdrawalInr' in incoming()) || incoming().reservedWithdrawalInr == 0) &&
+                          incoming().balanceInr == 0 &&
                           incoming().balanceUsdt == 0 &&
                           (!('registrationCashbackCredited' in incoming()) || incoming().registrationCashbackCredited == false)) ||
                          // Or atomically credit exact ₹200 registration cashback paired with immutable claim doc
-                         (incoming().balanceInr == 200 &&
+                         ((!('role' in incoming()) || incoming().role == 'USER') &&
+                          (!('accountFrozen' in incoming()) || incoming().accountFrozen == false) &&
+                          (!('reservedWithdrawalInr' in incoming()) || incoming().reservedWithdrawalInr == 0) &&
+                          incoming().balanceInr == 200 &&
                           incoming().balanceUsdt >= 1.74 && incoming().balanceUsdt <= 1.76 &&
                           incoming().registrationCashbackCredited == true &&
                           !exists(/databases/$(database)/documents/registrationCashbacks/$(userId)) &&
-                          existsAfter(/databases/$(database)/documents/registrationCashbacks/$(userId)))
+                          existsAfter(/databases/$(database)/documents/registrationCashbacks/$(userId))) ||
+                         // Or authorized cross-provider recovery cloning primary canonical doc at linkedUids[0]
+                         ('linkedUids' in incoming() &&
+                          incoming().linkedUids is list &&
+                          incoming().linkedUids.size() >= 2 &&
+                          incoming().linkedUids[0] is string &&
+                          incoming().linkedUids[0] != userId &&
+                          request.auth.uid in incoming().linkedUids &&
+                          exists(/databases/$(database)/documents/users/$(incoming().linkedUids[0])) &&
+                          isMatchedIdentity(get(/databases/$(database)/documents/users/$(incoming().linkedUids[0])).data) &&
+                          incoming().pnpAccountId == get(/databases/$(database)/documents/users/$(incoming().linkedUids[0])).data.pnpAccountId &&
+                          incoming().balanceInr == get(/databases/$(database)/documents/users/$(incoming().linkedUids[0])).data.balanceInr &&
+                          incoming().balanceUsdt == get(/databases/$(database)/documents/users/$(incoming().linkedUids[0])).data.balanceUsdt &&
+                          (!('role' in incoming()) || incoming().role == get(/databases/$(database)/documents/users/$(incoming().linkedUids[0])).data.role))
                        );
 
       allow update: if isValidId(userId) &&
@@ -295,6 +346,19 @@ service cloud.firestore {
                           incoming().registrationCashbackCredited == existing().registrationCashbackCredited)
                        ) &&
                        (
+                         ((isOwner(userId) ||
+                           (resource != null && (
+                             ('linkedUids' in existing() && request.auth.uid in existing().linkedUids) ||
+                             isMatchedIdentity(existing())
+                           ))) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'linkedUids', 'email', 'mobileNumber', 'updatedAt'
+                          ]) &&
+                          incoming().linkedUids is list && incoming().linkedUids.size() <= 20 &&
+                          (!('linkedUids' in existing()) || incoming().linkedUids.hasAll(existing().linkedUids)) &&
+                          request.auth.uid in incoming().linkedUids &&
+                          isOptionalString(incoming(), 'email', 160) &&
+                          isOptionalString(incoming(), 'mobileNumber', 32)) ||
                          (isOwner(userId) && (
                            // Action 1: Update Preferences & Avatar ONLY (payoutWallet/payoutAccount/payoutUpi are LOCKED)
                            (incoming().diff(existing()).affectedKeys().hasOnly([
@@ -356,8 +420,8 @@ service cloud.firestore {
 
       // 2. Orders Subcollection (/users/{userId}/orders/{orderId})
       match /orders/{orderId} {
-        allow get: if (isOwner(userId) || isAdmin()) && isValidId(orderId);
-        allow list: if isOwner(userId) || isAdmin();
+        allow get: if (isOwner(userId) || isAdmin() || isLinkedParentReader(userId)) && isValidId(orderId);
+        allow list: if isOwner(userId) || isAdmin() || isLinkedParentReader(userId);
 
         allow create: if isOwner(userId) &&
                          isValidId(orderId) &&
@@ -433,8 +497,8 @@ service cloud.firestore {
 
       // 3. USDT Deposits Subcollection (/users/{userId}/usdtDeposits/{depositId})
       match /usdtDeposits/{depositId} {
-        allow get: if (isOwner(userId) || isAdmin()) && isValidId(depositId);
-        allow list: if isOwner(userId) || isAdmin();
+        allow get: if (isOwner(userId) || isAdmin() || isLinkedParentReader(userId)) && isValidId(depositId);
+        allow list: if isOwner(userId) || isAdmin() || isLinkedParentReader(userId);
 
         allow create: if isOwner(userId) &&
                          isValidId(depositId) &&
@@ -505,8 +569,8 @@ service cloud.firestore {
 
       // 4. Withdrawals Subcollection (/users/{userId}/withdrawals/{withdrawalId})
       match /withdrawals/{withdrawalId} {
-        allow get: if (isOwner(userId) || isAdmin()) && isValidId(withdrawalId);
-        allow list: if isOwner(userId) || isAdmin();
+        allow get: if (isOwner(userId) || isAdmin() || isLinkedParentReader(userId)) && isValidId(withdrawalId);
+        allow list: if isOwner(userId) || isAdmin() || isLinkedParentReader(userId);
 
         allow create: if isOwner(userId) &&
                          isValidId(withdrawalId) &&
@@ -548,8 +612,8 @@ service cloud.firestore {
 
       // 5. Transactions Subcollection (/users/{userId}/transactions/{txId})
       match /transactions/{txId} {
-        allow get: if isOwner(userId) && isValidId(txId);
-        allow list: if isOwner(userId);
+        allow get: if (isOwner(userId) || isLinkedParentReader(userId)) && isValidId(txId);
+        allow list: if isOwner(userId) || isLinkedParentReader(userId);
 
         allow create: if isOwner(userId) &&
                          isValidId(txId) &&
@@ -585,8 +649,8 @@ service cloud.firestore {
 
       // 6. Saved UPI Accounts Subcollection (/users/{userId}/upiAccounts/{upiAccountId})
       match /upiAccounts/{upiAccountId} {
-        allow get: if isOwner(userId) && isValidId(upiAccountId);
-        allow list: if isOwner(userId);
+        allow get: if (isOwner(userId) || isLinkedParentReader(userId)) && isValidId(upiAccountId);
+        allow list: if isOwner(userId) || isLinkedParentReader(userId);
 
         allow create: if isOwner(userId) &&
                          isValidId(upiAccountId) &&
@@ -594,11 +658,12 @@ service cloud.firestore {
                            'userId', 'provider', 'upiId', 'createdAt', 'updatedAt'
                          ]) &&
                          incoming().keys().hasOnly([
-                           'userId', 'provider', 'upiId', 'verified', 'enabled',
+                           'userId', 'provider', 'upiId', 'verified', 'verificationStatus', 'enabled',
                            'verifiedAtEpochMs', 'verificationExpiresAtEpochMs',
                            'verificationProvider', 'verificationMessage', 'createdAt', 'updatedAt'
                          ]) &&
                          (!('verified' in incoming()) || incoming().verified == false) &&
+                         (!('verificationStatus' in incoming()) || incoming().verificationStatus in ['NOT_VERIFIED', 'PENDING', 'SERVICE_UNAVAILABLE', 'FAILED']) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          isValidSavedUpiAccount(incoming(), userId);
@@ -614,14 +679,16 @@ service cloud.firestore {
                               // Action 1: Toggle enabled flag only (verification state untouched)
                               (incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'updatedAt'])) ||
                               // Action 2: Edit provider or UPI ID (always resets verified to false)
-                              (incoming().diff(existing()).affectedKeys().hasOnly(['provider', 'upiId', 'verified', 'updatedAt']) &&
-                               incoming().verified == false) ||
+                              (incoming().diff(existing()).affectedKeys().hasOnly(['provider', 'upiId', 'verified', 'verificationStatus', 'updatedAt']) &&
+                               incoming().verified == false &&
+                               (!('verificationStatus' in incoming()) || incoming().verificationStatus == 'NOT_VERIFIED')) ||
                               // Action 3: Apply backend verification outcome with provider & expiry metadata
                               (incoming().diff(existing()).affectedKeys().hasOnly([
-                                'verified', 'enabled', 'verifiedAtEpochMs', 'verificationExpiresAtEpochMs',
+                                'verified', 'verificationStatus', 'enabled', 'verifiedAtEpochMs', 'verificationExpiresAtEpochMs',
                                 'verificationProvider', 'verificationMessage', 'updatedAt'
                               ]) &&
                                incoming().verified is bool &&
+                               (!('verificationStatus' in incoming()) || (incoming().verificationStatus == 'VERIFIED') == incoming().verified) &&
                                'verificationProvider' in incoming() && incoming().verificationProvider is string && incoming().verificationProvider.size() > 0 &&
                                (!incoming().verified || (
                                  'verifiedAtEpochMs' in incoming() && incoming().verifiedAtEpochMs is int &&
@@ -637,8 +704,8 @@ service cloud.firestore {
 
       // 6b. Saved USDT Wallets Subcollection (/users/{userId}/usdtWallets/{walletId})
       match /usdtWallets/{walletId} {
-        allow get: if isOwner(userId) && isValidId(walletId);
-        allow list: if isOwner(userId);
+        allow get: if (isOwner(userId) || isLinkedParentReader(userId)) && isValidId(walletId);
+        allow list: if isOwner(userId) || isLinkedParentReader(userId);
 
         allow create: if isOwner(userId) &&
                          isValidId(walletId) &&
@@ -727,12 +794,14 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'referrerUid', 'referrerPnpId', 'referrerCode',
+                         'referrerName', 'referrerNormalizedMobile',
                          'referredUid', 'referredPnpId', 'referredDisplayName',
-                         'referralDate', 'status', 'verifiedCumulativeDepositInr',
+                         'referredNormalizedMobile',
+                         'referralDate', 'referralType', 'status', 'verifiedCumulativeDepositInr',
                          'targetDepositInr', 'creditedDepositTxIds', 'bonusAmountInr',
                          'bonusCredited', 'attributionSource', 'apkDownloaded',
                          'suspiciousFlag', 'suspiciousReason', 'complianceVerified',
-                         'rejectionReason', 'createdAt', 'updatedAt'
+                         'rejectionReason', 'reviewHistory', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().referredUid == request.auth.uid &&
                        incoming().referrerUid is string && incoming().referrerUid.size() >= 1 &&
@@ -765,7 +834,7 @@ service cloud.firestore {
                           incoming().suspiciousFlag == existing().suspiciousFlag &&
                           incoming().complianceVerified == existing().complianceVerified &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
-                            'verifiedCumulativeDepositInr', 'creditedDepositTxIds', 'status', 'updatedAt'
+                            'verifiedCumulativeDepositInr', 'creditedDepositTxIds', 'status', 'reviewHistory', 'updatedAt'
                           ]) &&
                           incoming().verifiedCumulativeDepositInr > existing().verifiedCumulativeDepositInr &&
                           incoming().creditedDepositTxIds is list &&
@@ -787,7 +856,7 @@ service cloud.firestore {
                           incoming().status == 'BONUS_CREDITED' &&
                           incoming().bonusTransactionId == ('refbonus_' + referralId) &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
-                            'status', 'bonusCredited', 'bonusTransactionId', 'bonusCreditedAtEpochMs', 'updatedAt'
+                            'status', 'bonusCredited', 'bonusTransactionId', 'bonusCreditedAtEpochMs', 'reviewHistory', 'updatedAt'
                           ]) &&
                           existsAfter(/databases/$(database)/documents/referralBonusLedger/$(incoming().bonusTransactionId))) ||
                          // Action 3: Owner Admin compliance review (approve or reject)
@@ -798,7 +867,7 @@ service cloud.firestore {
                           incoming().status in ['PENDING_QUALIFICATION', 'QUALIFIED', 'REJECTED'] &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'status', 'suspiciousFlag', 'suspiciousReason', 'complianceVerified',
-                            'reviewedByAdminId', 'rejectionReason', 'updatedAt'
+                            'reviewedByAdminId', 'rejectionReason', 'reviewHistory', 'updatedAt'
                           ]))
                        );
 
@@ -1207,6 +1276,62 @@ service cloud.firestore {
                                incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
 
       allow delete: if isOwnerAdmin();
+    }
+
+    // 28. Verified Identity Recovery Links (/identityLinks/{linkId})
+    match /identityLinks/{linkId} {
+      allow get: if isSignedIn() && isValidId(linkId) && (
+        resource == null ||
+        request.auth.uid == existing().primaryUid ||
+        request.auth.uid in existing().linkedUids ||
+        (existing().identityType == 'mobile' && 'phone_number' in request.auth.token && request.auth.token.phone_number == existing().identityKey) ||
+        (existing().identityType == 'email' && 'email' in request.auth.token && 'email_verified' in request.auth.token && request.auth.token.email_verified == true && request.auth.token.email.lower() == existing().identityKey)
+      );
+      allow list: if false;
+
+      allow create: if isSignedIn() && isValidId(linkId) &&
+                       !exists(/databases/$(database)/documents/identityLinks/$(linkId)) &&
+                       incoming().keys().hasAll([
+                         'identityType', 'identityKey', 'primaryUid', 'pnpAccountId',
+                         'linkedUids', 'displayName', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'identityType', 'identityKey', 'primaryUid', 'pnpAccountId',
+                         'linkedUids', 'displayName', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().identityType in ['mobile', 'email'] &&
+                       incoming().identityKey is string && incoming().identityKey.size() >= 3 && incoming().identityKey.size() <= 160 &&
+                       incoming().primaryUid == request.auth.uid &&
+                       incoming().pnpAccountId is string && incoming().pnpAccountId.size() >= 1 && incoming().pnpAccountId.size() <= 64 &&
+                       incoming().linkedUids is list && incoming().linkedUids.size() >= 1 && incoming().linkedUids.size() <= 20 &&
+                       request.auth.uid in incoming().linkedUids &&
+                       incoming().displayName is string && incoming().displayName.size() <= 80 &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         (incoming().identityType == 'mobile' && 'phone_number' in request.auth.token && request.auth.token.phone_number == incoming().identityKey) ||
+                         (incoming().identityType == 'email' && 'email' in request.auth.token && 'email_verified' in request.auth.token && request.auth.token.email_verified == true && request.auth.token.email.lower() == incoming().identityKey)
+                       );
+
+      allow update: if isSignedIn() && isValidId(linkId) &&
+                       incoming().identityType == existing().identityType &&
+                       incoming().identityKey == existing().identityKey &&
+                       incoming().primaryUid == existing().primaryUid &&
+                       incoming().pnpAccountId == existing().pnpAccountId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['linkedUids', 'updatedAt']) &&
+                       incoming().linkedUids is list && incoming().linkedUids.size() <= 20 &&
+                       incoming().linkedUids.hasAll(existing().linkedUids) &&
+                       request.auth.uid in incoming().linkedUids &&
+                       (
+                         request.auth.uid == existing().primaryUid ||
+                         request.auth.uid in existing().linkedUids ||
+                         (existing().identityType == 'mobile' && 'phone_number' in request.auth.token && request.auth.token.phone_number == existing().identityKey) ||
+                         (existing().identityType == 'email' && 'email' in request.auth.token && 'email_verified' in request.auth.token && request.auth.token.email_verified == true && request.auth.token.email.lower() == existing().identityKey)
+                       );
+
+      allow delete: if false;
     }
   }
 }

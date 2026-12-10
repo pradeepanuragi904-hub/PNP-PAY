@@ -76,6 +76,7 @@ data class FirestoreUserAccount(
   val accountFrozen: Boolean = false,
   val reservedWithdrawalInr: Double = 0.0,
   val lastReferralBonusId: String? = null,
+  val linkedUids: List<String> = emptyList(),
   val createdAt: Timestamp? = null,
   val updatedAt: Timestamp? = null,
 ) {
@@ -114,9 +115,57 @@ data class FirestoreUserAccount(
       "claimedDailyReward" to claimedDailyReward,
       "claimedLifetimeRewards" to claimedLifetimeRewards.take(20),
       "registrationCashbackCredited" to registrationCashbackCredited,
+      "linkedUids" to linkedUids.distinct().take(20),
       "createdAt" to FieldValue.serverTimestamp(),
       "updatedAt" to FieldValue.serverTimestamp(),
     ).filterValues { it != null }.mapValues { it.value!! }
+}
+
+class IdentityConflictException(message: String) : IllegalStateException(message)
+
+fun identityLinkDocId(identityType: String, normalizedValue: String): String {
+  val cleanType = identityType.trim().lowercase().replace(Regex("[^a-z0-9]"), "")
+  val cleanVal = normalizedValue.trim().lowercase()
+  val digest =
+    java.security.MessageDigest.getInstance("SHA-256")
+      .digest("$cleanType:$cleanVal".toByteArray(Charsets.UTF_8))
+      .joinToString("") { "%02x".format(it) }
+  return "${cleanType}_${digest.take(40)}"
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreIdentityLink(
+  @DocumentId val id: String = "",
+  val identityType: String = "",
+  val identityKey: String = "",
+  val primaryUid: String = "",
+  val pnpAccountId: String = "",
+  val linkedUids: List<String> = emptyList(),
+  val displayName: String = "",
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
+) {
+  companion object {
+    fun toCreateMap(
+      identityType: String,
+      identityKey: String,
+      primaryUid: String,
+      pnpAccountId: String,
+      linkedUids: List<String>,
+      displayName: String,
+    ): Map<String, Any> =
+      linkedMapOf(
+        "identityType" to identityType.trim().lowercase().take(16),
+        "identityKey" to identityKey.trim().lowercase().take(160),
+        "primaryUid" to primaryUid.trim().take(128),
+        "pnpAccountId" to pnpAccountId.trim().take(64),
+        "linkedUids" to linkedUids.distinct().take(20),
+        "displayName" to displayName.trim().take(80).ifEmpty { "PNP Member" },
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )
+  }
 }
 
 object FirestoreRegistrationCashback {
@@ -457,6 +506,7 @@ data class FirestoreUpiAccount(
   val upiId: String = "",
   val verified: Boolean = false,
   val enabled: Boolean = true,
+  val verificationStatus: String = "",
   val verifiedAtEpochMs: Long? = null,
   val verificationExpiresAtEpochMs: Long? = null,
   val verificationProvider: String = "",
@@ -471,6 +521,10 @@ data class FirestoreUpiAccount(
           it.id.equals(provider, ignoreCase = true) ||
           it.name.equals(provider, ignoreCase = true)
       } ?: UpiProvider.PHONEPE
+    val defaultStatus =
+      if (verified) com.example.model.UpiVerificationStatus.VERIFIED
+      else com.example.model.UpiVerificationStatus.NOT_VERIFIED
+    val parsedStatus = safeEnumValue(verificationStatus, defaultStatus)
     return UpiAccount(
       id = id,
       provider = matchedProvider,
@@ -481,6 +535,7 @@ data class FirestoreUpiAccount(
       verificationExpiresAtEpochMs = verificationExpiresAtEpochMs,
       verificationProvider = verificationProvider,
       verificationMessage = verificationMessage,
+      verificationStatus = parsedStatus,
     )
   }
 
@@ -492,6 +547,7 @@ data class FirestoreUpiAccount(
         "upiId" to account.upiId.trim().take(100),
         "verified" to account.isVerified,
         "enabled" to account.isEnabled,
+        "verificationStatus" to account.resolvedVerificationStatus().name,
         "verifiedAtEpochMs" to account.verifiedAtEpochMs,
         "verificationExpiresAtEpochMs" to account.verificationExpiresAtEpochMs,
         "verificationProvider" to account.verificationProvider.take(64),
@@ -538,10 +594,14 @@ data class FirestoreReferral(
   val referrerUid: String = "",
   val referrerPnpId: String = "",
   val referrerCode: String = "",
+  val referrerName: String = "",
+  val referrerNormalizedMobile: String = "",
   val referredUid: String = "",
   val referredPnpId: String = "",
   val referredDisplayName: String = "",
+  val referredNormalizedMobile: String = "",
   val referralDate: String = "",
+  val referralType: String = "Deposit Qualification (₹10,000 -> ₹400)",
   val status: String = com.example.model.ReferralStatus.PENDING_QUALIFICATION.name,
   val verifiedCumulativeDepositInr: Double = 0.0,
   val targetDepositInr: Double = com.example.model.REFERRAL_DEPOSIT_TARGET_INR,
@@ -557,21 +617,37 @@ data class FirestoreReferral(
   val complianceVerified: Boolean = true,
   val reviewedByAdminId: String? = null,
   val rejectionReason: String = "",
+  val reviewHistory: List<Map<String, Any>> = emptyList(),
   val createdAt: Timestamp? = null,
   val updatedAt: Timestamp? = null,
 ) {
   fun toDomain(): com.example.model.ReferralRecord {
     val createdMs = createdAt?.toDate()?.time ?: 0L
     val updatedMs = updatedAt?.toDate()?.time ?: createdMs
+    val parsedHistory =
+      reviewHistory.mapNotNull { entry ->
+        val action = entry["action"] as? String ?: return@mapNotNull null
+        com.example.model.ReferralReviewHistoryEntry(
+          action = action,
+          actorEmail = (entry["actorEmail"] as? String).orEmpty(),
+          note = (entry["note"] as? String).orEmpty(),
+          timestampLabel = (entry["timestampLabel"] as? String).orEmpty(),
+          timestampEpochMs = (entry["timestampEpochMs"] as? Number)?.toLong() ?: 0L,
+        )
+      }
     return com.example.model.ReferralRecord(
       referralId = id.ifBlank { "ref_$referredUid" },
       referrerUserId = referrerPnpId.ifBlank { referrerUid },
       referrerCode = referrerCode,
+      referrerName = referrerName,
+      referrerNormalizedMobile = referrerNormalizedMobile,
       referredUserId = referredPnpId.ifBlank { referredUid },
       referredDisplayName = referredDisplayName,
+      referredNormalizedMobile = referredNormalizedMobile,
       referralDate = referralDate,
       createdAtEpochMs = createdMs,
       updatedAtEpochMs = updatedMs,
+      referralType = referralType.ifBlank { "Deposit Qualification (₹10,000 -> ₹400)" },
       status = safeEnumValue(status, com.example.model.ReferralStatus.PENDING_QUALIFICATION),
       verifiedCumulativeDepositInr = verifiedCumulativeDepositInr,
       targetDepositInr = targetDepositInr,
@@ -591,29 +667,54 @@ data class FirestoreReferral(
       complianceVerified = complianceVerified,
       reviewedByAdminId = reviewedByAdminId,
       rejectionReason = rejectionReason,
+      reviewHistory = parsedHistory,
     )
   }
 
   companion object {
+    fun reviewHistoryEntryMap(
+      action: String,
+      actorEmail: String,
+      note: String,
+      timestampLabel: String,
+      timestampEpochMs: Long = System.currentTimeMillis(),
+    ): Map<String, Any> =
+      linkedMapOf(
+        "action" to action.take(80),
+        "actorEmail" to actorEmail.take(160),
+        "note" to note.take(240),
+        "timestampLabel" to timestampLabel.take(32),
+        "timestampEpochMs" to timestampEpochMs,
+      )
+
     fun toCreateMap(
       referrerUid: String,
       referrerPnpId: String,
       referrerCode: String,
+      referrerName: String = "",
+      referrerNormalizedMobile: String = "",
       referredUid: String,
       referredPnpId: String,
       referredDisplayName: String,
+      referredNormalizedMobile: String = "",
       referralDate: String,
       attributionSource: com.example.model.ReferralAttributionSource,
       apkDownloaded: Boolean,
+      referralType: String = "Deposit Qualification (₹10,000 -> ₹400)",
+      reviewHistory: List<Map<String, Any>> = emptyList(),
     ): Map<String, Any> =
       linkedMapOf<String, Any>(
         "referrerUid" to referrerUid,
         "referrerPnpId" to referrerPnpId.take(64),
         "referrerCode" to referrerCode.take(64),
+        "referrerName" to referrerName.trim().take(80),
+        "referrerNormalizedMobile" to referrerNormalizedMobile.trim().take(32),
         "referredUid" to referredUid,
         "referredPnpId" to referredPnpId.take(64),
         "referredDisplayName" to referredDisplayName.trim().take(80).ifEmpty { "PNP User" },
+        "referredNormalizedMobile" to referredNormalizedMobile.trim().take(32),
         "referralDate" to referralDate.take(32),
+        "referralType" to referralType.take(80),
         "status" to com.example.model.ReferralStatus.PENDING_QUALIFICATION.name,
         "verifiedCumulativeDepositInr" to 0.0,
         "targetDepositInr" to com.example.model.REFERRAL_DEPOSIT_TARGET_INR,
@@ -626,6 +727,7 @@ data class FirestoreReferral(
         "suspiciousReason" to "",
         "complianceVerified" to true,
         "rejectionReason" to "",
+        "reviewHistory" to reviewHistory,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp(),
       )

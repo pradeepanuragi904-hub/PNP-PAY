@@ -802,6 +802,15 @@ enum class UpiProvider(
   ),
 }
 
+enum class UpiVerificationStatus(val label: String) {
+  NOT_VERIFIED("Not Verified"),
+  PENDING("Pending"),
+  VERIFIED("Verified"),
+  FAILED("Failed"),
+  REVERIFICATION_REQUIRED("Re-verification Required"),
+  SERVICE_UNAVAILABLE("Service Unavailable"),
+}
+
 data class UpiAccount(
   val id: String,
   val provider: UpiProvider,
@@ -812,9 +821,21 @@ data class UpiAccount(
   val verificationExpiresAtEpochMs: Long? = null,
   val verificationProvider: String = "",
   val verificationMessage: String = "",
+  val verificationStatus: UpiVerificationStatus =
+    if (isVerified) UpiVerificationStatus.VERIFIED else UpiVerificationStatus.NOT_VERIFIED,
 ) {
   fun isExpired(nowEpochMs: Long = System.currentTimeMillis()): Boolean =
-    verificationExpiresAtEpochMs != null && verificationExpiresAtEpochMs <= nowEpochMs
+    verificationExpiresAtEpochMs != null &&
+      verificationExpiresAtEpochMs > 0L &&
+      verificationExpiresAtEpochMs <= nowEpochMs
+
+  fun resolvedVerificationStatus(nowEpochMs: Long = System.currentTimeMillis()): UpiVerificationStatus =
+    when {
+      isExpired(nowEpochMs) -> UpiVerificationStatus.REVERIFICATION_REQUIRED
+      isVerified -> UpiVerificationStatus.VERIFIED
+      verificationStatus == UpiVerificationStatus.VERIFIED -> UpiVerificationStatus.NOT_VERIFIED
+      else -> verificationStatus
+    }
 
   fun isActiveAndVerified(nowEpochMs: Long = System.currentTimeMillis()): Boolean =
     isEnabled && isVerified && !isExpired(nowEpochMs)
@@ -1197,6 +1218,9 @@ data class PnpUiState(
   val userDirectory: List<PlatformUserDirectoryEntry> = emptyList(),
   val customBankNames: List<String> = emptyList(),
   val isOnline: Boolean = true,
+  val authLoading: Boolean = false,
+  val authErrorMessage: String? = null,
+  val otpSendingInProgress: Boolean = false,
 ) {
   val activeOrder: DemoOrder?
     get() = orders.getOrNull(activeOrderIndex) ?: orders.firstOrNull()
@@ -1264,16 +1288,27 @@ data class PendingReferralAttribution(
   val rawUri: String = "",
 )
 
+data class ReferralReviewHistoryEntry(
+  val action: String,
+  val actorEmail: String = "",
+  val note: String = "",
+  val timestampLabel: String = "",
+  val timestampEpochMs: Long = 0L,
+)
+
 data class ReferralRecord(
   val referralId: String,
   val referrerUserId: String,
   val referrerCode: String,
+  val referrerName: String = "",
+  val referrerNormalizedMobile: String = "",
   val referredUserId: String,
   val referredDisplayName: String,
   val referredNormalizedMobile: String = "",
   val referralDate: String,
   val createdAtEpochMs: Long,
   val updatedAtEpochMs: Long,
+  val referralType: String = "Deposit Qualification (₹10,000 -> ₹400)",
   val status: ReferralStatus = ReferralStatus.PENDING_QUALIFICATION,
   val verifiedCumulativeDepositInr: Double = 0.0,
   val targetDepositInr: Double = REFERRAL_DEPOSIT_TARGET_INR,
@@ -1289,6 +1324,7 @@ data class ReferralRecord(
   val complianceVerified: Boolean = true,
   val reviewedByAdminId: String? = null,
   val rejectionReason: String = "",
+  val reviewHistory: List<ReferralReviewHistoryEntry> = emptyList(),
 ) {
   val remainingDepositInr: Double
     get() = computeReferralRemainingDepositInr(verifiedCumulativeDepositInr, targetDepositInr)
@@ -1685,10 +1721,15 @@ fun resolveVerifiedUserPayoutDetails(
     primaryBank?.accountNumber?.trim()?.takeIf { it.isNotEmpty() } ?: cleanProfileAccount
 
   val activeUpiAccount =
-    state.upiAccounts.firstOrNull { it.isEnabled && sanitizeOrderUpiId(it.upiId).isNotEmpty() }
+    state.upiAccounts.firstOrNull {
+      it.isActiveAndVerified(nowMs) && sanitizeOrderUpiId(it.upiId).isNotEmpty()
+    }
   val activeUpiDetail =
     state.upiDetails.firstOrNull {
-      activeUid.isNotBlank() && it.userId == activeUid && it.isEnabled && sanitizeOrderUpiId(it.upiId).isNotEmpty()
+      activeUid.isNotBlank() &&
+        it.userId == activeUid &&
+        it.isActiveAndVerified(nowMs) &&
+        sanitizeOrderUpiId(it.upiId).isNotEmpty()
     }
   val hasAnyUpiRecords =
     state.upiAccounts.isNotEmpty() ||
@@ -1807,7 +1848,7 @@ fun resolveEnabledWithdrawalWallet(
   val activeUid = state.activeUserId.ifBlank { state.profile.userId }
   val enabledUpiAccount =
     state.upiAccounts
-      .filter { it.isEnabled && sanitizeOrderUpiId(it.upiId).isNotEmpty() }
+      .filter { it.isActiveAndVerified(nowMs) && sanitizeOrderUpiId(it.upiId).isNotEmpty() }
       .firstOrNull()
   if (enabledUpiAccount != null) {
     return EnabledWithdrawalWallet(
@@ -1821,7 +1862,7 @@ fun resolveEnabledWithdrawalWallet(
       .filter {
         activeUid.isNotBlank() &&
           it.userId == activeUid &&
-          it.isEnabled &&
+          it.isActiveAndVerified(nowMs) &&
           sanitizeOrderUpiId(it.upiId).isNotEmpty()
       }
       .firstOrNull()

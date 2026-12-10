@@ -158,6 +158,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import kotlin.math.roundToInt
+import com.example.firebase.IdentityConflictException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -168,6 +169,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.tasks.await
 
 class PnpPayViewModel(
   private val prefsRepository: PnpPreferencesRepository? = null,
@@ -196,6 +198,9 @@ class PnpPayViewModel(
           else InMemoryAuthDatabaseBackend(),
         smsGateway = UnconfiguredSmsOtpGateway(),
         backendBaseUrl = BuildConfig.AUTH_API_BASE_URL,
+        idTokenProvider = {
+          runCatching { currentFirebaseAuth()?.currentUser?.getIdToken(false)?.await()?.token }.getOrNull()
+        },
       )
 
   private fun currentFirebaseAuth(): FirebaseAuth? =
@@ -218,6 +223,7 @@ class PnpPayViewModel(
     )
   val uiState: StateFlow<PnpUiState> = _uiState.asStateFlow()
   private val idSeq = java.util.concurrent.atomic.AtomicLong(1L)
+  private val authSyncMutex = Mutex()
   private val pointsMutex = Mutex()
   private val redemptionMutex = Mutex()
   private val withdrawalMutex = Mutex()
@@ -337,20 +343,53 @@ class PnpPayViewModel(
     if (preferredSeedSnapshot == null && pendingExternalPhoneFlowMobile != null) return
     if (
       activeFirebaseUid == user.uid &&
-        firestoreSyncJob?.isActive == true &&
+        (firestoreSyncJob?.isActive == true || _uiState.value.authLoading) &&
         preferredSeedSnapshot == null
     ) {
       return
     }
 
-    detachFirebaseListeners()
+    firestoreSyncJob =
+      viewModelScope.launch {
+        authenticateFirebaseUserInternal(
+          repo = repo,
+          user = user,
+          preferredSeedSnapshot = preferredSeedSnapshot,
+        )
+      }
+  }
+
+  private suspend fun authenticateFirebaseUserInternal(
+    repo: PnpFirestoreRepository,
+    user: FirebaseUser,
+    preferredSeedSnapshot: AccountSnapshot? = null,
+  ): Result<FirestoreUserAccount> = authSyncMutex.withLock {
+    val currentUid = currentFirebaseAuth()?.currentUser?.uid
+    if (currentUid != user.uid) {
+      return@withLock Result.failure(IllegalStateException("Authenticated Firebase session changed."))
+    }
+    if (activeFirebaseUid == user.uid && _uiState.value.isAuthenticated && preferredSeedSnapshot == null) {
+      val currentProfile = _uiState.value.profile
+      return@withLock Result.success(
+        FirestoreUserAccount(
+          uid = user.uid,
+          displayName = currentProfile.displayName,
+          email = user.email,
+          mobileNumber = _uiState.value.registeredMobile.takeIf { it.isNotBlank() },
+          pnpAccountId = currentProfile.userId,
+        )
+      )
+    }
+
     activeFirebaseUid = user.uid
+    _uiState.update { it.copy(authLoading = true, authErrorMessage = null, adminEmail = user.email) }
 
     val seedDisplayName =
       user.displayName?.trim()?.takeIf { it.isNotEmpty() }
         ?: user.email?.substringBefore('@')?.takeIf { it.isNotBlank() }
         ?: "PNP Member"
     val isPrimaryAdmin = user.email?.equals(PRIMARY_ADMIN_EMAIL, ignoreCase = true) == true
+    val generatedPnpId = AuthCrypto.generatePermanentUserId()
     val baseSeed =
       preferredSeedSnapshot
         ?: com.example.data.DefaultAccountProvisioner.createNewAccountSnapshot(
@@ -360,101 +399,126 @@ class PnpPayViewModel(
           referralCode = "",
           nowEpochMs = nowMillis(),
           grantRegistrationCashback = false,
-        )
+        ).let { snap ->
+          snap.copy(profile = snap.profile.copy(userId = generatedPnpId))
+        }
     val seedSnapshot =
       if (isPrimaryAdmin) baseSeed.copy(role = AccountRole.OWNER) else baseSeed
-    applyAccountSnapshot(seedSnapshot)
-    _uiState.update { it.copy(adminEmail = user.email) }
 
-    firestoreSyncJob =
-      viewModelScope.launch {
-        prefsRepository?.saveActiveSession(user.uid, true)
-        val resolvedSeed =
-          if (preferredSeedSnapshot == null && !user.phoneNumber.isNullOrBlank()) {
-            val localByPhone = authService.getAccountSnapshotByMobile(user.phoneNumber!!)
-            if (localByPhone != null) {
-              val merged =
-                if (isPrimaryAdmin) localByPhone.copy(role = AccountRole.OWNER) else localByPhone
-              applyAccountSnapshot(merged)
-              merged
-            } else {
-              seedSnapshot
-            }
-          } else {
-            seedSnapshot
-          }
-        val initResult = repo.ensureUserAccountInitialized(resolvedSeed, user.email)
-        if (initResult.isFailure) {
-          val err = initResult.exceptionOrNull()
-          Log.e("Auth", "Firestore user initialization failed for uid=${user.uid}", err)
-          activeFirebaseUid = null
+    val resolvedSeed =
+      if (preferredSeedSnapshot == null && !user.phoneNumber.isNullOrBlank()) {
+        val localByPhone = authService.getAccountSnapshotByMobile(user.phoneNumber!!)
+        if (localByPhone != null) {
+          if (isPrimaryAdmin) localByPhone.copy(role = AccountRole.OWNER) else localByPhone
+        } else {
+          seedSnapshot
         }
-        val cloudAccount = initResult.getOrNull()
-        if (cloudAccount != null) {
-          applyFirestoreAccount(cloudAccount)
-          val publishedCode =
-            repo.ensureUniqueReferralCodePublished(
-              invitationCode = cloudAccount.invitationCode,
-              pnpAccountId = cloudAccount.pnpAccountId,
-              displayName = cloudAccount.displayName,
-            ).getOrNull()
-          if (!publishedCode.isNullOrBlank() && publishedCode != cloudAccount.invitationCode) {
-            _uiState.update { st ->
-              st.copy(
-                profile =
-                  st.profile.copy(
-                    invitationCode = publishedCode,
-                    invitationLink = normalizeInvitationLink(st.profile.invitationLink),
-                  )
-              )
-            }
-          }
-          val pendingAttr = _uiState.value.pendingReferralAttribution
-          if (pendingAttr != null &&
-            pendingAttr.referralCode.isNotBlank() &&
-            cloudAccount.referredByUserId.isBlank()
-          ) {
-            val linked =
-              repo.linkReferralByCode(
-                rawReferralCode = pendingAttr.referralCode,
-                referredPnpId = cloudAccount.pnpAccountId.ifBlank { user.uid },
-                referredDisplayName = cloudAccount.displayName.ifBlank { seedDisplayName },
-                referralDate = currentTimestampLabel(),
-                attributionSource = pendingAttr.source,
-                apkDownloaded = pendingAttr.apkDownloaded,
-              )
-            linked.getOrNull()?.let { rec ->
-              repo.markUserReferredBy(
-                referrerUid = rec.referrerUserId,
-                referrerCode = rec.referrerCode,
-              )
-              _uiState.update {
-                it.copy(
-                  pendingReferralAttribution = null,
-                  showReferralLandingOnOpen = false,
-                )
-              }
-              prefsRepository?.savePendingReferralAttribution(null)
-            }
-          }
-        }
+      } else {
+        seedSnapshot
+      }
 
-        val mRepo = marketplaceRepo
-        val resolvedAdminRole = mRepo?.resolveAdminRole(user.uid)
-        val effectiveRole =
-          when {
-            isPrimaryAdmin || resolvedAdminRole == AccountRole.OWNER -> AccountRole.OWNER
-            resolvedAdminRole == AccountRole.ADMIN -> AccountRole.ADMIN
-            else -> AccountRole.USER
-          }
-        val isAdmin = effectiveRole == AccountRole.OWNER || effectiveRole == AccountRole.ADMIN
-        _uiState.update { cur ->
-          cur.copy(
-            accountRole = effectiveRole,
-            adminEmail = if (isAdmin) (user.email ?: if (effectiveRole == AccountRole.OWNER) PRIMARY_ADMIN_EMAIL else null) else null,
+    val idToken = runCatching { user.getIdToken(false).await()?.token }.getOrNull()
+    val initResult =
+      repo.resolveOrRecoverUserAccount(
+        snapshot = resolvedSeed,
+        email = user.email,
+        backendBaseUrl = BuildConfig.AUTH_API_BASE_URL,
+        idToken = idToken,
+      )
+    if (initResult.isFailure) {
+      val err = initResult.exceptionOrNull() ?: IllegalStateException("Unable to load PNP Pay cloud account.")
+      Log.e("Auth", "Firestore user resolution/recovery failed for uid=${user.uid}", err)
+      activeFirebaseUid = null
+      val friendlyError =
+        when (err) {
+          is IdentityConflictException -> err.message ?: "Account identity conflict detected."
+          else ->
+            "Cloud sign-in could not complete for this account: ${err.localizedMessage ?: "Please check your connection and retry."}"
+        }
+      prefsRepository?.saveActiveSession(null, false)
+      _uiState.update {
+        it.copy(
+          isAuthenticated = false,
+          authLoading = false,
+          authErrorMessage = friendlyError,
+        )
+      }
+      if (err is IdentityConflictException) {
+        runCatching { currentFirebaseAuth()?.signOut() }
+      }
+      return@withLock Result.failure(err)
+    }
+
+    val cloudAccount = initResult.getOrThrow()
+    prefsRepository?.saveActiveSession(user.uid, true)
+    applyFirestoreAccount(cloudAccount)
+    _uiState.update { it.copy(authLoading = false, authErrorMessage = null) }
+
+    val publishedCode =
+      repo.ensureUniqueReferralCodePublished(
+        invitationCode = cloudAccount.invitationCode,
+        pnpAccountId = cloudAccount.pnpAccountId,
+        displayName = cloudAccount.displayName,
+      ).getOrNull()
+    if (!publishedCode.isNullOrBlank() && publishedCode != cloudAccount.invitationCode) {
+      _uiState.update { st ->
+        st.copy(
+          profile =
+            st.profile.copy(
+              invitationCode = publishedCode,
+              invitationLink = normalizeInvitationLink(st.profile.invitationLink),
+            )
+        )
+      }
+    }
+    val pendingAttr = _uiState.value.pendingReferralAttribution
+    if (pendingAttr != null &&
+      pendingAttr.referralCode.isNotBlank() &&
+      cloudAccount.referredByUserId.isBlank()
+    ) {
+      val linked =
+        repo.linkReferralByCode(
+          rawReferralCode = pendingAttr.referralCode,
+          referredPnpId = cloudAccount.pnpAccountId.ifBlank { user.uid },
+          referredDisplayName = cloudAccount.displayName.ifBlank { seedDisplayName },
+          referralDate = currentTimestampLabel(),
+          attributionSource = pendingAttr.source,
+          apkDownloaded = pendingAttr.apkDownloaded,
+        )
+      linked.getOrNull()?.let { rec ->
+        repo.markUserReferredBy(
+          referrerUid = rec.referrerUserId,
+          referrerCode = rec.referrerCode,
+        )
+        _uiState.update {
+          it.copy(
+            pendingReferralAttribution = null,
+            showReferralLandingOnOpen = false,
           )
         }
+        prefsRepository?.savePendingReferralAttribution(null)
+      }
+    }
 
+    val mRepo = marketplaceRepo
+    val resolvedAdminRole = mRepo?.resolveAdminRole(user.uid)
+    val effectiveRole =
+      when {
+        isPrimaryAdmin || resolvedAdminRole == AccountRole.OWNER -> AccountRole.OWNER
+        resolvedAdminRole == AccountRole.ADMIN -> AccountRole.ADMIN
+        else -> AccountRole.USER
+      }
+    val isAdmin = effectiveRole == AccountRole.OWNER || effectiveRole == AccountRole.ADMIN
+    _uiState.update { cur ->
+      cur.copy(
+        accountRole = effectiveRole,
+        adminEmail = if (isAdmin) (user.email ?: if (effectiveRole == AccountRole.OWNER) PRIMARY_ADMIN_EMAIL else null) else null,
+      )
+    }
+
+    val scope = viewModelScope
+    firestoreSyncJob =
+      scope.launch {
         launch {
           repo.observeUserAccount(user.uid).collect { syncState ->
             if (syncState is FirestoreSyncState.Success && syncState.data != null) {
@@ -695,6 +759,7 @@ class PnpPayViewModel(
           }
         }
       }
+    return@withLock Result.success(cloudAccount)
   }
 
   private fun applyFirestoreAccount(doc: FirestoreUserAccount) {
@@ -1040,25 +1105,50 @@ class PnpPayViewModel(
       while (true) {
         delay(1000L)
         val snapshot = _uiState.value
-        val hasActive =
+        val hasActiveOrders =
           snapshot.orders.any { it.status == OrderStatus.AWAITING_PAYMENT } ||
             snapshot.usdtDeposits.any {
               it.status == TxStatus.PENDING &&
                 it.isAwaitingPayment &&
                 it.paymentExpiresAtEpochMs != null
             }
-        if (!hasActive) continue
+        val hasActiveOtpTimers =
+          snapshot.otpExpiresInSeconds > 0L || snapshot.otpResendCooldownSeconds > 0L
+        if (!hasActiveOrders && !hasActiveOtpTimers) continue
+
         val nowMs = nowMillis()
         var expiredAny = false
         _uiState.update { state ->
-          val (reconciled, changed) =
-            reconcileOrderExpirationsInState(
-              state = state,
-              nowMs = nowMs,
-              decrementUnanchoredByOne = true,
-            )
-          if (changed) expiredAny = true
-          reconciled
+          val nextOtpExpiry = (state.otpExpiresInSeconds - 1L).coerceAtLeast(0L)
+          val nextResendCooldown = (state.otpResendCooldownSeconds - 1L).coerceAtLeast(0L)
+          val nextOtpStatus =
+            if (state.otpExpiresInSeconds > 0L && nextOtpExpiry == 0L && state.otpTargetMobile != null) {
+              "OTP expired. Tap Send OTP to request a new 6-digit code."
+            } else {
+              state.otpStatusMessage
+            }
+          val timerUpdated =
+            if (state.otpExpiresInSeconds > 0L || state.otpResendCooldownSeconds > 0L) {
+              state.copy(
+                otpExpiresInSeconds = nextOtpExpiry,
+                otpResendCooldownSeconds = nextResendCooldown,
+                otpStatusMessage = nextOtpStatus,
+              )
+            } else {
+              state
+            }
+          if (!hasActiveOrders) {
+            timerUpdated
+          } else {
+            val (reconciled, changed) =
+              reconcileOrderExpirationsInState(
+                state = timerUpdated,
+                nowMs = nowMs,
+                decrementUnanchoredByOne = true,
+              )
+            if (changed) expiredAny = true
+            reconciled
+          }
         }
         if (expiredAny) {
           persistCurrentAccountSnapshot()
@@ -1130,138 +1220,157 @@ class PnpPayViewModel(
     onDone: (Boolean, String) -> Unit,
   ) {
     if (!requireOnline { onDone(false, it) }) return
+    val current = _uiState.value
+    if (current.otpSendingInProgress) return
+    val candidateNormalized = AuthCrypto.normalizeMobileNumber(fullMobile)
+    if (
+      candidateNormalized != null &&
+        current.otpResendCooldownSeconds > 0L &&
+        current.otpTargetMobile == candidateNormalized &&
+        current.otpPurpose == purpose.apiValue
+    ) {
+      val waitMsg = "Please wait ${current.otpResendCooldownSeconds}s before requesting another OTP."
+      _uiState.update { it.copy(otpStatusMessage = waitMsg) }
+      onDone(false, waitMsg)
+      return
+    }
     viewModelScope.launch {
-      val gateway = phoneAuthGateway
-      if (gateway != null) {
-        val normalized = AuthCrypto.normalizeMobileNumber(fullMobile)
-        if (normalized == null) {
-          val msg = "Enter a valid mobile number with country code (e.g. +91XXXXXXXXXX)."
-          _uiState.update { it.copy(otpStatusMessage = msg) }
-          onDone(false, msg)
+      _uiState.update { it.copy(otpSendingInProgress = true, authErrorMessage = null) }
+      try {
+        val gateway = phoneAuthGateway
+        if (gateway != null) {
+          val normalized = candidateNormalized
+          if (normalized == null) {
+            val msg = "Enter a valid mobile number with country code (e.g. +91XXXXXXXXXX)."
+            _uiState.update { it.copy(otpStatusMessage = msg) }
+            onDone(false, msg)
+            return@launch
+          }
+          if (purpose == OtpPurpose.REGISTRATION && authService.isMobileRegistered(normalized)) {
+            val msg = "This mobile number is already registered. Please log in to your existing account."
+            _uiState.update { it.copy(otpStatusMessage = msg) }
+            onDone(false, msg)
+            return@launch
+          }
+          if (purpose == OtpPurpose.PASSWORD_RESET && firestoreRepo == null && !authService.isMobileRegistered(normalized)) {
+            val msg = "No registered password account found for $normalized."
+            _uiState.update { it.copy(otpStatusMessage = msg) }
+            onDone(false, msg)
+            return@launch
+          }
+          if (purpose == OtpPurpose.PASSWORD_RESET) {
+            pendingRecoveryCloudSnapshot = null
+          }
+          _uiState.update {
+            it.copy(
+              otpTargetMobile = normalized,
+              otpPurpose = purpose.apiValue,
+              autoVerifiedOtpCode = null,
+              isPhoneAutoVerified = false,
+            )
+          }
+          when (val outcome = gateway.sendOtp(normalized, purpose)) {
+            is PhoneOtpSendOutcome.CodeSent -> {
+              _uiState.update {
+                it.copy(
+                  otpTargetMobile = outcome.mobile,
+                  otpPurpose = outcome.purpose.apiValue,
+                  otpExpiresInSeconds = outcome.expiresInSeconds,
+                  otpResendCooldownSeconds = outcome.resendCooldownSeconds,
+                  otpStatusMessage = outcome.message,
+                )
+              }
+              onDone(true, outcome.message)
+            }
+            is PhoneOtpSendOutcome.AutoVerified -> {
+              _uiState.update {
+                it.copy(
+                  otpTargetMobile = outcome.mobile,
+                  otpPurpose = outcome.purpose.apiValue,
+                  otpExpiresInSeconds = 60L,
+                  otpResendCooldownSeconds = 60L,
+                  otpStatusMessage = outcome.message,
+                  autoVerifiedOtpCode =
+                    outcome.smsCode?.takeIf { code -> code.isNotBlank() } ?: it.autoVerifiedOtpCode,
+                  isPhoneAutoVerified = true,
+                )
+              }
+              onDone(true, outcome.message)
+            }
+            is PhoneOtpSendOutcome.RateLimited -> {
+              _uiState.update {
+                it.copy(
+                  otpResendCooldownSeconds = 60L,
+                  otpStatusMessage = outcome.message,
+                  autoVerifiedOtpCode = null,
+                  isPhoneAutoVerified = false,
+                )
+              }
+              onDone(false, outcome.message)
+            }
+            is PhoneOtpSendOutcome.Error -> {
+              _uiState.update {
+                it.copy(
+                  otpExpiresInSeconds = 0L,
+                  otpResendCooldownSeconds = 0L,
+                  otpStatusMessage = outcome.message,
+                  autoVerifiedOtpCode = null,
+                  isPhoneAutoVerified = false,
+                )
+              }
+              onDone(false, outcome.message)
+            }
+          }
           return@launch
         }
-        if (purpose == OtpPurpose.REGISTRATION && authService.isMobileRegistered(normalized)) {
-          val msg = "This mobile number is already registered. Please log in to your existing account."
-          _uiState.update { it.copy(otpStatusMessage = msg) }
-          onDone(false, msg)
-          return@launch
-        }
-        if (purpose == OtpPurpose.PASSWORD_RESET && firestoreRepo == null && !authService.isMobileRegistered(normalized)) {
-          val msg = "No registered password account found for $normalized."
-          _uiState.update { it.copy(otpStatusMessage = msg) }
-          onDone(false, msg)
-          return@launch
-        }
-        if (purpose == OtpPurpose.PASSWORD_RESET) {
-          pendingRecoveryCloudSnapshot = null
-        }
-        _uiState.update {
-          it.copy(
-            otpTargetMobile = normalized,
-            otpPurpose = purpose.apiValue,
-            autoVerifiedOtpCode = null,
-            isPhoneAutoVerified = false,
-          )
-        }
-        when (val outcome = gateway.sendOtp(normalized, purpose)) {
-          is PhoneOtpSendOutcome.CodeSent -> {
+
+        when (val result = authService.requestOtp(fullMobile, purpose)) {
+          is OtpSendResult.Sent -> {
             _uiState.update {
               it.copy(
-                otpTargetMobile = outcome.mobile,
-                otpPurpose = outcome.purpose.apiValue,
-                otpExpiresInSeconds = outcome.expiresInSeconds,
-                otpResendCooldownSeconds = outcome.resendCooldownSeconds,
-                otpStatusMessage = outcome.message,
+                otpTargetMobile = result.mobile,
+                otpPurpose = result.purpose.apiValue,
+                otpExpiresInSeconds = result.expiresInSeconds,
+                otpResendCooldownSeconds = result.resendCooldownSeconds,
+                otpStatusMessage = result.message,
               )
             }
-            onDone(true, outcome.message)
+            onDone(true, result.message)
           }
-          is PhoneOtpSendOutcome.AutoVerified -> {
+          is OtpSendResult.NotConfigured -> {
             _uiState.update {
               it.copy(
-                otpTargetMobile = outcome.mobile,
-                otpPurpose = outcome.purpose.apiValue,
-                otpExpiresInSeconds = 60L,
-                otpResendCooldownSeconds = 60L,
-                otpStatusMessage = outcome.message,
-                autoVerifiedOtpCode =
-                  outcome.smsCode?.takeIf { code -> code.isNotBlank() } ?: it.autoVerifiedOtpCode,
-                isPhoneAutoVerified = true,
-              )
-            }
-            onDone(true, outcome.message)
-          }
-          is PhoneOtpSendOutcome.RateLimited -> {
-            _uiState.update {
-              it.copy(
-                otpResendCooldownSeconds = 60L,
-                otpStatusMessage = outcome.message,
-                autoVerifiedOtpCode = null,
-                isPhoneAutoVerified = false,
-              )
-            }
-            onDone(false, outcome.message)
-          }
-          is PhoneOtpSendOutcome.Error -> {
-            _uiState.update {
-              it.copy(
+                otpStatusMessage = result.providerGuidance,
                 otpExpiresInSeconds = 0L,
                 otpResendCooldownSeconds = 0L,
-                otpStatusMessage = outcome.message,
-                autoVerifiedOtpCode = null,
-                isPhoneAutoVerified = false,
               )
             }
-            onDone(false, outcome.message)
+            onDone(false, result.providerGuidance)
+          }
+          is OtpSendResult.RateLimited -> {
+            _uiState.update {
+              it.copy(
+                otpResendCooldownSeconds = result.retryAfterSeconds,
+                otpStatusMessage = result.message,
+              )
+            }
+            onDone(false, result.message)
+          }
+          is OtpSendResult.AccountNotFound -> {
+            _uiState.update { it.copy(otpStatusMessage = result.message) }
+            onDone(false, result.message)
+          }
+          is OtpSendResult.AlreadyRegistered -> {
+            _uiState.update { it.copy(otpStatusMessage = result.message) }
+            onDone(false, result.message)
+          }
+          is OtpSendResult.Error -> {
+            _uiState.update { it.copy(otpStatusMessage = result.message) }
+            onDone(false, result.message)
           }
         }
-        return@launch
-      }
-
-      when (val result = authService.requestOtp(fullMobile, purpose)) {
-        is OtpSendResult.Sent -> {
-          _uiState.update {
-            it.copy(
-              otpTargetMobile = result.mobile,
-              otpPurpose = result.purpose.apiValue,
-              otpExpiresInSeconds = result.expiresInSeconds,
-              otpResendCooldownSeconds = result.resendCooldownSeconds,
-              otpStatusMessage = result.message,
-            )
-          }
-          onDone(true, result.message)
-        }
-        is OtpSendResult.NotConfigured -> {
-          _uiState.update {
-            it.copy(
-              otpStatusMessage = result.providerGuidance,
-              otpExpiresInSeconds = 0L,
-              otpResendCooldownSeconds = 0L,
-            )
-          }
-          onDone(false, result.providerGuidance)
-        }
-        is OtpSendResult.RateLimited -> {
-          _uiState.update {
-            it.copy(
-              otpResendCooldownSeconds = result.retryAfterSeconds,
-              otpStatusMessage = result.message,
-            )
-          }
-          onDone(false, result.message)
-        }
-        is OtpSendResult.AccountNotFound -> {
-          _uiState.update { it.copy(otpStatusMessage = result.message) }
-          onDone(false, result.message)
-        }
-        is OtpSendResult.AlreadyRegistered -> {
-          _uiState.update { it.copy(otpStatusMessage = result.message) }
-          onDone(false, result.message)
-        }
-        is OtpSendResult.Error -> {
-          _uiState.update { it.copy(otpStatusMessage = result.message) }
-          onDone(false, result.message)
-        }
+      } finally {
+        _uiState.update { it.copy(otpSendingInProgress = false) }
       }
     }
   }
@@ -1577,14 +1686,33 @@ class PnpPayViewModel(
                     referralCode = "",
                     nowEpochMs = nowMillis(),
                     grantRegistrationCashback = false,
-                  )
+                  ).let { base ->
+                    base.copy(profile = base.profile.copy(userId = AuthCrypto.generatePermanentUserId()))
+                  }
               if (firestoreRepo != null) {
-                onFirebaseUserAuthenticated(outcome.user, preferredSeedSnapshot = signedInSnapshot)
+                val cloudInit =
+                  authenticateFirebaseUserInternal(
+                    repo = firestoreRepo,
+                    user = outcome.user,
+                    preferredSeedSnapshot = signedInSnapshot,
+                  )
+                if (cloudInit.isFailure) {
+                  refreshLoginPuzzle()
+                  val errMsg =
+                    _uiState.value.authErrorMessage
+                      ?: cloudInit.exceptionOrNull()?.localizedMessage
+                      ?: "Unable to load your PNP Pay cloud account."
+                  onDone(false, errMsg)
+                  return@launch
+                }
               } else {
                 applyAccountSnapshot(signedInSnapshot)
               }
               prefsRepository?.saveActiveSession(outcome.user.uid, true)
-              val welcomeName = signedInSnapshot.profile.displayName.ifBlank { "PNP Member" }
+              val welcomeName =
+                _uiState.value.profile.displayName.ifBlank {
+                  signedInSnapshot.profile.displayName.ifBlank { "PNP Member" }
+                }
               onDone(true, "OTP verified. Welcome back, $welcomeName!")
             }
             is PhoneOtpVerifyOutcome.InvalidCode -> {
@@ -4203,9 +4331,10 @@ class PnpPayViewModel(
           val failedAccount =
             target.copy(
               isVerified = false,
-              verifiedAtEpochMs = 0L,
-              verificationExpiresAtEpochMs = 0L,
+              verifiedAtEpochMs = null,
+              verificationExpiresAtEpochMs = null,
               verificationMessage = result.reason,
+              verificationStatus = result.verificationStatus,
             )
           _uiState.update { current ->
             val updatedList =
@@ -7268,11 +7397,25 @@ class PnpPayViewModel(
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
+      val tokenSupplier: suspend () -> String? = {
+        val auth = firebaseAuthProvider?.invoke() ?: runCatching { Firebase.auth }.getOrNull()
+        runCatching { auth?.currentUser?.getIdToken(false)?.await()?.token }.getOrNull()
+      }
       return PnpPayViewModel(
         prefsRepository = repo,
+        walletService =
+          DefaultWalletService(
+            backendBaseUrl = BuildConfig.AUTH_API_BASE_URL,
+            idTokenProvider = tokenSupplier,
+          ),
         firestoreRepo = firestoreRepo,
         marketplaceRepo = marketplaceRepo,
         proofImageStorage = proofImageStorage,
+        providerVerifier =
+          HttpPaymentProviderVerifier(
+            baseUrl = BuildConfig.AUTH_API_BASE_URL,
+            idTokenProvider = tokenSupplier,
+          ),
         connectivityFlow = connectivityFlow,
         phoneAuthGateway = phoneAuthGateway,
         firebaseAuthProvider = firebaseAuthProvider,

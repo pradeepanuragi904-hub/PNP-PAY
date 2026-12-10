@@ -27,6 +27,7 @@ import com.example.model.REGISTRATION_OTP_REQUIRED
 import com.example.model.ReferralAttributionSource
 import com.example.model.ReferralBonusTransaction
 import com.example.model.ReferralRecord
+import com.example.model.ReferralReviewHistoryEntry
 import com.example.model.ReferralStatus
 import com.example.model.ScoreRecord
 import com.example.model.TEAM_B_COMMISSION_RATE_PERCENT
@@ -56,6 +57,7 @@ import com.example.model.registrationCashbackTxId
 import com.example.model.registrationCashbackWalletTxId
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -1161,11 +1163,21 @@ internal fun linkReferralRelationInMap(
   }
 
   val referralId = "ref_$referredUserId"
+  val linkEntry =
+    ReferralReviewHistoryEntry(
+      action = "Referral Linked",
+      actorEmail = referredUserId,
+      note = "Linked via ${attributionSource.label} (${referrer.snapshot.profile.invitationCode})",
+      timestampLabel = dateLabel,
+      timestampEpochMs = nowEpochMs,
+    )
   val newReferral =
     ReferralRecord(
       referralId = referralId,
       referrerUserId = referrer.userId,
       referrerCode = referrer.snapshot.profile.invitationCode,
+      referrerName = referrer.snapshot.profile.displayName,
+      referrerNormalizedMobile = referrer.normalizedMobile,
       referredUserId = referredUserId,
       referredDisplayName = referredRecord.snapshot.profile.displayName,
       referredNormalizedMobile = referredRecord.normalizedMobile,
@@ -1183,6 +1195,7 @@ internal fun linkReferralRelationInMap(
       suspiciousFlag = false,
       suspiciousReason = "",
       complianceVerified = true,
+      reviewHistory = listOf(linkEntry),
     )
   referrals[referralId] = newReferral
 
@@ -1312,6 +1325,14 @@ internal fun creditReferralBonusInMap(
   accounts[referrerRec.userId] = referrerRec.copy(snapshot = updatedReferrerSnapshot)
   bonusLedger.add(0, bonusTx)
 
+  val bonusEntry =
+    ReferralReviewHistoryEntry(
+      action = "₹400 Bonus Credited",
+      actorEmail = "SYSTEM",
+      note = "Credited ₹400.00 bonus ($bonusTxId)",
+      timestampLabel = dateLabel,
+      timestampEpochMs = nowEpochMs,
+    )
   val updatedReferral =
     current.copy(
       status = ReferralStatus.BONUS_CREDITED,
@@ -1319,6 +1340,7 @@ internal fun creditReferralBonusInMap(
       bonusTransactionId = bonusTxId,
       bonusCreditedAtEpochMs = nowEpochMs,
       updatedAtEpochMs = nowEpochMs,
+      reviewHistory = current.reviewHistory + bonusEntry,
     )
   referrals[current.referralId] = updatedReferral
 
@@ -1365,6 +1387,14 @@ internal fun processVerifiedDepositForReferralInMap(
         referrer.normalizedMobile == referred.normalizedMobile)
 
   if (isSelfOrDuplicateFraud) {
+    val fraudEntry =
+      ReferralReviewHistoryEntry(
+        action = "Self-Referral Blocked",
+        actorEmail = "SYSTEM",
+        note = "Self-referral or duplicate mobile fraud detected.",
+        timestampLabel = dateLabel,
+        timestampEpochMs = nowEpochMs,
+      )
     val flagged =
       referral.copy(
         status = ReferralStatus.REJECTED,
@@ -1373,6 +1403,7 @@ internal fun processVerifiedDepositForReferralInMap(
         complianceVerified = false,
         rejectionReason = "Blocked by anti-fraud verification.",
         updatedAtEpochMs = nowEpochMs,
+        reviewHistory = referral.reviewHistory + fraudEntry,
       )
     referrals[flagged.referralId] = flagged
     return ReferralDepositProgressResult.DuplicateOrIgnored(flagged, "Self-referral blocked.")
@@ -1383,6 +1414,14 @@ internal fun processVerifiedDepositForReferralInMap(
     (((referral.verifiedCumulativeDepositInr + addedRounded) * 100.0).roundToInt() / 100.0)
   val nextTxIds = referral.creditedDepositTxIds + cleanTxId
   val targetReached = newCumulative + 1e-6 >= referral.targetDepositInr
+  val depositEntry =
+    ReferralReviewHistoryEntry(
+      action = if (targetReached) "Target ₹10,000 Reached" else "Deposit Verified",
+      actorEmail = referredUserId,
+      note = "+₹${String.format("%,.2f", addedRounded)} ($cleanTxId) • Total ₹${String.format("%,.2f", newCumulative)}",
+      timestampLabel = dateLabel,
+      timestampEpochMs = nowEpochMs,
+    )
 
   val updatedProgress =
     referral.copy(
@@ -1395,6 +1434,7 @@ internal fun processVerifiedDepositForReferralInMap(
           else -> ReferralStatus.PENDING_QUALIFICATION
         },
       updatedAtEpochMs = nowEpochMs,
+      reviewHistory = referral.reviewHistory + depositEntry,
     )
   referrals[updatedProgress.referralId] = updatedProgress
 
@@ -1475,10 +1515,15 @@ internal fun filterReferralsForAdmin(
         }
       val matchesSearch =
         q.isEmpty() ||
+          rec.referralId.contains(q, ignoreCase = true) ||
           rec.referrerUserId.contains(q, ignoreCase = true) ||
+          rec.referrerName.contains(q, ignoreCase = true) ||
+          rec.referrerNormalizedMobile.contains(q, ignoreCase = true) ||
           rec.referredUserId.contains(q, ignoreCase = true) ||
           rec.referrerCode.contains(q, ignoreCase = true) ||
-          rec.referredDisplayName.contains(q, ignoreCase = true)
+          rec.referredDisplayName.contains(q, ignoreCase = true) ||
+          rec.referredNormalizedMobile.contains(q, ignoreCase = true) ||
+          (rec.bonusTransactionId?.contains(q, ignoreCase = true) == true)
       matchesFilter && matchesSearch
     }
     .sortedByDescending { it.updatedAtEpochMs }
@@ -1508,13 +1553,23 @@ internal fun reviewReferralByAdminInMap(
 
   val adminTag = requesterEmail?.takeIf { it.isNotBlank() } ?: requesterUserId
   if (!approve) {
+    val cleanReason = reason.trim().ifBlank { "Rejected by Admin" }
+    val rejectEntry =
+      ReferralReviewHistoryEntry(
+        action = "Admin Rejected",
+        actorEmail = adminTag,
+        note = cleanReason,
+        timestampLabel = dateLabel,
+        timestampEpochMs = nowEpochMs,
+      )
     val rejected =
       existing.copy(
         status = ReferralStatus.REJECTED,
         complianceVerified = false,
         reviewedByAdminId = adminTag,
-        rejectionReason = reason.trim().ifBlank { "Rejected by Admin" },
+        rejectionReason = cleanReason,
         updatedAtEpochMs = nowEpochMs,
+        reviewHistory = existing.reviewHistory + rejectEntry,
       )
     referrals[referralId] = rejected
     return AdminReferralReviewResult.Updated(
@@ -1526,6 +1581,14 @@ internal fun reviewReferralByAdminInMap(
     )
   }
 
+  val approveEntry =
+    ReferralReviewHistoryEntry(
+      action = "Admin Approved",
+      actorEmail = adminTag,
+      note = reason.trim().ifBlank { "Compliance approved by Admin" },
+      timestampLabel = dateLabel,
+      timestampEpochMs = nowEpochMs,
+    )
   val approved =
     existing.copy(
       suspiciousFlag = false,
@@ -1540,6 +1603,7 @@ internal fun reviewReferralByAdminInMap(
           ReferralStatus.PENDING_QUALIFICATION
         },
       updatedAtEpochMs = nowEpochMs,
+      reviewHistory = existing.reviewHistory + approveEntry,
     )
   referrals[referralId] = approved
 
@@ -2181,12 +2245,24 @@ class InMemoryAuthDatabaseBackend : AuthDatabaseBackend {
       val existing =
         referralRecords[referralId]
           ?: return@withLock AdminReferralReviewResult.Rejected("Referral record not found.")
+      val cleanReason = reason.trim().ifBlank { "Flagged for compliance review" }
+      val actor = requesterEmail?.takeIf { it.isNotBlank() } ?: requesterUserId
+      val flagEntry =
+        ReferralReviewHistoryEntry(
+          action = "Flagged Suspicious",
+          actorEmail = actor,
+          note = cleanReason,
+          timestampLabel = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(java.util.Date(nowEpochMs)),
+          timestampEpochMs = nowEpochMs,
+        )
       val flagged =
         existing.copy(
           suspiciousFlag = true,
-          suspiciousReason = reason.trim().ifBlank { "Flagged for compliance review" },
+          suspiciousReason = cleanReason,
           complianceVerified = false,
+          reviewedByAdminId = actor,
           updatedAtEpochMs = nowEpochMs,
+          reviewHistory = existing.reviewHistory + flagEntry,
         )
       referralRecords[referralId] = flagged
       AdminReferralReviewResult.Updated(
@@ -2823,6 +2899,7 @@ class DefaultAuthAccountService(
   resendCooldownMs: Long = OtpChallengeManager.DEFAULT_RESEND_COOLDOWN_MS,
   maxResendsPerWindow: Int = OtpChallengeManager.DEFAULT_MAX_RESENDS_PER_WINDOW,
   maxVerifyAttempts: Int = OtpChallengeManager.DEFAULT_MAX_VERIFY_ATTEMPTS,
+  private val idTokenProvider: (suspend () -> String?)? = null,
 ) : AuthAccountService {
 
   private val otpManager =
@@ -3826,12 +3903,19 @@ class DefaultAuthAccountService(
 
   private data class HttpResult(val code: Int, val body: String)
 
-  private fun httpRequest(urlString: String, method: String, jsonBody: String?): HttpResult {
+  private suspend fun resolveBearerToken(): String? =
+    runCatching { idTokenProvider?.invoke()?.trim()?.takeIf { it.isNotEmpty() } }.getOrNull()
+
+  private suspend fun httpRequest(urlString: String, method: String, jsonBody: String?): HttpResult {
+    val bearerToken = resolveBearerToken()
     val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
       requestMethod = method
       connectTimeout = 8000
       readTimeout = 8000
       setRequestProperty("Accept", "application/json")
+      if (!bearerToken.isNullOrBlank()) {
+        setRequestProperty("Authorization", "Bearer $bearerToken")
+      }
       if (jsonBody != null) {
         doOutput = true
         setRequestProperty("Content-Type", "application/json")

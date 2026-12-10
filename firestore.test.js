@@ -1458,6 +1458,169 @@ test("Order Bank Name & CustomBanks: admin-only bankName update, consumer read s
   await assertSucceeds(ownerDb.collection("customBanks").doc("cb_test_rural_coop").delete());
 });
 
+test("IdentityLinks & Cross-UID Recovery: verified phone/email claim allows recovery while spoofing & snooping fail", async () => {
+  const PHONE_ALICE_UID = "alice_phone_uid_999";
+  const aliceGoogleDb = testEnv
+    .authenticatedContext(ALICE_UID, { email: "arjun@example.com", email_verified: true })
+    .firestore();
+  const alicePhoneDb = testEnv
+    .authenticatedContext(PHONE_ALICE_UID, { phone_number: "+919876543210" })
+    .firestore();
+  const bobDb = testEnv
+    .authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true, phone_number: "+919000000000" })
+    .firestore();
+  const ts = pastTimestamp(5000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(ALICE_UID).set(
+      validUserAccountPayload(ALICE_UID, {
+        mobileNumber: "+919876543210",
+        balanceInr: 1250.0,
+        balanceUsdt: 14.7,
+        linkedUids: [ALICE_UID],
+        createdAt: ts,
+        updatedAt: ts,
+      })
+    );
+  });
+
+  const emailLinkRef = aliceGoogleDb.collection("identityLinks").doc("email_alice_hash");
+  await assertSucceeds(
+    emailLinkRef.set({
+      identityType: "email",
+      identityKey: "arjun@example.com",
+      primaryUid: ALICE_UID,
+      pnpAccountId: "PNP-A1234",
+      linkedUids: [ALICE_UID],
+      displayName: "Arjun Sharma",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    bobDb.collection("identityLinks").doc("email_alice_squat").set({
+      identityType: "email",
+      identityKey: "arjun@example.com",
+      primaryUid: BOB_UID,
+      pnpAccountId: "PNP-BOB",
+      linkedUids: [BOB_UID],
+      displayName: "Bob",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(bobDb.collection("identityLinks").get());
+  await assertFails(bobDb.collection("identityLinks").doc("email_alice_hash").get());
+
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).set(
+      validUserAccountPayload(BOB_UID, {
+        balanceInr: 1250.0,
+        balanceUsdt: 14.7,
+        linkedUids: [ALICE_UID, BOB_UID],
+      })
+    )
+  );
+
+  await assertSucceeds(alicePhoneDb.collection("users").doc(ALICE_UID).get());
+  await assertSucceeds(
+    alicePhoneDb.collection("users").doc(PHONE_ALICE_UID).set(
+      validUserAccountPayload(PHONE_ALICE_UID, {
+        mobileNumber: "+919876543210",
+        pnpAccountId: "PNP-A1234",
+        balanceInr: 1250.0,
+        balanceUsdt: 14.7,
+        linkedUids: [ALICE_UID, PHONE_ALICE_UID],
+        createdAt: ts,
+        updatedAt: pastTimestamp(100),
+      })
+    )
+  );
+  await assertFails(
+    alicePhoneDb.collection("users").doc("alice_phone_inflated").set(
+      validUserAccountPayload("alice_phone_inflated", {
+        mobileNumber: "+919876543210",
+        pnpAccountId: "PNP-A1234",
+        balanceInr: 9999.0,
+        balanceUsdt: 100.0,
+        linkedUids: [ALICE_UID, "alice_phone_inflated"],
+        createdAt: ts,
+        updatedAt: pastTimestamp(100),
+      })
+    )
+  );
+});
+
+test("UPI 6-state verificationStatus & Referral reviewHistory audit trail rules", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ownerDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: "elonemqx01@gmail.com", email_verified: true })
+    .firestore();
+  const ts = pastTimestamp(5000);
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("upiAccounts").doc("upi_prever").set(
+      validUpiPayload(ALICE_UID, { verificationStatus: "VERIFIED", verified: false })
+    )
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("upiAccounts").doc("upi_six").set(
+      validUpiPayload(ALICE_UID, { verificationStatus: "NOT_VERIFIED" })
+    )
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("upiAccounts").doc("upi_six").update({
+      verified: false,
+      verificationStatus: "SERVICE_UNAVAILABLE",
+      verificationProvider: "PNP Gateway",
+      verificationMessage: "PSP verification service unavailable (503)",
+      updatedAt: pastTimestamp(200),
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("referrals").doc(`ref_${BOB_UID}`).set(
+      validReferralPayload(ALICE_UID, BOB_UID, {
+        referrerName: "Arjun Sharma",
+        referrerNormalizedMobile: "+919876543210",
+        referredNormalizedMobile: "+919111111111",
+        referralType: "Deposit Qualification (₹10,000 -> ₹400)",
+        reviewHistory: [
+          {
+            action: "Referral Linked",
+            actorEmail: BOB_UID,
+            note: "Linked via APP_LINK",
+            timestampLabel: "2026-12-09 10:00",
+            timestampEpochMs: Date.now(),
+          },
+        ],
+      })
+    )
+  );
+  await assertSucceeds(
+    ownerDb.collection("referrals").doc(`ref_${BOB_UID}`).update({
+      status: "REJECTED",
+      suspiciousFlag: true,
+      suspiciousReason: "Audit compliance flag",
+      complianceVerified: false,
+      reviewedByAdminId: "elonemqx01@gmail.com",
+      rejectionReason: "Compliance hold",
+      reviewHistory: [
+        {
+          action: "Admin Rejected",
+          actorEmail: "elonemqx01@gmail.com",
+          note: "Compliance hold",
+          timestampLabel: "2026-12-09 10:05",
+          timestampEpochMs: Date.now(),
+        },
+      ],
+      updatedAt: pastTimestamp(100),
+    })
+  );
+});
+
 
 
 

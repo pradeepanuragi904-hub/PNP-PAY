@@ -384,15 +384,18 @@ class FirebasePhoneAuthManager(
       if (user == null) {
         PhoneOtpVerifyOutcome.Error("OTP verification failed to confirm phone ownership.")
       } else {
+        val repo = firestoreRepoProvider?.invoke()
         val existingCloud =
-          runCatching { firestoreRepoProvider?.invoke()?.fetchExistingUserAccount(user.uid)?.getOrNull() }
-            .getOrNull()
+          runCatching {
+            repo?.fetchExistingUserAccount(user.uid)?.getOrNull()
+              ?: repo?.lookupCanonicalAccountForRecovery(verifiedNumber)
+          }.getOrNull()
         synchronized(lock) { challenges.remove(normalized to OtpPurpose.PASSWORD_RESET) }
         _autoVerificationEvents.value = null
         PhoneOtpVerifyOutcome.VerifiedForRecovery(
           verifiedPhoneNumber = verifiedNumber,
           message = "OTP verified for $verifiedNumber. Create your new password.",
-          firebaseUid = user.uid,
+          firebaseUid = existingCloud?.uid?.takeIf { it.isNotBlank() } ?: user.uid,
           existingFirestoreAccount = existingCloud,
         )
       }

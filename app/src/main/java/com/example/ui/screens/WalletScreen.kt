@@ -1304,26 +1304,30 @@ private fun UpiProviderRow(
 
       savedAccounts.forEach { account ->
         val expired = account.isExpired()
+        val verStatus = account.resolvedVerificationStatus()
         val verifiedAndActive = account.isActiveAndVerified()
         val statusLabel =
-          when {
-            !account.isEnabled -> "Disabled"
-            expired -> "Expired"
-            account.isVerified -> "Verified"
-            else -> "Unverified"
+          if (!account.isEnabled) {
+            "Disabled"
+          } else {
+            verStatus.label
           }
         val statusColor =
           when {
-            verifiedAndActive -> TurqSuccess
             !account.isEnabled -> TurqTextSecondary
-            expired -> PnpError
+            verStatus == com.example.model.UpiVerificationStatus.VERIFIED -> TurqSuccess
+            verStatus == com.example.model.UpiVerificationStatus.FAILED ||
+              verStatus == com.example.model.UpiVerificationStatus.REVERIFICATION_REQUIRED -> PnpError
+            verStatus == com.example.model.UpiVerificationStatus.PENDING -> TurqIcon
             else -> Color(0xFFB45309)
           }
         val statusBg =
           when {
-            verifiedAndActive -> TurqSuccessBg
             !account.isEnabled -> TurqBackgroundSecondary
-            expired -> PnpErrorBg
+            verStatus == com.example.model.UpiVerificationStatus.VERIFIED -> TurqSuccessBg
+            verStatus == com.example.model.UpiVerificationStatus.FAILED ||
+              verStatus == com.example.model.UpiVerificationStatus.REVERIFICATION_REQUIRED -> PnpErrorBg
+            verStatus == com.example.model.UpiVerificationStatus.PENDING -> TurqLight
             else -> Color(0xFFFEF3C7)
           }
 

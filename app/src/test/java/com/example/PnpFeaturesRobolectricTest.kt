@@ -52,12 +52,17 @@ import com.example.model.PRIMARY_ADMIN_EMAIL
 import com.example.model.PUBLIC_INVITATION_LINK
 import com.example.model.PnpUiState
 import com.example.model.REGISTRATION_OTP_REQUIRED
+import com.example.model.ReferralAttributionSource
+import com.example.model.ReferralRecord
+import com.example.model.ReferralReviewHistoryEntry
+import com.example.model.ReferralStatus
 import com.example.model.RewardHistoryRecord
 import com.example.model.TeamStats
 import com.example.model.TransactionTab
 import com.example.model.TxStatus
 import com.example.model.UpiAccount
 import com.example.model.UpiProvider
+import com.example.model.UpiVerificationStatus
 import com.example.model.UsdtDepositRecord
 import com.example.model.UsdtNetwork
 import com.example.model.UserProfile
@@ -1252,6 +1257,153 @@ class PnpFeaturesRobolectricTest {
     }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("wallet_verify_upi_upi-unver-1").assertIsDisplayed()
+  }
+
+  @Test
+  fun adminPanel_referralHistoryTab_filtersSearchesAndOpensDrilldownModal() {
+    val ref1 =
+      ReferralRecord(
+        referralId = "ref_1001",
+        referrerUserId = "PNP-REF-1",
+        referrerCode = "PNP-REF1-INV",
+        referrerName = "Arjun Referrer",
+        referrerNormalizedMobile = "+919811110001",
+        referredUserId = "PNP-USR-2",
+        referredDisplayName = "Karan Invited",
+        referredNormalizedMobile = "+919822220002",
+        referralDate = "2026-12-09 10:00",
+        createdAtEpochMs = System.currentTimeMillis() - 60_000L,
+        updatedAtEpochMs = System.currentTimeMillis() - 10_000L,
+        status = ReferralStatus.QUALIFIED,
+        verifiedCumulativeDepositInr = 10000.0,
+        creditedDepositTxIds = setOf("DEP-901", "DEP-902"),
+        attributionSource = ReferralAttributionSource.APP_LINK,
+        apkDownloaded = true,
+        reviewHistory =
+          listOf(
+            ReferralReviewHistoryEntry(
+              action = "Target ₹10,000 Reached",
+              actorEmail = "PNP-USR-2",
+              note = "Verified cumulative ₹10,000",
+              timestampLabel = "2026-12-09 10:25",
+            )
+          ),
+      )
+    val ref2 =
+      ReferralRecord(
+        referralId = "ref_1002",
+        referrerUserId = "PNP-REF-9",
+        referrerCode = "PNP-REF9-INV",
+        referrerName = "Meera Host",
+        referredUserId = "PNP-USR-8",
+        referredDisplayName = "Rohan Rejected",
+        referralDate = "2026-12-08 09:00",
+        createdAtEpochMs = System.currentTimeMillis() - 86_400_000L,
+        updatedAtEpochMs = System.currentTimeMillis() - 86_000_000L,
+        status = ReferralStatus.REJECTED,
+        rejectionReason = "Duplicate device",
+      )
+
+    var approvedId = ""
+    composeTestRule.setContent {
+      PnpPayTheme {
+        AdminPanelScreen(
+          state =
+            PnpUiState(
+              isAuthenticated = true,
+              isOnline = true,
+              accountRole = AccountRole.OWNER,
+              adminEmail = PRIMARY_ADMIN_EMAIL,
+              allReferralRecordsForAdmin = listOf(ref1, ref2),
+            ),
+          onSearchOrder = { _, cb -> cb(null, null) },
+          onApproveWithdrawal = { _, cb -> cb(true, "OK") },
+          onRejectWithdrawal = { _, _, cb -> cb(true, "OK") },
+          onCompleteWithdrawal = { _, _, cb -> cb(true, "OK") },
+          onApproveDeposit = { _, cb -> cb(true, "OK") },
+          onRejectDeposit = { _, _, cb -> cb(true, "OK") },
+          onVerifyPublicPayment = { _, _, _, cb -> cb(true, "OK") },
+          onReviewReferral = { id, _, _, cb ->
+            approvedId = id
+            cb(true, "Approved $id")
+          },
+          onFlagReferral = { _, _, cb -> cb(true, "Flagged") },
+          onShowMessage = {},
+          onBack = {},
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("admin_tab_referral_history").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("admin_ref_hist_card_ref_1001").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("admin_ref_hist_search_input").performTextReplacement("Arjun Referrer")
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_ref_hist_card_ref_1001").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("admin_ref_hist_card_ref_1002").assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("admin_ref_hist_open_ref_1001").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("admin_ref_hist_detail_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("admin_ref_hist_approve_ref_1001").performClick()
+    composeTestRule.waitForIdle()
+    org.junit.Assert.assertEquals("ref_1001", approvedId)
+  }
+
+  @Test
+  fun walletScreen_rendersSixStateUpiVerificationBadgesHonestly() {
+    val nowMs = System.currentTimeMillis()
+    val accounts =
+      listOf(
+        UpiAccount(
+          id = "u-unver",
+          provider = UpiProvider.PHONEPE,
+          upiId = "one@ybl",
+          verificationStatus = UpiVerificationStatus.NOT_VERIFIED,
+        ),
+        UpiAccount(
+          id = "u-serv",
+          provider = UpiProvider.MOBIKWIK,
+          upiId = "two@ikwik",
+          verificationStatus = UpiVerificationStatus.SERVICE_UNAVAILABLE,
+        ),
+        UpiAccount(
+          id = "u-ver",
+          provider = UpiProvider.GOOGLE_PAY,
+          upiId = "three@okaxis",
+          isVerified = true,
+          verificationStatus = UpiVerificationStatus.VERIFIED,
+          verifiedAtEpochMs = nowMs - 10_000L,
+          verificationExpiresAtEpochMs = nowMs + 86_400_000L,
+        ),
+      )
+    composeTestRule.setContent {
+      PnpPayTheme {
+        WalletScreen(
+          state =
+            PnpUiState(
+              isAuthenticated = true,
+              isOnline = true,
+              upiAccounts = accounts,
+            ),
+          onRefreshWallet = {},
+          onSaveUpi = { _, _, _ -> },
+          onDeleteUpi = { _, _ -> },
+          onSubmitDeposit = { _, _ -> },
+          onSubmitPayout = { _, _, _ -> },
+          onOpenNotifications = {},
+          onOpenFullHistory = {},
+          onOpenUsdtDeposit = {},
+          onBack = {},
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Not Verified").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Service Unavailable").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Verified").performScrollTo().assertIsDisplayed()
   }
 }
 

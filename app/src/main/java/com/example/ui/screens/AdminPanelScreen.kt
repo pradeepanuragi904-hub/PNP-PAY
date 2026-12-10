@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
+import com.example.model.AdminReferralFilter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -97,6 +104,14 @@ private enum class AdminSectionTab(val label: String, val tag: String) {
   REWARDS("Rewards", "admin_tab_rewards"),
   WITHDRAWALS("Withdrawals", "admin_tab_withdrawals"),
   OPERATIONS("Operations", "admin_tab_approvals"),
+  REFERRAL_HISTORY("Referral History", "admin_tab_referral_history"),
+}
+
+private enum class AdminReferralHistoryDateFilter(val label: String, val daysWindow: Long?) {
+  ALL("All Dates", null),
+  TODAY("Today", 1L),
+  LAST_7_DAYS("Last 7 Days", 7L),
+  LAST_30_DAYS("Last 30 Days", 30L),
 }
 
 private enum class AdminWithdrawalStatusFilter(val label: String) {
@@ -120,6 +135,7 @@ fun AdminPanelScreen(
   onReviewReferral: (String, Boolean, String, (Boolean, String) -> Unit) -> Unit,
   onShowMessage: (String) -> Unit,
   onBack: () -> Unit,
+  onFlagReferral: (String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
 ) {
   val clipboard = LocalClipboardManager.current
   var activeTab by rememberSaveable { mutableStateOf(AdminSectionTab.ORDERS) }
@@ -132,6 +148,12 @@ fun AdminPanelScreen(
   var rewardFilterQuery by rememberSaveable { mutableStateOf("") }
   var withdrawalFilterQuery by rememberSaveable { mutableStateOf("") }
   var withdrawalStatusFilter by rememberSaveable { mutableStateOf(AdminWithdrawalStatusFilter.ALL) }
+
+  var referralHistoryQuery by rememberSaveable { mutableStateOf("") }
+  var referralStatusFilter by rememberSaveable { mutableStateOf(AdminReferralFilter.ALL) }
+  var referralDateFilter by rememberSaveable { mutableStateOf(AdminReferralHistoryDateFilter.ALL) }
+  var selectedReferralForDetail by remember { mutableStateOf<ReferralRecord?>(null) }
+  var referralReviewNoteInput by remember { mutableStateOf("") }
 
   var rejectWithdrawalTargetId by remember { mutableStateOf<String?>(null) }
   var rejectDepositTargetId by remember { mutableStateOf<String?>(null) }
@@ -576,6 +598,158 @@ fun AdminPanelScreen(
           }
         }
       }
+
+      AdminSectionTab.REFERRAL_HISTORY -> {
+        val nowMs = remember(state.allReferralRecordsForAdmin) { System.currentTimeMillis() }
+        val filteredHistory =
+          remember(
+            state.allReferralRecordsForAdmin,
+            referralHistoryQuery,
+            referralStatusFilter,
+            referralDateFilter,
+          ) {
+            val q = referralHistoryQuery.trim().lowercase()
+            val windowMs = referralDateFilter.daysWindow?.let { it * 86_400_000L }
+            state.allReferralRecordsForAdmin
+              .filter { ref ->
+                val matchesStatus =
+                  when (referralStatusFilter) {
+                    AdminReferralFilter.ALL -> true
+                    AdminReferralFilter.PENDING ->
+                      ref.status == ReferralStatus.PENDING_QUALIFICATION ||
+                        ref.status == ReferralStatus.REGISTERED ||
+                        ref.status == ReferralStatus.LINK_OPENED ||
+                        ref.status == ReferralStatus.APK_DOWNLOADED
+                    AdminReferralFilter.QUALIFIED -> ref.status == ReferralStatus.QUALIFIED
+                    AdminReferralFilter.BONUS_CREDITED ->
+                      ref.status == ReferralStatus.BONUS_CREDITED || ref.bonusCredited
+                    AdminReferralFilter.REJECTED -> ref.status == ReferralStatus.REJECTED
+                    AdminReferralFilter.SUSPICIOUS -> ref.suspiciousFlag
+                  }
+                val matchesDate =
+                  windowMs == null ||
+                    ref.createdAtEpochMs <= 0L ||
+                    (nowMs - ref.createdAtEpochMs) <= windowMs
+                val matchesQuery =
+                  q.isEmpty() ||
+                    ref.referralId.lowercase().contains(q) ||
+                    ref.referrerUserId.lowercase().contains(q) ||
+                    ref.referrerName.lowercase().contains(q) ||
+                    ref.referrerNormalizedMobile.lowercase().contains(q) ||
+                    ref.referredUserId.lowercase().contains(q) ||
+                    ref.referredDisplayName.lowercase().contains(q) ||
+                    ref.referredNormalizedMobile.lowercase().contains(q) ||
+                    ref.referrerCode.lowercase().contains(q) ||
+                    (ref.bonusTransactionId?.lowercase()?.contains(q) == true)
+                matchesStatus && matchesDate && matchesQuery
+              }
+              .sortedByDescending { maxOf(it.updatedAtEpochMs, it.createdAtEpochMs) }
+          }
+        LazyColumn(
+          modifier = Modifier.fillMaxSize(),
+          contentPadding = PaddingValues(16.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          if (!state.isOwnerAdmin) {
+            item {
+              AdminOwnerOnlyNoticeCard()
+            }
+          }
+          item {
+            OutlinedTextField(
+              value = referralHistoryQuery,
+              onValueChange = { referralHistoryQuery = it },
+              label = { Text("Search Referrer, Referred, Code, Mobile, or TXID") },
+              leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TurqIcon) },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("admin_ref_hist_search_input"),
+              colors =
+                OutlinedTextFieldDefaults.colors(
+                  focusedBorderColor = TurqPrimary,
+                  unfocusedBorderColor = TurqBorder,
+                  focusedTextColor = TurqTextPrimary,
+                  unfocusedTextColor = TurqTextPrimary,
+                ),
+            )
+          }
+          item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              items(AdminReferralFilter.entries) { filter ->
+                val selected = referralStatusFilter == filter
+                FilterChip(
+                  selected = selected,
+                  onClick = { referralStatusFilter = filter },
+                  label = { Text(filter.label) },
+                  modifier = Modifier.heightIn(min = 48.dp).testTag("admin_ref_hist_status_${filter.name}"),
+                  border =
+                    FilterChipDefaults.filterChipBorder(
+                      enabled = true,
+                      selected = selected,
+                      borderColor = TurqBorder,
+                      selectedBorderColor = TurqPrimary,
+                    ),
+                  colors =
+                    FilterChipDefaults.filterChipColors(
+                      containerColor = TurqCardWhite,
+                      labelColor = TurqTextPrimary,
+                      selectedContainerColor = TurqPrimary,
+                      selectedLabelColor = PnpWhite,
+                    ),
+                )
+              }
+            }
+          }
+          item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              items(AdminReferralHistoryDateFilter.entries) { dateFilter ->
+                val selected = referralDateFilter == dateFilter
+                FilterChip(
+                  selected = selected,
+                  onClick = { referralDateFilter = dateFilter },
+                  label = { Text(dateFilter.label) },
+                  modifier = Modifier.heightIn(min = 48.dp).testTag("admin_ref_hist_date_${dateFilter.name}"),
+                  border =
+                    FilterChipDefaults.filterChipBorder(
+                      enabled = true,
+                      selected = selected,
+                      borderColor = TurqBorder,
+                      selectedBorderColor = TurqPrimary,
+                    ),
+                  colors =
+                    FilterChipDefaults.filterChipColors(
+                      containerColor = TurqCardWhite,
+                      labelColor = TurqTextPrimary,
+                      selectedContainerColor = TurqPrimary,
+                      selectedLabelColor = PnpWhite,
+                    ),
+                )
+              }
+            }
+          }
+          item {
+            Text(
+              text = "Showing ${filteredHistory.size} of ${state.allReferralRecordsForAdmin.size} referrals",
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+              color = TurqTextSecondary,
+            )
+          }
+          if (filteredHistory.isEmpty()) {
+            item {
+              AdminEmptyCard("No referral history records match your current search or filter criteria.")
+            }
+          } else {
+            items(filteredHistory, key = { it.referralId }) { ref ->
+              AdminReferralHistoryCard(
+                referral = ref,
+                onOpenDetails = {
+                  referralReviewNoteInput = ""
+                  selectedReferralForDetail = ref
+                },
+              )
+            }
+          }
+        }
+      }
     }
   }
 
@@ -697,6 +871,237 @@ fun AdminPanelScreen(
       dismissButton = {
         TextButton(onClick = { completeWithdrawalTargetId = null }) {
           Text("Cancel")
+        }
+      },
+    )
+  }
+
+  selectedReferralForDetail?.let { detail ->
+    val liveDetail =
+      state.allReferralRecordsForAdmin.firstOrNull { it.referralId == detail.referralId } ?: detail
+    val bonusCreditedAtLabel =
+      liveDetail.bonusCreditedAtEpochMs?.takeIf { it > 0L }?.let { ms ->
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(ms))
+      } ?: if (liveDetail.bonusCredited) "Credited" else "Not Credited Yet"
+    AlertDialog(
+      onDismissRequest = { selectedReferralForDetail = null },
+      modifier = Modifier.testTag("admin_ref_hist_detail_dialog"),
+      containerColor = TurqCardWhite,
+      titleContentColor = TurqTextPrimary,
+      textContentColor = TurqTextSecondary,
+      title = {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Referral Audit Details",
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            )
+            Text(
+              text = liveDetail.referralId,
+              style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+              color = TurqTextSecondary,
+            )
+          }
+          AdminStatusPill(
+            label = if (liveDetail.suspiciousFlag) "Flagged" else liveDetail.status.label,
+          )
+        }
+      },
+      text = {
+        Column(
+          modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          AdminKeyValueRow(
+            "Referrer",
+            listOf(liveDetail.referrerName.ifBlank { "Member" }, liveDetail.referrerUserId)
+              .filter { it.isNotBlank() }
+              .joinToString(" • "),
+          )
+          if (liveDetail.referrerNormalizedMobile.isNotBlank()) {
+            AdminKeyValueRow("Referrer Mobile", liveDetail.referrerNormalizedMobile, mono = true)
+          }
+          AdminKeyValueRow("Referral Code", liveDetail.referrerCode.ifBlank { "-" }, mono = true)
+          AdminKeyValueRow(
+            "Referred User",
+            listOf(liveDetail.referredDisplayName.ifBlank { "Member" }, liveDetail.referredUserId)
+              .filter { it.isNotBlank() }
+              .joinToString(" • "),
+          )
+          if (liveDetail.referredNormalizedMobile.isNotBlank()) {
+            AdminKeyValueRow("Referred Mobile", liveDetail.referredNormalizedMobile, mono = true)
+          }
+          AdminKeyValueRow("Referral Type", liveDetail.referralType)
+          AdminKeyValueRow("Referral Date", liveDetail.referralDate.ifBlank { "-" })
+          AdminKeyValueRow("Attribution Source", liveDetail.attributionSource.label)
+          AdminKeyValueRow("APK Downloaded", if (liveDetail.apkDownloaded) "Yes" else "No")
+
+          HorizontalDivider(color = TurqBorder)
+          Text(
+            text = "Qualification & Bonus Payout",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = TurqTextPrimary,
+          )
+          AdminKeyValueRow(
+            "Verified Deposit",
+            "${formatInr(liveDetail.verifiedCumulativeDepositInr)} / ${formatInr(liveDetail.targetDepositInr)}",
+            mono = true,
+          )
+          LinearProgressIndicator(
+            progress = { liveDetail.progressFraction },
+            color = TurqPrimary,
+            trackColor = TurqSoft,
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+          )
+          AdminKeyValueRow(
+            "Deposit TXIDs",
+            if (liveDetail.creditedDepositTxIds.isEmpty()) "None" else liveDetail.creditedDepositTxIds.joinToString(", "),
+            mono = true,
+          )
+          AdminKeyValueRow("Bonus Amount", formatInr(liveDetail.bonusAmountInr), mono = true)
+          AdminKeyValueRow(
+            "Bonus Credited",
+            if (liveDetail.bonusCredited) "Yes ($bonusCreditedAtLabel)" else "No",
+          )
+          AdminKeyValueRow(
+            "Bonus TXN ID",
+            liveDetail.bonusTransactionId?.takeIf { it.isNotBlank() } ?: "Not Issued",
+            mono = true,
+          )
+
+          HorizontalDivider(color = TurqBorder)
+          Text(
+            text = "Compliance & Audit Trail",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = TurqTextPrimary,
+          )
+          AdminKeyValueRow(
+            "Compliance Status",
+            if (liveDetail.complianceVerified) "Verified" else "Hold / Review Required",
+          )
+          AdminKeyValueRow("Reviewed By", liveDetail.reviewedByAdminId?.ifBlank { "-" } ?: "-")
+          if (liveDetail.suspiciousFlag) {
+            AdminKeyValueRow(
+              "Suspicious Flag",
+              liveDetail.suspiciousReason.ifBlank { "Flagged for admin review" },
+            )
+          }
+          if (liveDetail.rejectionReason.isNotBlank()) {
+            AdminKeyValueRow("Rejection Reason", liveDetail.rejectionReason)
+          }
+
+          if (liveDetail.reviewHistory.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            liveDetail.reviewHistory.forEach { entry ->
+              Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = TurqSoft,
+                border = BorderStroke(1.dp, TurqBorder),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Column(modifier = Modifier.padding(8.dp)) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    Text(
+                      text = entry.action,
+                      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                      color = TurqDeep,
+                    )
+                    Text(
+                      text = entry.timestampLabel,
+                      style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                      color = TurqTextSecondary,
+                    )
+                  }
+                  if (entry.note.isNotBlank() || entry.actorEmail.isNotBlank()) {
+                    Text(
+                      text = listOfNotNull(
+                        entry.actorEmail.takeIf { it.isNotBlank() },
+                        entry.note.takeIf { it.isNotBlank() },
+                      ).joinToString(" • "),
+                      style = MaterialTheme.typography.bodySmall,
+                      color = TurqTextSecondary,
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          if (state.isOwnerAdmin && !liveDetail.bonusCredited) {
+            Spacer(modifier = Modifier.height(4.dp))
+            OutlinedTextField(
+              value = referralReviewNoteInput,
+              onValueChange = { referralReviewNoteInput = it },
+              label = { Text("Admin Audit Note / Reason (Optional)") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("admin_ref_hist_note_input"),
+            )
+          }
+        }
+      },
+      confirmButton = {
+        if (state.isOwnerAdmin && !liveDetail.bonusCredited) {
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(
+              onClick = {
+                val note = referralReviewNoteInput.trim()
+                onReviewReferral(liveDetail.referralId, true, note) { ok, msg ->
+                  onShowMessage(msg)
+                  if (ok) selectedReferralForDetail = null
+                }
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = PnpSuccess, contentColor = PnpWhite),
+              modifier = Modifier.heightIn(min = 48.dp).testTag("admin_ref_hist_approve_${liveDetail.referralId}"),
+            ) {
+              Text("Approve")
+            }
+            OutlinedButton(
+              onClick = {
+                val note = referralReviewNoteInput.trim().ifBlank { "Flagged in Referral History audit" }
+                onFlagReferral(liveDetail.referralId, note) { ok, msg ->
+                  onShowMessage(msg)
+                  if (ok) selectedReferralForDetail = null
+                }
+              },
+              border = BorderStroke(1.dp, PnpPending),
+              colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpPending),
+              modifier = Modifier.heightIn(min = 48.dp).testTag("admin_ref_hist_flag_${liveDetail.referralId}"),
+            ) {
+              Text("Flag")
+            }
+            OutlinedButton(
+              onClick = {
+                val note = referralReviewNoteInput.trim().ifBlank { "Rejected by Admin" }
+                onReviewReferral(liveDetail.referralId, false, note) { ok, msg ->
+                  onShowMessage(msg)
+                  if (ok) selectedReferralForDetail = null
+                }
+              },
+              border = BorderStroke(1.dp, PnpError),
+              colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpError),
+              modifier = Modifier.heightIn(min = 48.dp).testTag("admin_ref_hist_reject_${liveDetail.referralId}"),
+            ) {
+              Text("Reject")
+            }
+          }
+        } else {
+          TextButton(onClick = { selectedReferralForDetail = null }) {
+            Text("Close")
+          }
+        }
+      },
+      dismissButton = {
+        if (state.isOwnerAdmin && !liveDetail.bonusCredited) {
+          TextButton(onClick = { selectedReferralForDetail = null }) {
+            Text("Close")
+          }
         }
       },
     )
@@ -1071,6 +1476,75 @@ private fun AdminReferralOperationCard(
           Text("Reject")
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun AdminReferralHistoryCard(
+  referral: ReferralRecord,
+  onOpenDetails: () -> Unit,
+) {
+  PnpCard(useTurquoiseTheme = true, modifier = Modifier.testTag("admin_ref_hist_card_${referral.referralId}")) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "${referral.referredDisplayName.ifBlank { "Member" }} (${referral.referredUserId})",
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          color = TurqTextPrimary,
+        )
+        Text(
+          text = "Referrer: ${referral.referrerName.ifBlank { referral.referrerUserId }} • ${referral.referrerCode}",
+          style = MaterialTheme.typography.labelSmall,
+          color = TurqTextSecondary,
+        )
+      }
+      AdminStatusPill(
+        label = if (referral.suspiciousFlag && referral.status != ReferralStatus.REJECTED) "Flagged" else referral.status.label,
+      )
+    }
+    HorizontalDivider(color = TurqBorder, modifier = Modifier.padding(vertical = 8.dp))
+    AdminKeyValueRow("Date", referral.referralDate.ifBlank { "-" })
+    AdminKeyValueRow("Source", "${referral.attributionSource.label} • APK: ${if (referral.apkDownloaded) "Yes" else "No"}")
+    AdminKeyValueRow(
+      "Verified Deposit",
+      "${formatInr(referral.verifiedCumulativeDepositInr)} / ${formatInr(referral.targetDepositInr)}",
+      mono = true,
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    LinearProgressIndicator(
+      progress = { referral.progressFraction },
+      color = TurqPrimary,
+      trackColor = TurqSoft,
+      modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    AdminKeyValueRow(
+      "Bonus",
+      if (referral.bonusCredited) {
+        "${formatInr(referral.bonusAmountInr)} (${referral.bonusTransactionId ?: "Credited"})"
+      } else {
+        "${formatInr(referral.bonusAmountInr)} (Pending)"
+      },
+      mono = true,
+    )
+    if (referral.suspiciousFlag && referral.suspiciousReason.isNotBlank()) {
+      AdminKeyValueRow("Compliance Note", referral.suspiciousReason)
+    } else if (referral.rejectionReason.isNotBlank()) {
+      AdminKeyValueRow("Rejection Reason", referral.rejectionReason)
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    OutlinedButton(
+      onClick = onOpenDetails,
+      border = BorderStroke(1.dp, TurqPrimary),
+      colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqDeep),
+      modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_ref_hist_open_${referral.referralId}"),
+    ) {
+      Text("View Full Audit Details")
     }
   }
 }

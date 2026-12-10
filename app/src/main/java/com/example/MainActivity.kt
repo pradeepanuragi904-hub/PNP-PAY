@@ -278,9 +278,6 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
             credentialManager = credentialManagerLazy.value,
             onAuthSuccess = { user ->
               firebaseUser = user
-              if (user != null) {
-                viewModel.onFirebaseUserAuthenticated(user)
-              }
             },
             onUnauthenticated = {},
             scope = this,
@@ -450,10 +447,9 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                   },
                   onShowMessage = ::showToastMessage,
                   onGoogleSignInSuccess = { user ->
-                    firebaseUser = user
                     if (user != null) {
+                      firebaseUser = user
                       viewModel.onFirebaseUserAuthenticated(user)
-                      showToastMessage("Signed in as ${user.displayName ?: user.email ?: "Google User"}")
                     } else {
                       showToastMessage("Google Sign-In did not return a Firebase user session.")
                     }
@@ -895,6 +891,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                 onRejectDeposit = viewModel::adminRejectDeposit,
                 onVerifyPublicPayment = viewModel::adminVerifyPublicOrderPayment,
                 onReviewReferral = viewModel::adminReviewReferral,
+                onFlagReferral = viewModel::flagReferralSuspicious,
                 onShowMessage = ::showToastMessage,
                 onBack = { navController.popBackStack() },
               )

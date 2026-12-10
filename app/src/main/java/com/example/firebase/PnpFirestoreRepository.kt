@@ -31,20 +31,27 @@ import com.example.model.normalizeInvitationLink
 import com.example.model.normalizeReferralCode
 import com.example.model.registrationCashbackOrderCode
 import com.example.model.registrationCashbackTxId
+import com.example.data.AuthCrypto
+import com.example.data.PnpJson
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 sealed interface FirestoreSyncState<out T> {
   data object Loading : FirestoreSyncState<Nothing>
@@ -99,6 +106,8 @@ class PnpFirestoreRepository(
   private fun customBanksCol() = db.collection("customBanks")
 
   private fun auditLogsCol() = db.collection("auditLogs")
+
+  private fun identityLinksCol() = db.collection("identityLinks")
 
   fun observeUserAccount(expectedUid: String): Flow<FirestoreSyncState<FirestoreUserAccount?>> = flow {
     val uid = requireUserId()
@@ -356,13 +365,23 @@ class PnpFirestoreRepository(
           val cashbackTxId = sanitizeFirestoreDocId(registrationCashbackTxId(uid))
           val cashbackOrderCode = registrationCashbackOrderCode(uid)
 
+          val resolvedPnpAccountId =
+            snapshot.profile.userId
+              .trim()
+              .takeIf { it.isNotEmpty() && it != uid && it.startsWith("PNP", ignoreCase = true) }
+              ?: snapshot.userId
+                .trim()
+                .takeIf { it.isNotEmpty() && it != uid && it.startsWith("PNP", ignoreCase = true) }
+              ?: AuthCrypto.generatePermanentUserId()
+
           val model =
             FirestoreUserAccount(
               uid = uid,
               displayName = snapshot.profile.displayName.trim().take(80).ifEmpty { "PNP Member" },
               email = email?.trim()?.take(160),
               mobileNumber = snapshot.normalizedMobile.trim().take(32).takeIf { it.isNotEmpty() },
-              pnpAccountId = snapshot.userId.trim().take(64).ifEmpty { "PNP849201" },
+              pnpAccountId = resolvedPnpAccountId.take(64),
+              linkedUids = listOf(uid),
               tierLabel = snapshot.profile.tierLabel,
               invitationCode =
                 snapshot.profile.invitationCode
@@ -465,6 +484,357 @@ class PnpFirestoreRepository(
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.CREATE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  private suspend fun fetchIdentityLink(identityType: String, normalizedValue: String?): FirestoreIdentityLink? {
+    val cleanVal = normalizedValue?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val docId = identityLinkDocId(identityType, cleanVal)
+    val snap = runCatching { identityLinksCol().document(docId).get().await() }.getOrNull()
+    if (snap == null || !snap.exists()) return null
+    return snap.toObject(
+      FirestoreIdentityLink::class.java,
+      DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+    )
+  }
+
+  suspend fun lookupCanonicalAccountForRecovery(rawMobile: String?): FirestoreUserAccount? {
+    val normalized = rawMobile?.let { AuthCrypto.normalizeMobileNumber(it) } ?: return null
+    val link = fetchIdentityLink("mobile", normalized) ?: return null
+    val targetUid = link.primaryUid.trim().takeIf { it.isNotEmpty() } ?: return null
+    val snap = runCatching { userDocRef(targetUid).get().await() }.getOrNull() ?: return null
+    if (!snap.exists()) return null
+    return snap.toObject(
+      FirestoreUserAccount::class.java,
+      DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+    )
+  }
+
+  private suspend fun publishIdentityLinkForKey(
+    identityType: String,
+    normalizedValue: String?,
+    primaryUid: String,
+    pnpAccountId: String,
+    linkedUid: String,
+    displayName: String,
+  ) {
+    val cleanVal = normalizedValue?.trim()?.takeIf { it.isNotEmpty() } ?: return
+    val docId = identityLinkDocId(identityType, cleanVal)
+    val ref = identityLinksCol().document(docId)
+    runCatching {
+      val existing = ref.get().await()
+      if (!existing.exists()) {
+        ref.set(
+          FirestoreIdentityLink.toCreateMap(
+            identityType = identityType,
+            identityKey = cleanVal,
+            primaryUid = primaryUid,
+            pnpAccountId = pnpAccountId,
+            linkedUids = listOf(primaryUid, linkedUid),
+            displayName = displayName,
+          )
+        ).await()
+      } else {
+        ref.update(
+          mapOf(
+            "linkedUids" to FieldValue.arrayUnion(linkedUid),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        ).await()
+      }
+    }
+  }
+
+  private suspend fun copySubcollectionIfMissing(
+    sourceUid: String,
+    targetUid: String,
+    subcollectionName: String,
+  ) {
+    if (sourceUid == targetUid || sourceUid.isBlank() || targetUid.isBlank()) return
+    val targetCol = userDocRef(targetUid).collection(subcollectionName)
+    val existingTarget = runCatching { targetCol.limit(1).get().await() }.getOrNull()
+    if (existingTarget != null && !existingTarget.isEmpty) return
+    val sourceDocs = runCatching { userDocRef(sourceUid).collection(subcollectionName).get().await() }.getOrNull() ?: return
+    for (doc in sourceDocs.documents) {
+      val data = doc.data ?: continue
+      val updatedData = LinkedHashMap<String, Any>(data)
+      updatedData["userId"] = targetUid
+      runCatching { targetCol.document(doc.id).set(updatedData, SetOptions.merge()).await() }
+    }
+  }
+
+  private data class RemoteRecoverIdentityResult(
+    val conflict: Boolean = false,
+    val message: String? = null,
+    val primaryUid: String? = null,
+    val pnpAccountId: String? = null,
+  )
+
+  private suspend fun queryRemoteIdentityRecovery(
+    backendBaseUrl: String,
+    idToken: String?,
+    mobile: String?,
+    email: String?,
+  ): RemoteRecoverIdentityResult? {
+    val base = backendBaseUrl.trim().trimEnd('/')
+    val token = idToken?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (base.isEmpty()) return null
+    return withContext(Dispatchers.IO) {
+      runCatching {
+        val body =
+          PnpJson.encode(
+            linkedMapOf<String, Any?>().apply {
+              if (!mobile.isNullOrBlank()) put("mobile", mobile)
+              if (!email.isNullOrBlank()) put("email", email)
+            }
+          )
+        val conn = (URL("$base/api/auth/recover-identity").openConnection() as HttpURLConnection).apply {
+          requestMethod = "POST"
+          connectTimeout = 8000
+          readTimeout = 8000
+          doOutput = true
+          setRequestProperty("Accept", "application/json")
+          setRequestProperty("Content-Type", "application/json")
+          setRequestProperty("Authorization", "Bearer $token")
+        }
+        try {
+          conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+          val code = conn.responseCode
+          val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+          val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+          val parsed = PnpJson.parseObject(text).orEmpty()
+          if (code == 409) {
+            RemoteRecoverIdentityResult(
+              conflict = true,
+              message = parsed["message"] as? String
+                ?: "Multiple PNP Pay accounts match your email/mobile. Auto-merge blocked to protect balances.",
+            )
+          } else if (code in 200..299) {
+            RemoteRecoverIdentityResult(
+              conflict = false,
+              primaryUid = parsed["primaryUid"] as? String,
+              pnpAccountId = parsed["pnpAccountId"] as? String,
+            )
+          } else {
+            null
+          }
+        } finally {
+          conn.disconnect()
+        }
+      }.getOrNull()
+    }
+  }
+
+  suspend fun resolveOrRecoverUserAccount(
+    snapshot: AccountSnapshot,
+    email: String?,
+    backendBaseUrl: String = "",
+    idToken: String? = null,
+  ): Result<FirestoreUserAccount> {
+    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+    return try {
+      val uid = requireUserId()
+      val userRef = userDocRef(uid)
+      docPath = userRef.path
+      val normalizedMobile =
+        snapshot.normalizedMobile.trim().takeIf { it.isNotEmpty() }
+          ?.let { AuthCrypto.normalizeMobileNumber(it) ?: it }
+      val normalizedEmail = email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+
+      val uidSnap = userRef.get().await()
+      val uidDoc =
+        if (uidSnap.exists()) {
+          uidSnap.toObject(
+            FirestoreUserAccount::class.java,
+            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+          )
+        } else {
+          null
+        }
+
+      val mobileLink = fetchIdentityLink("mobile", normalizedMobile)
+      val emailLink = fetchIdentityLink("email", normalizedEmail)
+      val remoteRecovery =
+        queryRemoteIdentityRecovery(
+          backendBaseUrl = backendBaseUrl,
+          idToken = idToken,
+          mobile = normalizedMobile,
+          email = normalizedEmail,
+        )
+
+      if (remoteRecovery?.conflict == true) {
+        return Result.failure(
+          IdentityConflictException(
+            remoteRecovery.message
+              ?: "Multiple accounts conflict for this identity. Auto-merge blocked."
+          )
+        )
+      }
+
+      val candidatePnpIds =
+        listOfNotNull(
+          uidDoc?.pnpAccountId?.trim()?.takeIf { it.isNotEmpty() },
+          mobileLink?.pnpAccountId?.trim()?.takeIf { it.isNotEmpty() },
+          emailLink?.pnpAccountId?.trim()?.takeIf { it.isNotEmpty() },
+          remoteRecovery?.pnpAccountId?.trim()?.takeIf { it.isNotEmpty() },
+        ).distinct()
+
+      if (candidatePnpIds.size > 1) {
+        return Result.failure(
+          IdentityConflictException(
+            "Identity conflict detected across multiple PNP Account IDs (${candidatePnpIds.joinToString()}). Auto-merge blocked to protect your balance and history."
+          )
+        )
+      }
+
+      if (uidDoc != null) {
+        // Fill any missing normalized identity metadata safely without overwriting balances/PNP ID
+        val updates = linkedMapOf<String, Any>()
+        if (uidDoc.email.isNullOrBlank() && !normalizedEmail.isNullOrBlank()) {
+          updates["email"] = normalizedEmail
+        }
+        if (uidDoc.mobileNumber.isNullOrBlank() && !normalizedMobile.isNullOrBlank()) {
+          updates["mobileNumber"] = normalizedMobile
+        }
+        if (uid !in uidDoc.linkedUids) {
+          updates["linkedUids"] = FieldValue.arrayUnion(uid)
+        }
+        if (updates.isNotEmpty()) {
+          updates["updatedAt"] = FieldValue.serverTimestamp()
+          runCatching { userRef.update(updates).await() }
+        }
+        publishIdentityLinkForKey(
+          identityType = "mobile",
+          normalizedValue = uidDoc.mobileNumber ?: normalizedMobile,
+          primaryUid = uid,
+          pnpAccountId = uidDoc.pnpAccountId,
+          linkedUid = uid,
+          displayName = uidDoc.displayName,
+        )
+        publishIdentityLinkForKey(
+          identityType = "email",
+          normalizedValue = uidDoc.email?.lowercase() ?: normalizedEmail,
+          primaryUid = uid,
+          pnpAccountId = uidDoc.pnpAccountId,
+          linkedUid = uid,
+          displayName = uidDoc.displayName,
+        )
+        return Result.success(uidDoc)
+      }
+
+      // Current UID doc doesn't exist yet: attempt cross-UID / cross-provider recovery
+      val sourceUid =
+        listOfNotNull(
+          mobileLink?.primaryUid?.trim()?.takeIf { it.isNotEmpty() && it != uid },
+          emailLink?.primaryUid?.trim()?.takeIf { it.isNotEmpty() && it != uid },
+          remoteRecovery?.primaryUid?.trim()?.takeIf { it.isNotEmpty() && it != uid },
+        ).firstOrNull()
+
+      if (sourceUid != null) {
+        // Ensure source doc is readable by checking direct read after identity link authorization
+        val sourceSnap = runCatching { userDocRef(sourceUid).get().await() }.getOrNull()
+        val sourceDoc =
+          if (sourceSnap != null && sourceSnap.exists()) {
+            sourceSnap.toObject(
+              FirestoreUserAccount::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            )
+          } else {
+            null
+          }
+        if (sourceDoc != null) {
+          val mergedLinkedUids = (listOf(sourceUid) + sourceDoc.linkedUids + uid).distinct().take(20)
+          val clonedModel =
+            sourceDoc.copy(
+              uid = uid,
+              email = sourceDoc.email?.takeIf { it.isNotBlank() } ?: normalizedEmail,
+              mobileNumber = sourceDoc.mobileNumber?.takeIf { it.isNotBlank() } ?: normalizedMobile,
+              linkedUids = mergedLinkedUids,
+            )
+          val createMap = clonedModel.toCreateMap().toMutableMap()
+          if (sourceDoc.referredByUserId.isNotBlank()) createMap["referredByUserId"] = sourceDoc.referredByUserId
+          if (sourceDoc.referredByCode.isNotBlank()) createMap["referredByCode"] = sourceDoc.referredByCode
+          if (sourceDoc.role.isNotBlank()) createMap["role"] = sourceDoc.role
+          createMap["accountFrozen"] = sourceDoc.accountFrozen
+          createMap["reservedWithdrawalInr"] = sourceDoc.reservedWithdrawalInr
+          if (sourceDoc.createdAt != null) createMap["createdAt"] = sourceDoc.createdAt
+
+          userRef.set(createMap).await()
+          runCatching {
+            userDocRef(sourceUid).update(
+              mapOf(
+                "linkedUids" to FieldValue.arrayUnion(uid),
+                "updatedAt" to FieldValue.serverTimestamp(),
+              )
+            ).await()
+          }
+          listOf("orders", "usdtDeposits", "withdrawals", "transactions", "upiAccounts", "usdtWallets")
+            .forEach { subCol -> copySubcollectionIfMissing(sourceUid, uid, subCol) }
+
+          publishIdentityLinkForKey(
+            identityType = "mobile",
+            normalizedValue = clonedModel.mobileNumber,
+            primaryUid = sourceUid,
+            pnpAccountId = clonedModel.pnpAccountId,
+            linkedUid = uid,
+            displayName = clonedModel.displayName,
+          )
+          publishIdentityLinkForKey(
+            identityType = "email",
+            normalizedValue = clonedModel.email?.lowercase(),
+            primaryUid = sourceUid,
+            pnpAccountId = clonedModel.pnpAccountId,
+            linkedUid = uid,
+            displayName = clonedModel.displayName,
+          )
+          val recoveredSnap = userRef.get().await()
+          val recoveredDoc =
+            recoveredSnap.toObject(
+              FirestoreUserAccount::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            ) ?: clonedModel
+          return Result.success(recoveredDoc)
+        }
+      }
+
+      // Re-fetch uidSnap in case backend /api/auth/recover-identity already hydrated users/{uid}
+      val postRemoteSnap = userRef.get().await()
+      if (postRemoteSnap.exists()) {
+        val hydrated =
+          postRemoteSnap.toObject(
+            FirestoreUserAccount::class.java,
+            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+          )
+        if (hydrated != null) {
+          return Result.success(hydrated)
+        }
+      }
+
+      // No existing record matched UID, mobile, or email -> safely create a fresh account
+      val initRes = ensureUserAccountInitialized(snapshot, normalizedEmail)
+      val created = initRes.getOrElse { return Result.failure(it) }
+      publishIdentityLinkForKey(
+        identityType = "mobile",
+        normalizedValue = created.mobileNumber,
+        primaryUid = uid,
+        pnpAccountId = created.pnpAccountId,
+        linkedUid = uid,
+        displayName = created.displayName,
+      )
+      publishIdentityLinkForKey(
+        identityType = "email",
+        normalizedValue = created.email?.lowercase(),
+        primaryUid = uid,
+        pnpAccountId = created.pnpAccountId,
+        linkedUid = uid,
+        displayName = created.displayName,
+      )
+      Result.success(created)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.GET, docPath)
       Result.failure(e)
     }
   }
@@ -1225,6 +1595,7 @@ class PnpFirestoreRepository(
         linkedMapOf<String, Any?>(
           "verified" to account.isVerified,
           "enabled" to account.isEnabled,
+          "verificationStatus" to account.resolvedVerificationStatus().name,
           "verifiedAtEpochMs" to account.verifiedAtEpochMs,
           "verificationExpiresAtEpochMs" to account.verificationExpiresAtEpochMs,
           "verificationProvider" to account.verificationProvider.take(64),
@@ -1391,31 +1762,53 @@ class PnpFirestoreRepository(
           if (existing.exists()) {
             throw IllegalStateException("Referral attribution is already registered for this account.")
           }
+          val nowMs = System.currentTimeMillis()
+          val initHistory =
+            FirestoreReferral.reviewHistoryEntryMap(
+              action = "Referral Linked",
+              actorEmail = referredUid,
+              note = "Linked via ${attributionSource.label} (${codeModel.code.ifBlank { cleanCode }})",
+              timestampLabel = referralDate,
+              timestampEpochMs = nowMs,
+            )
           val map =
             FirestoreReferral.toCreateMap(
               referrerUid = codeModel.referrerUid,
               referrerPnpId = codeModel.referrerPnpId.ifBlank { codeModel.referrerUid },
               referrerCode = codeModel.code.ifBlank { cleanCode },
+              referrerName = codeModel.referrerDisplayName,
               referredUid = referredUid,
               referredPnpId = referredPnpId.ifBlank { referredUid },
               referredDisplayName = referredDisplayName,
               referralDate = referralDate,
               attributionSource = attributionSource,
               apkDownloaded = apkDownloaded,
+              reviewHistory = listOf(initHistory),
             )
           tx.set(refDoc, map)
           com.example.model.ReferralRecord(
             referralId = refId,
             referrerUserId = codeModel.referrerPnpId.ifBlank { codeModel.referrerUid },
             referrerCode = codeModel.code.ifBlank { cleanCode },
+            referrerName = codeModel.referrerDisplayName,
             referredUserId = referredPnpId.ifBlank { referredUid },
             referredDisplayName = referredDisplayName,
             referralDate = referralDate,
-            createdAtEpochMs = System.currentTimeMillis(),
-            updatedAtEpochMs = System.currentTimeMillis(),
+            createdAtEpochMs = nowMs,
+            updatedAtEpochMs = nowMs,
             status = com.example.model.ReferralStatus.PENDING_QUALIFICATION,
             attributionSource = attributionSource,
             apkDownloaded = apkDownloaded,
+            reviewHistory =
+              listOf(
+                com.example.model.ReferralReviewHistoryEntry(
+                  action = "Referral Linked",
+                  actorEmail = referredUid,
+                  note = "Linked via ${attributionSource.label} (${codeModel.code.ifBlank { cleanCode }})",
+                  timestampLabel = referralDate,
+                  timestampEpochMs = nowMs,
+                )
+              ),
           )
         }.await()
       Result.success(created)
@@ -1500,12 +1893,21 @@ class PnpFirestoreRepository(
             } else {
               com.example.model.ReferralStatus.PENDING_QUALIFICATION.name
             }
+          val depositHistoryEntry =
+            FirestoreReferral.reviewHistoryEntryMap(
+              action = if (reachedGoal) "Target ₹10,000 Reached" else "Deposit Verified",
+              actorEmail = cleanReferredUid,
+              note = "+₹${String.format("%,.2f", depositAmountInr)} ($cleanTx) • Total ₹${String.format("%,.2f", nextCum)}",
+              timestampLabel = createdAtLabel,
+              timestampEpochMs = System.currentTimeMillis(),
+            )
           tx.update(
             refDoc,
             mapOf(
               "verifiedCumulativeDepositInr" to nextCum,
               "creditedDepositTxIds" to nextIds,
               "status" to nextStatus,
+              "reviewHistory" to FieldValue.arrayUnion(depositHistoryEntry),
               "updatedAt" to FieldValue.serverTimestamp(),
             ),
           )
@@ -1572,6 +1974,14 @@ class PnpFirestoreRepository(
               note = "₹400 Referral Bonus after ₹10,000 verified deposits by ${rec.referredPnpId.ifBlank { rec.referredUid }}",
             ),
           )
+          val bonusHistoryEntry =
+            FirestoreReferral.reviewHistoryEntryMap(
+              action = "₹400 Bonus Credited",
+              actorEmail = actorUid,
+              note = "Credited ₹400.00 bonus ($bonusDocId)",
+              timestampLabel = createdAtLabel,
+              timestampEpochMs = System.currentTimeMillis(),
+            )
           tx.update(
             refDoc,
             mapOf(
@@ -1579,6 +1989,7 @@ class PnpFirestoreRepository(
               "bonusCredited" to true,
               "bonusTransactionId" to bonusDocId,
               "bonusCreditedAtEpochMs" to System.currentTimeMillis(),
+              "reviewHistory" to FieldValue.arrayUnion(bonusHistoryEntry),
               "updatedAt" to FieldValue.serverTimestamp(),
             ),
           )
@@ -1632,27 +2043,45 @@ class PnpFirestoreRepository(
     createdAtLabel: String,
   ): Result<Unit> {
     val adminUid = requireUserId()
+    val actorEmail = auth.currentUser?.email?.takeIf { it.isNotBlank() } ?: adminUid
     val refDoc = referralsCol().document(sanitizeFirestoreDocId(referralId))
     return try {
       if (!approve) {
+        val cleanReason = reason.trim().take(240).ifBlank { "Rejected by Admin" }
+        val rejectEntry =
+          FirestoreReferral.reviewHistoryEntryMap(
+            action = "Admin Rejected",
+            actorEmail = actorEmail,
+            note = cleanReason,
+            timestampLabel = createdAtLabel,
+          )
         refDoc.update(
           mapOf(
             "status" to com.example.model.ReferralStatus.REJECTED.name,
             "complianceVerified" to false,
-            "reviewedByAdminId" to adminUid,
-            "rejectionReason" to reason.trim().take(240).ifBlank { "Rejected by Admin" },
+            "reviewedByAdminId" to actorEmail,
+            "rejectionReason" to cleanReason,
+            "reviewHistory" to FieldValue.arrayUnion(rejectEntry),
             "updatedAt" to FieldValue.serverTimestamp(),
           )
         ).await()
         return Result.success(Unit)
       }
+      val approveEntry =
+        FirestoreReferral.reviewHistoryEntryMap(
+          action = "Admin Approved",
+          actorEmail = actorEmail,
+          note = reason.trim().take(240).ifBlank { "Compliance approved by Admin" },
+          timestampLabel = createdAtLabel,
+        )
       refDoc.update(
         mapOf(
           "suspiciousFlag" to false,
           "suspiciousReason" to "",
           "complianceVerified" to true,
-          "reviewedByAdminId" to adminUid,
+          "reviewedByAdminId" to actorEmail,
           "rejectionReason" to "",
+          "reviewHistory" to FieldValue.arrayUnion(approveEntry),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
       ).await()
@@ -1671,14 +2100,24 @@ class PnpFirestoreRepository(
     reason: String,
   ): Result<Unit> {
     val adminUid = requireUserId()
+    val actorEmail = auth.currentUser?.email?.takeIf { it.isNotBlank() } ?: adminUid
     val refDoc = referralsCol().document(sanitizeFirestoreDocId(referralId))
     return try {
+      val cleanReason = reason.trim().take(240).ifBlank { "Flagged for admin compliance review" }
+      val flagEntry =
+        FirestoreReferral.reviewHistoryEntryMap(
+          action = "Flagged Suspicious",
+          actorEmail = actorEmail,
+          note = cleanReason,
+          timestampLabel = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date()),
+        )
       refDoc.update(
         mapOf(
           "suspiciousFlag" to true,
-          "suspiciousReason" to reason.trim().take(240).ifBlank { "Flagged for admin compliance review" },
+          "suspiciousReason" to cleanReason,
           "complianceVerified" to false,
-          "reviewedByAdminId" to adminUid,
+          "reviewedByAdminId" to actorEmail,
+          "reviewHistory" to FieldValue.arrayUnion(flagEntry),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
       ).await()

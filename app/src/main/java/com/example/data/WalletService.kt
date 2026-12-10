@@ -4,6 +4,7 @@ import com.example.BuildConfig
 import com.example.model.TxStatus
 import com.example.model.UpiAccount
 import com.example.model.UpiProvider
+import com.example.model.UpiVerificationStatus
 import com.example.model.WalletTransactionRecord
 import com.example.model.WalletTxType
 import com.example.model.isValidUpiId
@@ -35,7 +36,10 @@ sealed class WalletUpiMutationResult {
     val message: String,
   ) : WalletUpiMutationResult()
 
-  data class Rejected(val reason: String) : WalletUpiMutationResult()
+  data class Rejected(
+    val reason: String,
+    val verificationStatus: UpiVerificationStatus = UpiVerificationStatus.FAILED,
+  ) : WalletUpiMutationResult()
 }
 
 sealed class WalletDepositResult {
@@ -128,6 +132,7 @@ class DefaultWalletService(
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
   private val backendBaseUrl: String = BuildConfig.AUTH_API_BASE_URL,
   private val nowMillis: () -> Long = { System.currentTimeMillis() },
+  private val idTokenProvider: (suspend () -> String?)? = null,
 ) : WalletService {
 
   private val baseApiUrl: String
@@ -173,6 +178,13 @@ class DefaultWalletService(
             val expiresAt = (m["verificationExpiresAtEpochMs"] as? Number)?.toLong()
             val verProvider = (m["verificationProvider"] as? String).orEmpty()
             val verMessage = (m["verificationMessage"] as? String).orEmpty()
+            val verStatus =
+              parseVerificationStatus(
+                raw = m["verificationStatus"] as? String,
+                verified = verified,
+                expiresAtEpochMs = expiresAt,
+                nowEpochMs = nowMillis(),
+              )
             UpiAccount(
               id = id,
               provider = provider,
@@ -183,6 +195,7 @@ class DefaultWalletService(
               verificationExpiresAtEpochMs = expiresAt,
               verificationProvider = verProvider,
               verificationMessage = verMessage,
+              verificationStatus = verStatus,
             )
           }
         val txs =
@@ -254,11 +267,12 @@ class DefaultWalletService(
             upiId = cleanUpi,
             isVerified = false,
             isEnabled = true,
-            verificationMessage = "Saved as Unverified. Configure AUTH_API_BASE_URL for live UPI verification.",
+            verificationMessage = "Saved as Not Verified. Configure AUTH_API_BASE_URL for live UPI verification.",
+            verificationStatus = UpiVerificationStatus.NOT_VERIFIED,
           )
         return@withContext WalletUpiMutationResult.Saved(
           account = created,
-          message = "UPI ID saved (Unverified). Live verification requires AUTH_API_BASE_URL.",
+          message = "UPI ID saved (Not Verified). Live verification requires AUTH_API_BASE_URL.",
         )
       }
 
@@ -274,15 +288,23 @@ class DefaultWalletService(
         val resp = requestJson("POST", "$baseApiUrl/api/wallet/upi", payload)
         if (resp.statusCode !in 200..299) {
           return@withContext WalletUpiMutationResult.Rejected(
-            parseErrorMessage(resp.body) ?: "Failed to save UPI ID (HTTP ${resp.statusCode})."
+            reason = parseErrorMessage(resp.body) ?: "Failed to save UPI ID (HTTP ${resp.statusCode}).",
+            verificationStatus = if (resp.statusCode == 503) UpiVerificationStatus.SERVICE_UNAVAILABLE else UpiVerificationStatus.FAILED,
           )
         }
         val parsed = PnpJson.parseObject(resp.body)
         val returnedId = (parsed?.get("id") as? String) ?: "upi-${nowMillis()}"
         val verified = parsed?.get("verified") as? Boolean ?: false
         val expiresAt = (parsed?.get("verificationExpiresAtEpochMs") as? Number)?.toLong()
+        val parsedStatus =
+          parseVerificationStatus(
+            raw = parsed?.get("verificationStatus") as? String,
+            verified = verified,
+            expiresAtEpochMs = expiresAt,
+            nowEpochMs = nowMillis(),
+          )
         val msg = (parsed?.get("message") as? String)?.takeIf { it.isNotBlank() }
-          ?: if (verified) "UPI ID saved and verified." else "UPI ID saved. Pending verification."
+          ?: if (verified) "UPI ID saved and verified." else "UPI ID saved (Not Verified)."
         WalletUpiMutationResult.Saved(
           account =
             UpiAccount(
@@ -295,6 +317,7 @@ class DefaultWalletService(
               verificationExpiresAtEpochMs = expiresAt,
               verificationProvider = (parsed?.get("verificationProvider") as? String).orEmpty(),
               verificationMessage = msg,
+              verificationStatus = parsedStatus,
             ),
           message = msg,
         )
@@ -310,11 +333,15 @@ class DefaultWalletService(
     withContext(ioDispatcher) {
       val cleanUpi = upiAccount.upiId.trim()
       if (!isValidUpiId(cleanUpi)) {
-        return@withContext WalletUpiMutationResult.Rejected("Invalid UPI ID format.")
+        return@withContext WalletUpiMutationResult.Rejected(
+          reason = "Invalid UPI ID format.",
+          verificationStatus = UpiVerificationStatus.FAILED,
+        )
       }
       if (!isBackendConfigured) {
         return@withContext WalletUpiMutationResult.Rejected(
-          "Live UPI verification requires configuring AUTH_API_BASE_URL with a genuine PSP verification endpoint."
+          reason = "UPI verification service is unavailable until AUTH_API_BASE_URL and PSP credentials are configured.",
+          verificationStatus = UpiVerificationStatus.SERVICE_UNAVAILABLE,
         )
       }
       runCatching {
@@ -328,17 +355,58 @@ class DefaultWalletService(
             )
           )
         val resp = requestJson("POST", "$baseApiUrl/api/wallet/upi/verify", payload)
-        if (resp.statusCode !in 200..299) {
+        val parsed = PnpJson.parseObject(resp.body)
+        val rawStatus = parsed?.get("verificationStatus") as? String
+        if (resp.statusCode == 503) {
+          val msg =
+            parseErrorMessage(resp.body)
+              ?: "UPI verification service is temporarily unavailable."
           return@withContext WalletUpiMutationResult.Rejected(
-            parseErrorMessage(resp.body) ?: "UPI verification failed (HTTP ${resp.statusCode})."
+            reason = msg,
+            verificationStatus = UpiVerificationStatus.SERVICE_UNAVAILABLE,
           )
         }
-        val parsed = PnpJson.parseObject(resp.body)
-          ?: return@withContext WalletUpiMutationResult.Rejected("Invalid verification response.")
-        val verified = parsed["verified"] as? Boolean ?: false
-        val expiresAt = (parsed["verificationExpiresAtEpochMs"] as? Number)?.toLong()
-        val providerName = (parsed["verificationProvider"] as? String).orEmpty().ifBlank { "Payment Gateway VPA" }
-        val msg = (parsed["message"] as? String)?.takeIf { it.isNotBlank() }
+        if (resp.statusCode == 202) {
+          val msg =
+            parseErrorMessage(resp.body)
+              ?: "UPI verification is pending confirmation from the banking network."
+          return@withContext WalletUpiMutationResult.Rejected(
+            reason = msg,
+            verificationStatus = UpiVerificationStatus.PENDING,
+          )
+        }
+        if (resp.statusCode !in 200..299) {
+          val mappedStatus =
+            parseVerificationStatus(
+              raw = rawStatus,
+              verified = false,
+              expiresAtEpochMs = null,
+              nowEpochMs = nowMillis(),
+              fallback = UpiVerificationStatus.FAILED,
+            )
+          return@withContext WalletUpiMutationResult.Rejected(
+            reason = parseErrorMessage(resp.body) ?: "UPI verification failed (HTTP ${resp.statusCode}).",
+            verificationStatus = mappedStatus,
+          )
+        }
+        val bodyMap =
+          parsed
+            ?: return@withContext WalletUpiMutationResult.Rejected(
+              reason = "Invalid verification response.",
+              verificationStatus = UpiVerificationStatus.SERVICE_UNAVAILABLE,
+            )
+        val verified = bodyMap["verified"] as? Boolean ?: false
+        val expiresAt = (bodyMap["verificationExpiresAtEpochMs"] as? Number)?.toLong()
+        val providerName = (bodyMap["verificationProvider"] as? String).orEmpty().ifBlank { "Payment Gateway VPA" }
+        val resolvedStatus =
+          parseVerificationStatus(
+            raw = rawStatus,
+            verified = verified,
+            expiresAtEpochMs = expiresAt,
+            nowEpochMs = nowMillis(),
+            fallback = if (verified) UpiVerificationStatus.VERIFIED else UpiVerificationStatus.FAILED,
+          )
+        val msg = (bodyMap["message"] as? String)?.takeIf { it.isNotBlank() }
           ?: if (verified) "UPI ID verified by $providerName." else "UPI ID could not be verified."
         val updated =
           upiAccount.copy(
@@ -347,14 +415,18 @@ class DefaultWalletService(
             verificationExpiresAtEpochMs = if (verified) expiresAt else null,
             verificationProvider = if (verified) providerName else "",
             verificationMessage = msg,
+            verificationStatus = resolvedStatus,
           )
         if (verified) {
           WalletUpiMutationResult.Saved(account = updated, message = msg)
         } else {
-          WalletUpiMutationResult.Rejected(msg)
+          WalletUpiMutationResult.Rejected(reason = msg, verificationStatus = resolvedStatus)
         }
       }.getOrElse { err ->
-        WalletUpiMutationResult.Rejected(err.message ?: "Unable to connect for UPI verification.")
+        WalletUpiMutationResult.Rejected(
+          reason = err.message ?: "Unable to connect for UPI verification.",
+          verificationStatus = UpiVerificationStatus.SERVICE_UNAVAILABLE,
+        )
       }
     }
 
@@ -679,12 +751,16 @@ class DefaultWalletService(
 
   private data class HttpResp(val statusCode: Int, val body: String)
 
-  private fun requestJson(method: String, urlString: String, jsonBody: String?): HttpResp {
+  private suspend fun requestJson(method: String, urlString: String, jsonBody: String?): HttpResp {
+    val bearerToken = runCatching { idTokenProvider?.invoke()?.trim()?.takeIf { it.isNotEmpty() } }.getOrNull()
     val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
       requestMethod = method
       connectTimeout = 8000
       readTimeout = 8000
       setRequestProperty("Accept", "application/json")
+      if (bearerToken != null) {
+        setRequestProperty("Authorization", "Bearer $bearerToken")
+      }
       if (jsonBody != null) {
         doOutput = true
         setRequestProperty("Content-Type", "application/json")
@@ -701,6 +777,22 @@ class DefaultWalletService(
     } finally {
       conn.disconnect()
     }
+  }
+
+  private fun parseVerificationStatus(
+    raw: String?,
+    verified: Boolean,
+    expiresAtEpochMs: Long?,
+    nowEpochMs: Long,
+    fallback: UpiVerificationStatus =
+      if (verified) UpiVerificationStatus.VERIFIED else UpiVerificationStatus.NOT_VERIFIED,
+  ): UpiVerificationStatus {
+    if (expiresAtEpochMs != null && expiresAtEpochMs > 0L && expiresAtEpochMs <= nowEpochMs) {
+      return UpiVerificationStatus.REVERIFICATION_REQUIRED
+    }
+    val norm = raw?.trim()?.uppercase().orEmpty()
+    val matched = UpiVerificationStatus.entries.firstOrNull { it.name == norm }
+    return matched ?: fallback
   }
 
   private fun parseErrorMessage(body: String): String? =

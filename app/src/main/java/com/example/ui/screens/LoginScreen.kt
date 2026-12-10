@@ -104,6 +104,13 @@ fun LoginScreen(
     if (initialMobile.isNotBlank()) mobileNumber = initialMobile
   }
 
+  val normalizedCurrentMobile = AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)
+  val isOtpCooldownActive =
+    state.otpResendCooldownSeconds > 0L &&
+      state.otpPurpose == "LOGIN" &&
+      normalizedCurrentMobile != null &&
+      state.otpTargetMobile == normalizedCurrentMobile
+
   LaunchedEffect(state.autoVerifiedOtpCode, state.otpPurpose) {
     val detected = state.autoVerifiedOtpCode?.filter { it.isDigit() }?.take(6).orEmpty()
     if (detected.length == 6 && state.otpPurpose == "LOGIN" && useOtpLogin) {
@@ -357,6 +364,7 @@ fun LoginScreen(
                     onShowMessage(msg)
                   }
                 },
+                enabled = !state.otpSendingInProgress && !isOtpCooldownActive,
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.2.dp, TurqPrimary),
                 colors =
@@ -367,7 +375,13 @@ fun LoginScreen(
                 contentPadding = PaddingValues(horizontal = 14.dp),
                 modifier = Modifier.height(54.dp).testTag("login_send_otp_button"),
               ) {
-                Text("Send OTP", style = MaterialTheme.typography.labelLarge)
+                val otpButtonLabel =
+                  when {
+                    state.otpSendingInProgress -> "Sending..."
+                    isOtpCooldownActive -> "Resend (${state.otpResendCooldownSeconds}s)"
+                    else -> "Send OTP"
+                  }
+                Text(otpButtonLabel, style = MaterialTheme.typography.labelLarge)
               }
             }
 
@@ -453,7 +467,8 @@ fun LoginScreen(
             useTurquoiseTheme = true,
           )
 
-          if (errorMessage != null) {
+          val displayedError = errorMessage ?: state.authErrorMessage
+          if (displayedError != null) {
             Surface(
               shape = RoundedCornerShape(12.dp),
               color = PnpErrorBg,
@@ -461,7 +476,7 @@ fun LoginScreen(
               modifier = Modifier.fillMaxWidth().testTag("login_error_banner"),
             ) {
               Text(
-                text = errorMessage!!,
+                text = displayedError,
                 style = MaterialTheme.typography.bodySmall,
                 color = PnpError,
                 modifier = Modifier.padding(12.dp),
@@ -470,9 +485,15 @@ fun LoginScreen(
           }
 
           AnimatedGreenButton(
-            text = if (useOtpLogin) "Verify OTP & Login" else "Login",
+            text =
+              when {
+                state.authLoading -> "Loading Account..."
+                useOtpLogin -> "Verify OTP & Login"
+                else -> "Login"
+              },
             testTag = "login_submit_button",
             useTurquoiseTheme = true,
+            enabled = !state.authLoading,
             onClick = {
               val fullMobile =
                 AuthCrypto.combineCountryCodeAndMobile(countryCode, mobileNumber)

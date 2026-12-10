@@ -68,6 +68,11 @@ import com.example.model.OrderStatus
 import com.example.model.PAYMENT_SECTION_GROUPS
 import com.example.model.PRIMARY_ADMIN_EMAIL
 import com.example.model.PUBLIC_INVITATION_LINK
+import com.example.model.ReferralAttributionSource
+import com.example.model.ReferralRecord
+import com.example.model.ReferralReviewHistoryEntry
+import com.example.model.ReferralStatus
+import com.example.model.UpiVerificationStatus
 import com.example.model.PaymentSectionOrder
 import com.example.model.PnpUiState
 import com.example.model.REAL_BANK_ACCOUNTS
@@ -4185,6 +4190,180 @@ class ExampleUnitTest {
     advanceUntilIdle()
     assertFalse(payoutOk)
     assertTrue("Expected UPI verification error but got: $payoutMsg", payoutMsg.contains("verified", ignoreCase = true))
+  }
+
+  @Test
+  fun upiSixStateLifecycle_and_serviceUnavailablePreservesUnverifiedPayoutBlock() = runTest {
+    val nowMs = 1_765_000_000_000L
+    val notVerified = UpiAccount(id = "u1", provider = UpiProvider.PHONEPE, upiId = "a@ybl")
+    assertEquals(UpiVerificationStatus.NOT_VERIFIED, notVerified.resolvedVerificationStatus(nowMs))
+    assertFalse(notVerified.isExpired(nowMs))
+    assertFalse(notVerified.isActiveAndVerified(nowMs))
+
+    val unavailable =
+      notVerified.copy(
+        verificationStatus = UpiVerificationStatus.SERVICE_UNAVAILABLE,
+        isVerified = false,
+      )
+    assertEquals(UpiVerificationStatus.SERVICE_UNAVAILABLE, unavailable.resolvedVerificationStatus(nowMs))
+    assertFalse(unavailable.isActiveAndVerified(nowMs))
+
+    val expired =
+      UpiAccount(
+        id = "u2",
+        provider = UpiProvider.MOBIKWIK,
+        upiId = "exp@ikwik",
+        isVerified = true,
+        isEnabled = true,
+        verifiedAtEpochMs = nowMs - 10_000L,
+        verificationExpiresAtEpochMs = nowMs - 1L,
+      )
+    assertEquals(UpiVerificationStatus.REVERIFICATION_REQUIRED, expired.resolvedVerificationStatus(nowMs))
+    assertFalse(expired.isActiveAndVerified(nowMs))
+
+    val verified =
+      UpiAccount(
+        id = "u3",
+        provider = UpiProvider.GOOGLE_PAY,
+        upiId = "ok@okaxis",
+        isVerified = true,
+        verificationStatus = UpiVerificationStatus.VERIFIED,
+        isEnabled = true,
+        verifiedAtEpochMs = nowMs - 1_000L,
+        verificationExpiresAtEpochMs = nowMs + 60_000L,
+      )
+    assertEquals(UpiVerificationStatus.VERIFIED, verified.resolvedVerificationStatus(nowMs))
+    assertTrue(verified.isActiveAndVerified(nowMs))
+
+    // Round-trip serialization preserves UpiVerificationStatus & ReferralRecord audit trail fields
+    val refRecord =
+      ReferralRecord(
+        referralId = "ref_bob",
+        referrerUserId = "PNP-ALICE",
+        referrerCode = "PNP-ALICE-INV",
+        referrerName = "Alice Referrer",
+        referrerNormalizedMobile = "+919811122233",
+        referredUserId = "PNP-BOB",
+        referredDisplayName = "Bob User",
+        referredNormalizedMobile = "+919822233344",
+        referralDate = "2026-12-09 12:00",
+        createdAtEpochMs = nowMs,
+        updatedAtEpochMs = nowMs,
+        referralType = "Deposit Qualification (₹10,000 -> ₹400)",
+        status = ReferralStatus.BONUS_CREDITED,
+        bonusCredited = true,
+        bonusTransactionId = "refbonus_ref_bob",
+        reviewHistory =
+          listOf(
+            ReferralReviewHistoryEntry(
+              action = "Referral Linked",
+              actorEmail = "PNP-BOB",
+              note = "Linked via App Link",
+              timestampLabel = "2026-12-09 12:00",
+              timestampEpochMs = nowMs,
+            ),
+            ReferralReviewHistoryEntry(
+              action = "₹400 Bonus Credited",
+              actorEmail = "SYSTEM",
+              note = "Credited ₹400",
+              timestampLabel = "2026-12-09 12:15",
+              timestampEpochMs = nowMs + 900_000L,
+            ),
+          ),
+      )
+    val baseAccount =
+      AccountSnapshot(
+        userId = "PNP-ALICE",
+        normalizedMobile = "+919811122233",
+        profile = UserProfile(userId = "PNP-ALICE", displayName = "Alice Referrer"),
+        upiAccounts = listOf(unavailable, verified),
+      )
+    val payload =
+      AccountSnapshotSerializer.AccountDatabasePayload(
+        mobileToUserId = mapOf("+919811122233" to "PNP-ALICE"),
+        accounts =
+          mapOf(
+            "PNP-ALICE" to
+              com.example.data.StoredAccountRecord(
+                userId = "PNP-ALICE",
+                normalizedMobile = "+919811122233",
+                passwordHash = "hash",
+                snapshot = baseAccount,
+              )
+          ),
+        referralRecords = mapOf("ref_bob" to refRecord),
+      )
+    val decoded = AccountSnapshotSerializer.decodeDatabase(AccountSnapshotSerializer.encodeDatabase(payload))!!
+    val decodedUpi = decoded.accounts["PNP-ALICE"]!!.snapshot.upiAccounts
+    assertEquals(UpiVerificationStatus.SERVICE_UNAVAILABLE, decodedUpi.first().verificationStatus)
+    val decodedRef = decoded.referralRecords["ref_bob"]!!
+    assertEquals("Alice Referrer", decodedRef.referrerName)
+    assertEquals("+919811122233", decodedRef.referrerNormalizedMobile)
+    assertEquals(2, decodedRef.reviewHistory.size)
+    assertEquals("₹400 Bonus Credited", decodedRef.reviewHistory[1].action)
+  }
+
+  @Test
+  fun referralAuditTrail_and_adminSearchMatchNameMobileAndBonusTxId() = runTest {
+    val db = InMemoryAuthDatabaseBackend()
+    val authService =
+      DefaultAuthAccountService(
+        database = db,
+        smsGateway = UnconfiguredSmsOtpGateway(),
+        ioDispatcher = testDispatcher,
+      )
+    val vm = PnpPayViewModel(enableCountdownTicker = false, authAccountService = authService)
+    val puzzleAns = { vm.uiState.value.registerPuzzle.answer.toString() }
+
+    vm.registerAccount("Alice AdminRef", "+919811100001", "StrongPass9", "StrongPass9", "", "", puzzleAns()) { _, _ -> }
+    advanceUntilIdle()
+    val aliceUid = vm.uiState.value.activeUserId
+    val aliceCode = vm.uiState.value.profile.invitationCode
+    vm.logout()
+    advanceUntilIdle()
+
+    vm.registerAccount("Bob Member", "+919811100002", "StrongPass9", "StrongPass9", "", aliceCode, puzzleAns()) { _, _ -> }
+    advanceUntilIdle()
+    val bobUid = vm.uiState.value.activeUserId
+
+    vm.recordVerifiedDepositForReferralForUser(bobUid, "dep-audit-1", 10000.0, TxStatus.SUCCESS)
+    advanceUntilIdle()
+
+    val aliceRefs = db.getReferralsForReferrer(aliceUid)
+    assertEquals(1, aliceRefs.size)
+    val settled = aliceRefs.first()
+    assertEquals("Alice AdminRef", settled.referrerName)
+    assertEquals("+919811100001", settled.referrerNormalizedMobile)
+    assertTrue(settled.bonusCredited)
+    assertTrue(settled.reviewHistory.any { it.action == "Referral Linked" })
+    assertTrue(settled.reviewHistory.any { it.action == "Target ₹10,000 Reached" })
+    assertTrue(settled.reviewHistory.any { it.action == "₹400 Bonus Credited" })
+
+    // Verify search filter matches by referrer name, referrer mobile, and bonus TXID
+    assertEquals(
+      1,
+      com.example.data.filterReferralsForAdmin(
+        aliceRefs,
+        com.example.model.AdminReferralFilter.BONUS_CREDITED,
+        "Alice AdminRef",
+      ).size,
+    )
+    assertEquals(
+      1,
+      com.example.data.filterReferralsForAdmin(
+        aliceRefs,
+        com.example.model.AdminReferralFilter.ALL,
+        "9811100001",
+      ).size,
+    )
+    assertEquals(
+      1,
+      com.example.data.filterReferralsForAdmin(
+        aliceRefs,
+        com.example.model.AdminReferralFilter.ALL,
+        settled.bonusTransactionId ?: "refbonus",
+      ).size,
+    )
   }
 }
 

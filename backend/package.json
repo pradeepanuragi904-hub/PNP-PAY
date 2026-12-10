@@ -1,0 +1,19 @@
+{
+  "name": "pnp-pay-backend",
+  "version": "1.0.0",
+  "description": "Production Node.js API service for PNP Pay authentication recovery, 6-state UPI verification, Pay-In/Payout & UTR verification, and referral audit.",
+  "main": "src/server.js",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/backend.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "firebase-admin": "^13.2.0"
+  }
+}

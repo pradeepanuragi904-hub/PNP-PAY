@@ -41,6 +41,7 @@ data class ProviderVerificationOutcome(
 class HttpPaymentProviderVerifier(
   private val baseUrl: String = BuildConfig.AUTH_API_BASE_URL,
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+  private val idTokenProvider: (suspend () -> String?)? = null,
 ) : PaymentProviderVerifier {
 
   override val isProviderApiConfigured: Boolean
@@ -82,6 +83,7 @@ class HttpPaymentProviderVerifier(
         )
       }
 
+      val bearerToken = runCatching { idTokenProvider?.invoke()?.trim()?.takeIf { it.isNotEmpty() } }.getOrNull()
       runCatching {
         val cleanBase = baseUrl.trim().trimEnd('/')
         val url = URL("$cleanBase/payments/verify-utr")
@@ -92,6 +94,9 @@ class HttpPaymentProviderVerifier(
             readTimeout = 15_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
+            if (bearerToken != null) {
+              setRequestProperty("Authorization", "Bearer $bearerToken")
+            }
           }
         val body =
           """{"transactionId":"${cleanTx.replace("\"", "")}","expectedAmountInr":$expectedAmountInr,"method":"${methodLabel.replace("\"", "")}"}"""

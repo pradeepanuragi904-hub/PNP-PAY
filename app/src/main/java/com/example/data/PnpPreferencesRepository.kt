@@ -17,6 +17,7 @@ import com.example.model.PendingReferralAttribution
 import com.example.model.ReferralAttributionSource
 import com.example.model.ReferralBonusTransaction
 import com.example.model.ReferralRecord
+import com.example.model.ReferralReviewHistoryEntry
 import com.example.model.ReferralStatus
 import com.example.model.normalizeInvitationLink
 import com.example.model.normalizeReferralCode
@@ -934,12 +935,24 @@ class PersistedAuthDatabaseBackend(
       val existing =
         referralRecords[referralId]
           ?: return@withLock AdminReferralReviewResult.Rejected("Referral record not found.")
+      val cleanReason = reason.trim().ifBlank { "Flagged for compliance review" }
+      val actor = requesterEmail?.takeIf { it.isNotBlank() } ?: requesterUserId
+      val flagEntry =
+        ReferralReviewHistoryEntry(
+          action = "Flagged Suspicious",
+          actorEmail = actor,
+          note = cleanReason,
+          timestampLabel = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(nowEpochMs)),
+          timestampEpochMs = nowEpochMs,
+        )
       val flagged =
         existing.copy(
           suspiciousFlag = true,
-          suspiciousReason = reason.trim().ifBlank { "Flagged for compliance review" },
+          suspiciousReason = cleanReason,
           complianceVerified = false,
+          reviewedByAdminId = actor,
           updatedAtEpochMs = nowEpochMs,
+          reviewHistory = existing.reviewHistory + flagEntry,
         )
       referralRecords[referralId] = flagged
       flushLocked()

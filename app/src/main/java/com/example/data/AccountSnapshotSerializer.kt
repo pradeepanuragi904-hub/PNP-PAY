@@ -25,6 +25,7 @@ import com.example.model.TransactionTab
 import com.example.model.TxStatus
 import com.example.model.UpiAccount
 import com.example.model.UpiProvider
+import com.example.model.UpiVerificationStatus
 import com.example.model.UsdtDepositRecord
 import com.example.model.UsdtNetwork
 import com.example.model.UserProfile
@@ -353,6 +354,7 @@ object AccountSnapshotSerializer {
             "upiId" to upi.upiId,
             "isVerified" to upi.isVerified,
             "isEnabled" to upi.isEnabled,
+            "verificationStatus" to upi.verificationStatus.name,
             "verifiedAtEpochMs" to upi.verifiedAtEpochMs,
             "verificationExpiresAtEpochMs" to upi.verificationExpiresAtEpochMs,
             "verificationProvider" to upi.verificationProvider,
@@ -444,12 +446,15 @@ object AccountSnapshotSerializer {
       "referralId" to r.referralId,
       "referrerUserId" to r.referrerUserId,
       "referrerCode" to r.referrerCode,
+      "referrerName" to r.referrerName,
+      "referrerNormalizedMobile" to r.referrerNormalizedMobile,
       "referredUserId" to r.referredUserId,
       "referredDisplayName" to r.referredDisplayName,
       "referredNormalizedMobile" to r.referredNormalizedMobile,
       "referralDate" to r.referralDate,
       "createdAtEpochMs" to r.createdAtEpochMs,
       "updatedAtEpochMs" to r.updatedAtEpochMs,
+      "referralType" to r.referralType,
       "status" to r.status.name,
       "verifiedCumulativeDepositInr" to r.verifiedCumulativeDepositInr,
       "targetDepositInr" to r.targetDepositInr,
@@ -465,6 +470,16 @@ object AccountSnapshotSerializer {
       "complianceVerified" to r.complianceVerified,
       "reviewedByAdminId" to r.reviewedByAdminId,
       "rejectionReason" to r.rejectionReason,
+      "reviewHistory" to
+        r.reviewHistory.map { entry ->
+          linkedMapOf(
+            "action" to entry.action,
+            "actorEmail" to entry.actorEmail,
+            "note" to entry.note,
+            "timestampLabel" to entry.timestampLabel,
+            "timestampEpochMs" to entry.timestampEpochMs,
+          )
+        },
     )
 
   @Suppress("UNCHECKED_CAST")
@@ -472,16 +487,33 @@ object AccountSnapshotSerializer {
     val referralId = m["referralId"] as? String ?: return null
     val referrerUserId = m["referrerUserId"] as? String ?: return null
     val referredUserId = m["referredUserId"] as? String ?: return null
+    val historyList =
+      ((m["reviewHistory"] as? List<Any?>).orEmpty()).mapNotNull { item ->
+        val map = item as? Map<String, Any?> ?: return@mapNotNull null
+        val action = map["action"] as? String ?: return@mapNotNull null
+        com.example.model.ReferralReviewHistoryEntry(
+          action = action,
+          actorEmail = (map["actorEmail"] as? String).orEmpty(),
+          note = (map["note"] as? String).orEmpty(),
+          timestampLabel = (map["timestampLabel"] as? String).orEmpty(),
+          timestampEpochMs = (map["timestampEpochMs"] as? Number)?.toLong() ?: 0L,
+        )
+      }
     return ReferralRecord(
       referralId = referralId,
       referrerUserId = referrerUserId,
       referrerCode = (m["referrerCode"] as? String).orEmpty(),
+      referrerName = (m["referrerName"] as? String).orEmpty(),
+      referrerNormalizedMobile = (m["referrerNormalizedMobile"] as? String).orEmpty(),
       referredUserId = referredUserId,
       referredDisplayName = (m["referredDisplayName"] as? String).orEmpty(),
       referredNormalizedMobile = (m["referredNormalizedMobile"] as? String).orEmpty(),
       referralDate = (m["referralDate"] as? String).orEmpty(),
       createdAtEpochMs = (m["createdAtEpochMs"] as? Number)?.toLong() ?: 0L,
       updatedAtEpochMs = (m["updatedAtEpochMs"] as? Number)?.toLong() ?: 0L,
+      referralType =
+        (m["referralType"] as? String)?.takeIf { it.isNotBlank() }
+          ?: "Deposit Qualification (₹10,000 -> ₹400)",
       status = enumOrDefault(m["status"] as? String, ReferralStatus.PENDING_QUALIFICATION),
       verifiedCumulativeDepositInr =
         (m["verifiedCumulativeDepositInr"] as? Number)?.toDouble() ?: 0.0,
@@ -500,6 +532,7 @@ object AccountSnapshotSerializer {
       complianceVerified = m["complianceVerified"] as? Boolean ?: true,
       reviewedByAdminId = m["reviewedByAdminId"] as? String,
       rejectionReason = (m["rejectionReason"] as? String).orEmpty(),
+      reviewHistory = historyList,
     )
   }
 
@@ -749,16 +782,20 @@ object AccountSnapshotSerializer {
     val upiAccounts =
       ((map["upiAccounts"] as? List<Any?>).orEmpty()).mapNotNull { item ->
         val m = item as? Map<String, Any?> ?: return@mapNotNull null
+        val ver = m["isVerified"] as? Boolean ?: false
+        val defaultStatus =
+          if (ver) UpiVerificationStatus.VERIFIED else UpiVerificationStatus.NOT_VERIFIED
         UpiAccount(
           id = m["id"] as? String ?: return@mapNotNull null,
           provider = enumOrDefault(m["provider"] as? String, UpiProvider.PHONEPE),
           upiId = m["upiId"] as? String ?: return@mapNotNull null,
-          isVerified = m["isVerified"] as? Boolean ?: false,
+          isVerified = ver,
           isEnabled = m["isEnabled"] as? Boolean ?: true,
           verifiedAtEpochMs = (m["verifiedAtEpochMs"] as? Number)?.toLong(),
           verificationExpiresAtEpochMs = (m["verificationExpiresAtEpochMs"] as? Number)?.toLong(),
           verificationProvider = (m["verificationProvider"] as? String).orEmpty(),
           verificationMessage = (m["verificationMessage"] as? String).orEmpty(),
+          verificationStatus = enumOrDefault(m["verificationStatus"] as? String, defaultStatus),
         )
       }
 

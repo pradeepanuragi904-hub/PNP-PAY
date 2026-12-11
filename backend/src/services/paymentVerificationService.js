@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { UPI_STATUS } from './upiVerificationService.js';
 
 const TX_ID_REGEX = /^[A-Za-z0-9_-]{8,64}$/;
+const SAFE_ID_REGEX = /^[A-Za-z0-9_-]{3,128}$/;
 const REFERRAL_TARGET_INR = 10000;
 const REFERRAL_BONUS_INR = 400;
 const MIN_PAYOUT_INR = 500;
@@ -265,7 +266,7 @@ export function createPaymentVerificationService({ config, db, FieldValue, fetch
   }
 
   async function submitPayout({ userId, amountInr, upiAccountId, requestId }) {
-    const amount = Number(amountInr);
+    const amount = roundInr(amountInr);
     if (!Number.isFinite(amount) || amount < MIN_PAYOUT_INR) {
       return {
         statusCode: 400,
@@ -273,28 +274,48 @@ export function createPaymentVerificationService({ config, db, FieldValue, fetch
       };
     }
     const cleanReqId = String(requestId || '').trim() || `wdr-${Date.now()}`;
+    if (!SAFE_ID_REGEX.test(cleanReqId)) {
+      return {
+        statusCode: 400,
+        body: { error: 'INVALID_REQUEST_ID', message: 'Invalid withdrawal requestId format.' },
+      };
+    }
+    const cleanUpiId = String(upiAccountId || '').trim();
+    if (!SAFE_ID_REGEX.test(cleanUpiId)) {
+      return {
+        statusCode: 400,
+        body: { error: 'INVALID_UPI_ACCOUNT_ID', message: 'Valid upiAccountId is required.' },
+      };
+    }
+
     const userRef = db.collection('users').doc(userId);
-    const upiRef = userRef.collection('upiAccounts').doc(String(upiAccountId || '').trim());
+    const upiRef = userRef.collection('upiAccounts').doc(cleanUpiId);
     const payoutTxRef = userRef.collection('walletTransactions').doc(cleanReqId);
+    const wdrRef = db.collection('withdrawals').doc(cleanReqId);
+    const ledgerRef = db.collection('walletLedger').doc(`led_res_${cleanReqId}`);
 
     const txResult = await db.runTransaction(async (tx) => {
+      // Read ALL relevant documents before any write
       const existingReq = await tx.get(payoutTxRef);
-      if (existingReq.exists) {
-        return { errorStatus: 409, message: 'Duplicate withdrawal request blocked.' };
+      const existingWdr = await tx.get(wdrRef);
+      const existingLedger = await tx.get(ledgerRef);
+      const userSnap = await tx.get(userRef);
+      const upiSnap = await tx.get(upiRef);
+
+      if (existingReq.exists || existingWdr.exists || existingLedger.exists) {
+        return { errorStatus: 409, errorCode: 'DUPLICATE_REQUEST', message: 'Duplicate withdrawal request blocked.' };
       }
 
-      const userSnap = await tx.get(userRef);
       if (!userSnap.exists) {
-        return { errorStatus: 404, message: 'User wallet record not found.' };
+        return { errorStatus: 404, errorCode: 'USER_NOT_FOUND', message: 'User wallet record not found.' };
       }
       const userData = userSnap.data() || {};
       if (userData.accountFrozen === true) {
-        return { errorStatus: 403, message: 'Account is currently frozen. Withdrawals are suspended.' };
+        return { errorStatus: 403, errorCode: 'ACCOUNT_FROZEN', message: 'Account is currently frozen. Withdrawals are suspended.' };
       }
 
-      const upiSnap = await tx.get(upiRef);
       if (!upiSnap.exists) {
-        return { errorStatus: 400, message: 'Selected UPI account not found.' };
+        return { errorStatus: 400, errorCode: 'UPI_NOT_FOUND', message: 'Selected UPI account not found.' };
       }
       const upi = upiSnap.data() || {};
       const now = Date.now();
@@ -305,28 +326,38 @@ export function createPaymentVerificationService({ config, db, FieldValue, fetch
       const verStatus = String(upi.verificationStatus || '');
 
       if (!isEnabled) {
-        return { errorStatus: 400, message: 'Selected UPI ID is disabled. Enable it in Wallet first.' };
+        return { errorStatus: 400, errorCode: 'UPI_DISABLED', message: 'Selected UPI ID is disabled. Enable it in Wallet first.' };
       }
       if (isExpired || verStatus === UPI_STATUS.REVERIFICATION_REQUIRED) {
         return {
           errorStatus: 400,
+          errorCode: 'UPI_EXPIRED',
           message: 'UPI verification expired. Re-verify your UPI ID before requesting a payout.',
         };
       }
       if (!isVerified || (verStatus && verStatus !== UPI_STATUS.VERIFIED)) {
         return {
           errorStatus: 400,
+          errorCode: 'UPI_UNVERIFIED',
           message: 'UPI ID is unverified. Complete UPI verification before requesting a payout.',
         };
       }
 
-      const available = Number(userData.balanceInr || 0);
+      const available = roundInr(userData.balanceInr ?? 0);
+      const reserved = roundInr(userData.reservedWithdrawalInr ?? 0);
+      if (!Number.isFinite(available) || available < 0 || !Number.isFinite(reserved) || reserved < 0) {
+        return { errorStatus: 409, errorCode: 'INVALID_WALLET_STATE', message: 'Wallet balance state is invalid.' };
+      }
       if (amount > available + 1e-6) {
-        return { errorStatus: 400, message: 'Insufficient wallet balance for this payout.' };
+        return { errorStatus: 400, errorCode: 'INSUFFICIENT_BALANCE', message: 'Insufficient wallet balance for this payout.' };
       }
 
-      const nextBalance = Math.round((available - amount) * 100) / 100;
-      const nextReserved = Math.round((Number(userData.reservedWithdrawalInr || 0) + amount) * 100) / 100;
+      const nextBalance = roundInr(available - amount);
+      if (nextBalance < 0) {
+        return { errorStatus: 400, errorCode: 'INSUFFICIENT_BALANCE', message: 'Insufficient wallet balance for this payout.' };
+      }
+      const nextReserved = roundInr(reserved + amount);
+
       tx.set(
         userRef,
         {
@@ -338,29 +369,46 @@ export function createPaymentVerificationService({ config, db, FieldValue, fetch
       );
 
       const createdAtLabel = formatEpoch(now);
-      tx.set(payoutTxRef, {
+      tx.create(payoutTxRef, {
         id: cleanReqId,
         type: 'PAYOUT',
         amount,
-        upiAccountId: upi.id || upiAccountId,
+        reservedAmountInr: amount,
+        upiAccountId: upi.id || cleanUpiId,
         upiId: upi.upiId || '',
         status: 'PENDING',
+        refunded: false,
+        settled: false,
         createdAt: createdAtLabel,
         createdAtEpochMs: now,
         note: `${upi.provider || 'UPI'} • ${upi.upiId || ''}`,
+      });
+
+      tx.create(ledgerRef, {
+        id: `led_res_${cleanReqId}`,
+        userId,
+        referenceId: cleanReqId,
+        entryType: 'WITHDRAWAL_RESERVE',
+        direction: 'DEBIT',
+        amountInr: amount,
+        balanceAfterInr: nextBalance,
+        note: `Reserved ₹${amount.toFixed(2)} for withdrawal ${cleanReqId}`,
+        createdAt: createdAtLabel,
+        createdAtEpochMs: now,
       });
 
       return {
         errorStatus: null,
         transactionId: cleanReqId,
         balanceInr: nextBalance,
+        reservedWithdrawalInr: nextReserved,
       };
     });
 
     if (txResult.errorStatus) {
       return {
         statusCode: txResult.errorStatus,
-        body: { error: 'PAYOUT_REJECTED', message: txResult.message },
+        body: { error: txResult.errorCode || 'PAYOUT_REJECTED', message: txResult.message },
       };
     }
 
@@ -369,28 +417,337 @@ export function createPaymentVerificationService({ config, db, FieldValue, fetch
       body: {
         transactionId: txResult.transactionId,
         balanceInr: txResult.balanceInr,
+        reservedWithdrawalInr: txResult.reservedWithdrawalInr,
         status: 'PENDING',
         message: 'Payout request submitted and balance reserved atomically.',
       },
     };
   }
 
+  async function failOrRefundWithdrawal({ targetUserId, requestId, reason = '', actorUid = '', actorEmail = '' }) {
+    const cleanUid = String(targetUserId || '').trim();
+    const cleanReqId = String(requestId || '').trim();
+    if (!SAFE_ID_REGEX.test(cleanUid) || !SAFE_ID_REGEX.test(cleanReqId)) {
+      return {
+        statusCode: 400,
+        body: { error: 'INVALID_PARAMS', message: 'Valid userId and requestId are required.' },
+      };
+    }
+    const cleanReason = String(reason || '').trim().slice(0, 300) || 'Withdrawal failed; reserved funds released.';
+
+    const userRef = db.collection('users').doc(cleanUid);
+    const payoutTxRef = userRef.collection('walletTransactions').doc(cleanReqId);
+    const wdrRef = db.collection('withdrawals').doc(cleanReqId);
+    const refundLedgerRef = db.collection('walletLedger').doc(`led_rfd_${cleanReqId}`);
+
+    const txResult = await db.runTransaction(async (tx) => {
+      // Read ALL relevant documents before any write
+      const payoutTxSnap = await tx.get(payoutTxRef);
+      const wdrSnap = await tx.get(wdrRef);
+      const refundLedgerSnap = await tx.get(refundLedgerRef);
+      const userSnap = await tx.get(userRef);
+
+      if (!payoutTxSnap.exists && !wdrSnap.exists) {
+        return { errorStatus: 404, errorCode: 'NOT_FOUND', message: `Withdrawal ${cleanReqId} not found.` };
+      }
+      if (!userSnap.exists) {
+        return { errorStatus: 404, errorCode: 'USER_NOT_FOUND', message: 'User wallet record not found.' };
+      }
+
+      const payoutData = payoutTxSnap.exists ? payoutTxSnap.data() || {} : null;
+      const wdrData = wdrSnap.exists ? wdrSnap.data() || {} : null;
+
+      if (wdrData && String(wdrData.userId || '') !== cleanUid) {
+        return { errorStatus: 403, errorCode: 'OWNERSHIP_MISMATCH', message: 'Withdrawal belongs to a different user.' };
+      }
+      if (payoutData && String(payoutData.type || '').toUpperCase() !== 'PAYOUT') {
+        return { errorStatus: 400, errorCode: 'INVALID_TX_TYPE', message: 'Only payout/withdrawal transactions can be refunded here.' };
+      }
+
+      const currentStatus = String(payoutData?.status || wdrData?.status || '').toUpperCase();
+      if (
+        refundLedgerSnap.exists ||
+        payoutData?.refunded === true ||
+        wdrData?.refunded === true ||
+        ['FAILED', 'REJECTED', 'CANCELLED'].includes(currentStatus)
+      ) {
+        return {
+          errorStatus: 409,
+          errorCode: 'ALREADY_REFUNDED',
+          message: `Withdrawal ${cleanReqId} has already been refunded/failed.`,
+        };
+      }
+      if (
+        payoutData?.settled === true ||
+        wdrData?.settled === true ||
+        ['SUCCESS', 'COMPLETED', 'WITHDRAWAL_RECEIVED'].includes(currentStatus)
+      ) {
+        return {
+          errorStatus: 409,
+          errorCode: 'ALREADY_COMPLETED',
+          message: `Completed withdrawal ${cleanReqId} cannot be refunded.`,
+        };
+      }
+
+      const refundAmount = roundInr(
+        payoutData?.reservedAmountInr ?? payoutData?.amount ?? wdrData?.amountInr ?? 0,
+      );
+      if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
+        return { errorStatus: 400, errorCode: 'INVALID_AMOUNT', message: 'Invalid withdrawal refund amount.' };
+      }
+
+      const userData = userSnap.data() || {};
+      const currentBalance = roundInr(userData.balanceInr ?? 0);
+      const currentReserved = roundInr(userData.reservedWithdrawalInr ?? 0);
+      if (!Number.isFinite(currentBalance) || currentBalance < 0 || !Number.isFinite(currentReserved)) {
+        return { errorStatus: 409, errorCode: 'INVALID_WALLET_STATE', message: 'Wallet balance state is invalid.' };
+      }
+      if (currentReserved + 1e-6 < refundAmount) {
+        return {
+          errorStatus: 409,
+          errorCode: 'INSUFFICIENT_RESERVED_BALANCE',
+          message: `Insufficient reservedWithdrawalInr (₹${currentReserved}) to refund ₹${refundAmount}.`,
+        };
+      }
+
+      const nextBalance = roundInr(currentBalance + refundAmount);
+      const nextReserved = roundInr(Math.max(0, currentReserved - refundAmount));
+      const now = Date.now();
+      const label = formatEpoch(now);
+
+      tx.set(
+        userRef,
+        {
+          balanceInr: nextBalance,
+          reservedWithdrawalInr: nextReserved,
+          updatedAt: FieldValue ? FieldValue.serverTimestamp() : new Date().toISOString(),
+        },
+        { merge: true },
+      );
+
+      if (payoutTxSnap.exists) {
+        tx.set(
+          payoutTxRef,
+          {
+            status: 'FAILED',
+            refunded: true,
+            refundedAtEpochMs: now,
+            failureReason: cleanReason,
+            reviewedByAdminUid: actorUid || null,
+            reviewedByAdminEmail: actorEmail || null,
+            updatedAtEpochMs: now,
+          },
+          { merge: true },
+        );
+      }
+
+      if (wdrSnap.exists) {
+        tx.set(
+          wdrRef,
+          {
+            status: 'REJECTED',
+            refunded: true,
+            refundedAtEpochMs: now,
+            rejectionReason: cleanReason,
+            reviewedByAdminEmail: actorEmail || null,
+            updatedAtEpochMs: now,
+          },
+          { merge: true },
+        );
+      }
+
+      tx.create(refundLedgerRef, {
+        id: `led_rfd_${cleanReqId}`,
+        userId: cleanUid,
+        referenceId: cleanReqId,
+        entryType: 'WITHDRAWAL_REFUND',
+        direction: 'CREDIT',
+        amountInr: refundAmount,
+        balanceAfterInr: nextBalance,
+        note: `Refunded failed withdrawal ${cleanReqId}: ${cleanReason}`,
+        createdAt: label,
+        createdAtEpochMs: now,
+      });
+
+      return {
+        errorStatus: null,
+        requestId: cleanReqId,
+        userId: cleanUid,
+        refundedAmountInr: refundAmount,
+        balanceInr: nextBalance,
+        reservedWithdrawalInr: nextReserved,
+      };
+    });
+
+    if (txResult.errorStatus) {
+      return {
+        statusCode: txResult.errorStatus,
+        body: { error: txResult.errorCode || 'REFUND_REJECTED', message: txResult.message },
+      };
+    }
+
+    return {
+      statusCode: 200,
+      body: {
+        requestId: txResult.requestId,
+        userId: txResult.userId,
+        status: 'FAILED',
+        refunded: true,
+        refundedAmountInr: txResult.refundedAmountInr,
+        balanceInr: txResult.balanceInr,
+        reservedWithdrawalInr: txResult.reservedWithdrawalInr,
+        message: `Withdrawal ${txResult.requestId} failed and ₹${txResult.refundedAmountInr.toFixed(2)} released to balanceInr.`,
+      },
+    };
+  }
+
+  async function completePayout({ targetUserId, requestId, transactionId, actorUid = '', actorEmail = '' }) {
+    const cleanUid = String(targetUserId || '').trim();
+    const cleanReqId = String(requestId || '').trim();
+    const cleanExtTx = String(transactionId || '').trim();
+    if (!SAFE_ID_REGEX.test(cleanUid) || !SAFE_ID_REGEX.test(cleanReqId)) {
+      return {
+        statusCode: 400,
+        body: { error: 'INVALID_PARAMS', message: 'Valid userId and requestId are required.' },
+      };
+    }
+    if (!TX_ID_REGEX.test(cleanExtTx)) {
+      return {
+        statusCode: 400,
+        body: { error: 'INVALID_TRANSACTION_ID', message: 'Valid settlement transactionId (8-64 chars) is required.' },
+      };
+    }
+
+    const userRef = db.collection('users').doc(cleanUid);
+    const payoutTxRef = userRef.collection('walletTransactions').doc(cleanReqId);
+    const debitLedgerRef = db.collection('walletLedger').doc(`led_wdr_comp_${cleanReqId}`);
+
+    const txResult = await db.runTransaction(async (tx) => {
+      const payoutTxSnap = await tx.get(payoutTxRef);
+      const debitLedgerSnap = await tx.get(debitLedgerRef);
+      const userSnap = await tx.get(userRef);
+
+      if (!payoutTxSnap.exists) {
+        return { errorStatus: 404, errorCode: 'NOT_FOUND', message: `Payout ${cleanReqId} not found.` };
+      }
+      if (!userSnap.exists) {
+        return { errorStatus: 404, errorCode: 'USER_NOT_FOUND', message: 'User wallet record not found.' };
+      }
+      const payoutData = payoutTxSnap.data() || {};
+      const status = String(payoutData.status || '').toUpperCase();
+      if (debitLedgerSnap.exists || payoutData.settled === true || status === 'SUCCESS') {
+        return { errorStatus: 409, errorCode: 'ALREADY_COMPLETED', message: `Payout ${cleanReqId} is already completed.` };
+      }
+      if (payoutData.refunded === true || ['FAILED', 'REJECTED', 'CANCELLED'].includes(status)) {
+        return { errorStatus: 409, errorCode: 'ALREADY_REFUNDED', message: `Failed/refunded payout ${cleanReqId} cannot be completed.` };
+      }
+
+      const settleAmount = roundInr(payoutData.reservedAmountInr ?? payoutData.amount ?? 0);
+      const userData = userSnap.data() || {};
+      const currentBalance = roundInr(userData.balanceInr ?? 0);
+      const currentReserved = roundInr(userData.reservedWithdrawalInr ?? 0);
+      if (currentReserved + 1e-6 < settleAmount) {
+        return { errorStatus: 409, errorCode: 'INSUFFICIENT_RESERVED_BALANCE', message: 'Reserved withdrawal balance is insufficient.' };
+      }
+
+      const nextReserved = roundInr(Math.max(0, currentReserved - settleAmount));
+      const now = Date.now();
+      const label = formatEpoch(now);
+
+      tx.set(
+        userRef,
+        {
+          reservedWithdrawalInr: nextReserved,
+          updatedAt: FieldValue ? FieldValue.serverTimestamp() : new Date().toISOString(),
+        },
+        { merge: true },
+      );
+      tx.set(
+        payoutTxRef,
+        {
+          status: 'SUCCESS',
+          settled: true,
+          settlementTransactionId: cleanExtTx,
+          settledAtEpochMs: now,
+          reviewedByAdminUid: actorUid || null,
+          reviewedByAdminEmail: actorEmail || null,
+          updatedAtEpochMs: now,
+        },
+        { merge: true },
+      );
+      tx.create(debitLedgerRef, {
+        id: `led_wdr_comp_${cleanReqId}`,
+        userId: cleanUid,
+        referenceId: cleanReqId,
+        entryType: 'WITHDRAWAL_DEBIT',
+        direction: 'DEBIT',
+        amountInr: settleAmount,
+        balanceAfterInr: currentBalance,
+        note: `Completed payout ${cleanReqId} (TXN: ${cleanExtTx})`,
+        createdAt: label,
+        createdAtEpochMs: now,
+      });
+
+      return {
+        errorStatus: null,
+        requestId: cleanReqId,
+        userId: cleanUid,
+        balanceInr: currentBalance,
+        reservedWithdrawalInr: nextReserved,
+      };
+    });
+
+    if (txResult.errorStatus) {
+      return {
+        statusCode: txResult.errorStatus,
+        body: { error: txResult.errorCode || 'COMPLETE_REJECTED', message: txResult.message },
+      };
+    }
+
+    return {
+      statusCode: 200,
+      body: {
+        requestId: txResult.requestId,
+        userId: txResult.userId,
+        status: 'SUCCESS',
+        balanceInr: txResult.balanceInr,
+        reservedWithdrawalInr: txResult.reservedWithdrawalInr,
+        message: `Payout ${txResult.requestId} marked SUCCESS.`,
+      },
+    };
+  }
+
   async function settleVerifiedDepositAndReferral({ userId, transactionId, verifiedAmountInr }) {
     const cleanTx = String(transactionId || '').trim();
-    const amount = Number(verifiedAmountInr || 0);
+    const amount = roundInr(verifiedAmountInr || 0);
     if (!cleanTx || !Number.isFinite(amount) || amount <= 0) return;
 
     const userRef = db.collection('users').doc(userId);
     const txRef = userRef.collection('walletTransactions').doc(cleanTx);
     const referralRef = db.collection('referrals').doc(`ref_${userId}`);
+    const depositLedgerRef = db.collection('walletLedger').doc(`led_dep_${cleanTx}`);
     const now = Date.now();
     const label = formatEpoch(now);
 
     await db.runTransaction(async (tx) => {
+      // Read ALL relevant docs before any write
+      const txSnap = await tx.get(txRef);
+      const ledgerSnap = await tx.get(depositLedgerRef);
       const userSnap = await tx.get(userRef);
+      const refSnap = await tx.get(referralRef);
+      const refDataBefore = refSnap.exists ? refSnap.data() || {} : null;
+      const referrerRef = refDataBefore?.referrerUid ? db.collection('users').doc(refDataBefore.referrerUid) : null;
+      const referrerSnap = referrerRef ? await tx.get(referrerRef) : null;
+
+      const existingTxStatus = String(txSnap.exists ? txSnap.data()?.status || '' : '').toUpperCase();
+      if (ledgerSnap.exists || existingTxStatus === 'SUCCESS') {
+        // Already settled — idempotent no-op to prevent double deposit credit
+        return;
+      }
+
       const userData = userSnap.exists ? userSnap.data() || {} : {};
-      const nextBal = Math.round((Number(userData.balanceInr || 0) + amount) * 100) / 100;
-      const nextDep = Math.round((Number(userData.totalDepositsInr || 0) + amount) * 100) / 100;
+      const nextBal = roundInr(Number(userData.balanceInr || 0) + amount);
+      const nextDep = roundInr(Number(userData.totalDepositsInr || 0) + amount);
 
       tx.set(
         txRef,
@@ -405,6 +762,19 @@ export function createPaymentVerificationService({ config, db, FieldValue, fetch
         { merge: true },
       );
 
+      tx.create(depositLedgerRef, {
+        id: `led_dep_${cleanTx}`,
+        userId,
+        referenceId: cleanTx,
+        entryType: 'DEPOSIT_CREDIT',
+        direction: 'CREDIT',
+        amountInr: amount,
+        balanceAfterInr: nextBal,
+        note: `Verified deposit ${cleanTx}`,
+        createdAt: label,
+        createdAtEpochMs: now,
+      });
+
       tx.set(
         userRef,
         {
@@ -416,12 +786,11 @@ export function createPaymentVerificationService({ config, db, FieldValue, fetch
       );
 
       // Accumulate verified cumulative deposit towards ₹10,000 target and settle ₹400 bonus once
-      const refSnap = await tx.get(referralRef);
       if (refSnap.exists) {
-        const refData = refSnap.data() || {};
+        const refData = refDataBefore;
         const creditedIds = Array.isArray(refData.creditedDepositTxIds) ? refData.creditedDepositTxIds : [];
         if (!creditedIds.includes(cleanTx)) {
-          const nextCum = Math.round((Number(refData.verifiedCumulativeDepositInr || 0) + amount) * 100) / 100;
+          const nextCum = roundInr(Number(refData.verifiedCumulativeDepositInr || 0) + amount);
           const nextCreditedIds = [...creditedIds, cleanTx];
           const shouldSettle =
             refData.bonusCredited !== true &&
@@ -435,11 +804,9 @@ export function createPaymentVerificationService({ config, db, FieldValue, fetch
           let bonusCreditedAtEpochMs = refData.bonusCreditedAtEpochMs || null;
           const reviewHistory = Array.isArray(refData.reviewHistory) ? [...refData.reviewHistory] : [];
 
-          if (shouldSettle && refData.referrerUid) {
-            const referrerRef = db.collection('users').doc(refData.referrerUid);
-            const referrerSnap = await tx.get(referrerRef);
-            const referrerData = referrerSnap.exists ? referrerSnap.data() || {} : {};
-            const referrerBal = Math.round((Number(referrerData.balanceInr || 0) + REFERRAL_BONUS_INR) * 100) / 100;
+          if (shouldSettle && referrerRef) {
+            const referrerData = referrerSnap?.exists ? referrerSnap.data() || {} : {};
+            const referrerBal = roundInr(Number(referrerData.balanceInr || 0) + REFERRAL_BONUS_INR);
             const bonusId = `refbonus_${crypto.createHash('sha1').update(`${refSnap.id}:${refData.referrerUid}`).digest('hex').slice(0, 16)}`;
 
             tx.set(
@@ -514,8 +881,14 @@ export function createPaymentVerificationService({ config, db, FieldValue, fetch
     verifyDepositStatus,
     verifyUtr,
     submitPayout,
+    failOrRefundWithdrawal,
+    completePayout,
     settleVerifiedDepositAndReferral,
   };
+}
+
+function roundInr(value) {
+  return Math.round(Number(value || 0) * 100) / 100;
 }
 
 function formatEpoch(epochMs) {

@@ -387,6 +387,44 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["rewardTxId", "userId", "userName", "amountInr", "rewardDateTime", "rewardType", "status", "createdAt"]
+    },
+    "GameMembership": {
+      "title": "GameMembership",
+      "description": "Admin-verified Game A and Game B account mapping for a PNP Pay user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "games": { "type": "object" },
+        "updatedAtEpochMs": { "type": "integer" }
+      },
+      "required": ["uid", "games", "updatedAtEpochMs"]
+    },
+    "CrossGameOrder": {
+      "title": "CrossGameOrder",
+      "description": "Server-managed cross-game order connecting verified deposits across GAME_A and GAME_B with atomic INR reservation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderId": { "type": "string" },
+        "sourceDepositId": { "type": "string" },
+        "sourceGame": { "type": "string", "enum": ["GAME_A", "GAME_B"] },
+        "targetGame": { "type": "string", "enum": ["GAME_A", "GAME_B"] },
+        "sourceUid": { "type": "string" },
+        "ownerUserId": { "type": "string" },
+        "sourceGameAccountId": { "type": "string" },
+        "amountInr": { "type": "number" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "status": { "type": "string", "enum": ["OPEN", "ACCEPTED", "COMPLETED", "FAILED", "CANCELLED"] },
+        "reverseFlowVerified": { "type": "boolean" },
+        "acceptedByUid": { "type": "string" },
+        "acceptedByGameAccountId": { "type": "string" },
+        "withdrawalTxId": { "type": "string" },
+        "refunded": { "type": "boolean" },
+        "settled": { "type": "boolean" },
+        "createdAtEpochMs": { "type": "integer" },
+        "updatedAtEpochMs": { "type": "integer" }
+      },
+      "required": ["orderId", "sourceDepositId", "sourceGame", "targetGame", "sourceUid", "amountInr", "currency", "status"]
     }
   },
   "firestore": {
@@ -449,6 +487,14 @@
     "/customBanks/{bankId}": {
       "schema": { "$ref": "#/entities/CustomBank" },
       "description": "Admin-curated custom Indian banks catalog."
+    },
+    "/gameMemberships/{userId}": {
+      "schema": { "$ref": "#/entities/GameMembership" },
+      "description": "Admin-verified GAME_A and GAME_B account mappings."
+    },
+    "/crossGameOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/CrossGameOrder" },
+      "description": "Server-managed cross-game orders created from verified deposits."
     }
   }
 }

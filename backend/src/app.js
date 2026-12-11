@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express from 'express';
 import { createAuthMiddleware } from './middleware/auth.js';
+import { createCrossGameOrderService } from './services/crossGameOrderService.js';
 import { createIdentityRecoveryService } from './services/identityRecoveryService.js';
 import { createPaymentVerificationService } from './services/paymentVerificationService.js';
 import { createUpiVerificationService, UPI_STATUS } from './services/upiVerificationService.js';
@@ -28,7 +29,7 @@ export function createApp({
   );
   app.use(express.json({ limit: '1mb' }));
 
-  const { requireFirebaseAuth, resolveAuthorizedTargetUid, requireAdminAuth } = createAuthMiddleware({
+  const { requireFirebaseAuth, resolveAuthorizedTargetUid, requireAdminAuth, checkIsAdmin } = createAuthMiddleware({
     verifyIdToken,
     primaryAdminEmail: config.primaryAdminEmail,
     db,
@@ -37,6 +38,7 @@ export function createApp({
   const upiVerifier = createUpiVerificationService({ config, fetchImpl });
   const paymentService = createPaymentVerificationService({ config, db, FieldValue, fetchImpl });
   const recoveryService = createIdentityRecoveryService({ db, FieldValue });
+  const crossGameService = createCrossGameOrderService({ db, FieldValue });
 
   // Healthcheck
   app.get('/health', (_req, res) => {
@@ -118,6 +120,7 @@ export function createApp({
 
       return res.json({
         balance: Number(userData.balanceInr || 0),
+        reservedWithdrawalInr: Number(userData.reservedWithdrawalInr || 0),
         upiAccounts,
         transactions,
       });
@@ -326,6 +329,112 @@ export function createApp({
     } catch (err) {
       return res.status(500).json({ error: 'ADMIN_REFERRALS_FAILED', message: err?.message || 'Query failed.' });
     }
+  });
+
+  // Admin: Fail / refund a pending payout or withdrawal exactly once (releases reservedWithdrawalInr -> balanceInr)
+  app.post('/api/admin/wallet/payouts/:requestId/fail', requireFirebaseAuth, requireAdminAuth, async (req, res) => {
+    const result = await paymentService.failOrRefundWithdrawal({
+      targetUserId: req.body?.userId,
+      requestId: req.params?.requestId,
+      reason: req.body?.reason,
+      actorUid: req.authUser.uid,
+      actorEmail: req.authUser.email,
+    });
+    return res.status(result.statusCode).json(result.body);
+  });
+
+  // Admin: Complete a pending payout once (debits reservedWithdrawalInr permanently)
+  app.post('/api/admin/wallet/payouts/:requestId/complete', requireFirebaseAuth, requireAdminAuth, async (req, res) => {
+    const result = await paymentService.completePayout({
+      targetUserId: req.body?.userId,
+      requestId: req.params?.requestId,
+      transactionId: req.body?.transactionId,
+      actorUid: req.authUser.uid,
+      actorEmail: req.authUser.email,
+    });
+    return res.status(result.statusCode).json(result.body);
+  });
+
+  // Cross-game: Read caller's verified game memberships
+  app.get('/api/cross-game/membership', requireFirebaseAuth, async (req, res) => {
+    const uid = resolveAuthorizedTargetUid(req, res);
+    if (!uid) return;
+    const result = await crossGameService.getGameMembership({ uid });
+    return res.status(result.statusCode).json(result.body);
+  });
+
+  // Admin: Bind & verify a user's GAME_A or GAME_B membership account mapping
+  app.put('/api/admin/games/memberships/:uid', requireFirebaseAuth, requireAdminAuth, async (req, res) => {
+    const result = await crossGameService.upsertGameMembership({
+      targetUid: req.params?.uid,
+      gameId: req.body?.gameId,
+      externalAccountId: req.body?.externalAccountId,
+      verified: req.body?.verified !== false,
+      actorUid: req.authUser.uid,
+      actorEmail: req.authUser.email,
+    });
+    return res.status(result.statusCode).json(result.body);
+  });
+
+  // Cross-game: List orders
+  app.get('/api/cross-game/orders', requireFirebaseAuth, async (req, res) => {
+    const result = await crossGameService.listCrossGameOrders({
+      callerUid: req.authUser.uid,
+      statusFilter: req.query?.status,
+      targetGameFilter: req.query?.targetGame,
+    });
+    return res.status(result.statusCode).json(result.body);
+  });
+
+  // Cross-game: Create target-game order from a verified deposit (Game A -> Game B; reverse strictly gated)
+  app.post('/api/cross-game/orders/from-deposit', requireFirebaseAuth, async (req, res) => {
+    const isAdmin = await checkIsAdmin(req.authUser);
+    const result = await crossGameService.createOrderFromVerifiedDeposit({
+      depositId: req.body?.depositId,
+      callerUid: req.authUser.uid,
+      isAdmin,
+      requestedTargetGame: req.body?.targetGame,
+    });
+    return res.status(result.statusCode).json(result.body);
+  });
+
+  // Cross-game: Accept an open order securely (blocks self-acceptance, verifies membership & reserves balanceInr)
+  app.post('/api/cross-game/orders/:orderId/accept', requireFirebaseAuth, async (req, res) => {
+    const requestedUid = String(req.body?.userId || req.query?.userId || '').trim();
+    if (requestedUid && requestedUid !== req.authUser.uid) {
+      return res.status(403).json({
+        error: 'FORBIDDEN',
+        message: 'Authenticated user does not match requested userId.',
+      });
+    }
+    const result = await crossGameService.acceptCrossGameOrder({
+      orderId: req.params?.orderId,
+      callerUid: req.authUser.uid,
+      requestId: req.body?.requestId,
+    });
+    return res.status(result.statusCode).json(result.body);
+  });
+
+  // Admin: Fail / cancel a cross-game order (releases reservedWithdrawalInr back to balanceInr once)
+  app.post('/api/cross-game/orders/:orderId/fail', requireFirebaseAuth, requireAdminAuth, async (req, res) => {
+    const result = await crossGameService.failCrossGameOrder({
+      orderId: req.params?.orderId,
+      reason: req.body?.reason,
+      actorUid: req.authUser.uid,
+      actorEmail: req.authUser.email,
+    });
+    return res.status(result.statusCode).json(result.body);
+  });
+
+  // Admin: Complete an accepted cross-game order once
+  app.post('/api/cross-game/orders/:orderId/complete', requireFirebaseAuth, requireAdminAuth, async (req, res) => {
+    const result = await crossGameService.completeCrossGameOrder({
+      orderId: req.params?.orderId,
+      settlementRef: req.body?.settlementRef,
+      actorUid: req.authUser.uid,
+      actorEmail: req.authUser.email,
+    });
+    return res.status(result.statusCode).json(result.body);
   });
 
   return app;

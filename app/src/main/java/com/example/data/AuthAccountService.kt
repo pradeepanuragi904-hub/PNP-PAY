@@ -395,6 +395,7 @@ interface AuthDatabaseBackend {
     snapshot: AccountSnapshot,
     newPasswordHash: String,
   ): Boolean = false
+  suspend fun upsertRecoveredAccount(snapshot: AccountSnapshot): Boolean = false
   suspend fun updateSnapshot(snapshot: AccountSnapshot): Boolean
 
   suspend fun updateUserAvatarAtomically(
@@ -578,6 +579,93 @@ sealed class AdminReferralReviewResult {
 
   data class Unauthorized(val reason: String) : AdminReferralReviewResult()
   data class Rejected(val reason: String) : AdminReferralReviewResult()
+}
+
+internal fun hasMeaningfulAccountData(s: AccountSnapshot): Boolean =
+  s.previewBalanceInr > 0.0 ||
+    s.previewBalanceUsdt > 0.0 ||
+    s.currentScore > 0.0 ||
+    s.coins > 0.0 ||
+    s.totalDepositsInr > 0.0 ||
+    s.orders.isNotEmpty() ||
+    s.transactions.isNotEmpty() ||
+    s.withdrawalRequests.isNotEmpty() ||
+    s.usdtDeposits.isNotEmpty() ||
+    s.upiAccounts.isNotEmpty() ||
+    s.usdtWallets.isNotEmpty() ||
+    s.registrationBonusAwarded ||
+    s.claimedDailyReward ||
+    s.claimedLifetimeRewards.isNotEmpty()
+
+internal fun isEffectivelyEmptySnapshot(s: AccountSnapshot): Boolean =
+  s.previewBalanceInr <= 0.0 &&
+    s.previewBalanceUsdt <= 0.0 &&
+    s.currentScore <= 0.0 &&
+    s.coins <= 0.0 &&
+    s.totalDepositsInr <= 0.0 &&
+    s.orders.isEmpty() &&
+    s.transactions.isEmpty() &&
+    s.withdrawalRequests.isEmpty() &&
+    s.usdtDeposits.isEmpty() &&
+    s.upiAccounts.isEmpty() &&
+    s.usdtWallets.isEmpty() &&
+    !s.registrationBonusAwarded
+
+internal fun mergePreservedSnapshotFields(
+  existing: AccountSnapshot?,
+  incoming: AccountSnapshot,
+  targetUid: String,
+  canonicalMobile: String,
+  preserveNonEmptyCollections: Boolean = true,
+): AccountSnapshot {
+  if (existing == null) {
+    val resolvedMobile = canonicalMobile.ifBlank { incoming.normalizedMobile }
+    val resolvedProfileId = incoming.profile.userId.ifBlank { targetUid }
+    return incoming.copy(
+      userId = targetUid,
+      normalizedMobile = resolvedMobile,
+      profile = incoming.profile.copy(userId = resolvedProfileId),
+    )
+  }
+  val preservedCreated =
+    when {
+      existing.createdAtEpochMs > 0L && incoming.createdAtEpochMs > 0L ->
+        minOf(existing.createdAtEpochMs, incoming.createdAtEpochMs)
+      existing.createdAtEpochMs > 0L -> existing.createdAtEpochMs
+      else -> incoming.createdAtEpochMs
+    }
+  val preservedMobile = canonicalMobile.ifBlank { incoming.normalizedMobile }.ifBlank { existing.normalizedMobile }
+  val existingPnpId = existing.profile.userId.trim()
+  val incomingPnpId = incoming.profile.userId.trim()
+  val preservedProfileId =
+    when {
+      incomingPnpId.startsWith("PNP", ignoreCase = true) -> incomingPnpId
+      existingPnpId.startsWith("PNP", ignoreCase = true) -> existingPnpId
+      incomingPnpId.isNotBlank() && incomingPnpId != targetUid -> incomingPnpId
+      existingPnpId.isNotBlank() && existingPnpId != targetUid -> existingPnpId
+      else -> targetUid
+    }
+  return incoming.copy(
+    userId = targetUid,
+    normalizedMobile = preservedMobile,
+    createdAtEpochMs = preservedCreated,
+    referredByUserId = incoming.referredByUserId.ifBlank { existing.referredByUserId },
+    referredByCode = incoming.referredByCode.ifBlank { existing.referredByCode },
+    referralCode = incoming.referralCode.ifBlank { existing.referralCode },
+    profile = incoming.profile.copy(userId = preservedProfileId),
+    orders =
+      if (preserveNonEmptyCollections && incoming.orders.isEmpty()) existing.orders else incoming.orders,
+    transactions =
+      if (preserveNonEmptyCollections && incoming.transactions.isEmpty()) existing.transactions else incoming.transactions,
+    withdrawalRequests =
+      if (preserveNonEmptyCollections && incoming.withdrawalRequests.isEmpty()) existing.withdrawalRequests else incoming.withdrawalRequests,
+    usdtDeposits =
+      if (preserveNonEmptyCollections && incoming.usdtDeposits.isEmpty()) existing.usdtDeposits else incoming.usdtDeposits,
+    upiAccounts =
+      if (preserveNonEmptyCollections && incoming.upiAccounts.isEmpty()) existing.upiAccounts else incoming.upiAccounts,
+    usdtWallets =
+      if (preserveNonEmptyCollections && incoming.usdtWallets.isEmpty()) existing.usdtWallets else incoming.usdtWallets,
+  )
 }
 
 internal fun applyVerifiedDepositPointsToSnapshot(
@@ -1770,10 +1858,79 @@ class InMemoryAuthDatabaseBackend : AuthDatabaseBackend {
       true
     }
 
+  override suspend fun upsertRecoveredAccount(snapshot: AccountSnapshot): Boolean =
+    mutex.withLock {
+      val cleanUid = snapshot.userId.trim()
+      if (cleanUid.isEmpty()) return@withLock false
+      val canonical =
+        AuthCrypto.normalizeMobileNumber(snapshot.normalizedMobile) ?: snapshot.normalizedMobile.trim()
+      val existingByUid = accounts[cleanUid]
+      val existingUidByMobile = if (canonical.isNotEmpty()) resolveUidByMobileLocked(canonical) else null
+      val existingByMobile = existingUidByMobile?.let { accounts[it] }
+
+      if (existingByUid == null && existingByMobile != null) {
+        val existingPnp = existingByMobile.snapshot.profile.userId.trim()
+        val incomingPnp = snapshot.profile.userId.trim()
+        if (
+          existingPnp.startsWith("PNP", ignoreCase = true) &&
+            incomingPnp.startsWith("PNP", ignoreCase = true) &&
+            !existingPnp.equals(incomingPnp, ignoreCase = true)
+        ) {
+          return@withLock false
+        }
+      }
+
+      val baseExisting = existingByUid ?: existingByMobile
+      val merged = mergePreservedSnapshotFields(existing = baseExisting?.snapshot, incoming = snapshot, targetUid = cleanUid, canonicalMobile = canonical)
+      if (existingByUid != null && hasMeaningfulAccountData(existingByUid.snapshot) && isEffectivelyEmptySnapshot(merged)) {
+        return@withLock false
+      }
+      if (existingUidByMobile != null && existingUidByMobile != cleanUid && baseExisting === existingByMobile) {
+        accounts.remove(existingUidByMobile)
+      }
+      accounts[cleanUid] =
+        StoredAccountRecord(
+          userId = cleanUid,
+          normalizedMobile = canonical.ifBlank { baseExisting?.normalizedMobile.orEmpty() },
+          passwordHash = baseExisting?.passwordHash.orEmpty(),
+          snapshot = merged,
+        )
+      val indexMobile = canonical.ifBlank { baseExisting?.normalizedMobile.orEmpty() }
+      if (indexMobile.isNotEmpty()) {
+        mobileToUserId[indexMobile] = cleanUid
+      }
+      true
+    }
+
   override suspend fun updateSnapshot(snapshot: AccountSnapshot): Boolean =
     mutex.withLock {
       val existing = accounts[snapshot.userId] ?: return@withLock false
-      accounts[snapshot.userId] = existing.copy(snapshot = snapshot)
+      if (hasMeaningfulAccountData(existing.snapshot) && isEffectivelyEmptySnapshot(snapshot)) {
+        return@withLock false
+      }
+      val existingCanon =
+        AuthCrypto.normalizeMobileNumber(existing.normalizedMobile) ?: existing.normalizedMobile.trim()
+      val incomingCanon =
+        AuthCrypto.normalizeMobileNumber(snapshot.normalizedMobile) ?: snapshot.normalizedMobile.trim()
+      if (existingCanon.isNotEmpty() && incomingCanon.isNotEmpty() && existingCanon != incomingCanon) {
+        return@withLock false
+      }
+      val merged =
+        mergePreservedSnapshotFields(
+          existing = existing.snapshot,
+          incoming = snapshot,
+          targetUid = existing.userId,
+          canonicalMobile = incomingCanon.ifBlank { existingCanon },
+          preserveNonEmptyCollections = false,
+        )
+      accounts[snapshot.userId] =
+        existing.copy(
+          normalizedMobile = merged.normalizedMobile.ifBlank { existing.normalizedMobile },
+          snapshot = merged,
+        )
+      if (merged.normalizedMobile.isNotBlank()) {
+        mobileToUserId[merged.normalizedMobile] = existing.userId
+      }
       true
     }
 
@@ -2528,6 +2685,8 @@ interface AuthAccountService {
     recoveredCloudSnapshot: AccountSnapshot? = null,
   ): ResetPasswordResult =
     ResetPasswordResult.Error("Password reset after external OTP is not supported.")
+
+  suspend fun upsertRecoveredAccount(snapshot: AccountSnapshot): Boolean = false
 
   suspend fun saveAccountSnapshot(snapshot: AccountSnapshot)
 
@@ -3314,6 +3473,10 @@ class DefaultAuthAccountService(
     } else {
       ResetPasswordResult.Error("Unable to update password. Please try again.")
     }
+  }
+
+  override suspend fun upsertRecoveredAccount(snapshot: AccountSnapshot): Boolean {
+    return database.upsertRecoveredAccount(snapshot)
   }
 
   override suspend fun saveAccountSnapshot(snapshot: AccountSnapshot) {

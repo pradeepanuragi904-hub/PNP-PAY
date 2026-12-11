@@ -59,7 +59,23 @@ sealed interface FirestoreSyncState<out T> {
   data class Error(val message: String) : FirestoreSyncState<Nothing>
 }
 
-class PnpFirestoreRepository(
+class AccountRecoveryNotFoundException(message: String) : IllegalStateException(message)
+
+class AccountRecoveryUnavailableException(
+  message: String,
+  cause: Throwable? = null,
+) : IllegalStateException(message, cause)
+
+data class LinkedSubcollectionHistory(
+  val orders: List<DemoOrder> = emptyList(),
+  val usdtDeposits: List<UsdtDepositRecord> = emptyList(),
+  val withdrawals: List<WithdrawalRecord> = emptyList(),
+  val transactions: List<DemoTransaction> = emptyList(),
+  val upiAccounts: List<UpiAccount> = emptyList(),
+  val usdtWallets: List<UserUsdtWallet> = emptyList(),
+)
+
+open class PnpFirestoreRepository(
   dbProvider: () -> FirebaseFirestore,
   private val authProvider: () -> FirebaseAuth = { FirebaseAuth.getInstance() },
 ) {
@@ -76,8 +92,10 @@ class PnpFirestoreRepository(
   private val auth: FirebaseAuth
     get() = authProvider()
 
+  protected open fun currentAuthenticatedUid(): String? = auth.currentUser?.uid
+
   private fun requireUserId(): String {
-    return auth.currentUser?.uid
+    return currentAuthenticatedUid()
       ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
   }
 
@@ -109,7 +127,7 @@ class PnpFirestoreRepository(
 
   private fun identityLinksCol() = db.collection("identityLinks")
 
-  fun observeUserAccount(expectedUid: String): Flow<FirestoreSyncState<FirestoreUserAccount?>> = flow {
+  open fun observeUserAccount(expectedUid: String): Flow<FirestoreSyncState<FirestoreUserAccount?>> = flow {
     val uid = requireUserId()
     require(uid == expectedUid) { "Authenticated UID mismatch" }
     val path = "users/$uid"
@@ -147,7 +165,7 @@ class PnpFirestoreRepository(
     )
   }
 
-  fun observeOrders(expectedUid: String): Flow<List<DemoOrder>> = flow {
+  open fun observeOrders(expectedUid: String): Flow<List<DemoOrder>> = flow {
     val uid = requireUserId()
     require(uid == expectedUid) { "Authenticated UID mismatch" }
     val path = "users/$uid/orders"
@@ -178,7 +196,7 @@ class PnpFirestoreRepository(
     )
   }
 
-  fun observeUsdtDeposits(expectedUid: String): Flow<List<UsdtDepositRecord>> = flow {
+  open fun observeUsdtDeposits(expectedUid: String): Flow<List<UsdtDepositRecord>> = flow {
     val uid = requireUserId()
     require(uid == expectedUid) { "Authenticated UID mismatch" }
     val path = "users/$uid/usdtDeposits"
@@ -209,7 +227,7 @@ class PnpFirestoreRepository(
     )
   }
 
-  fun observeWithdrawals(expectedUid: String): Flow<List<WithdrawalRecord>> = flow {
+  open fun observeWithdrawals(expectedUid: String): Flow<List<WithdrawalRecord>> = flow {
     val uid = requireUserId()
     require(uid == expectedUid) { "Authenticated UID mismatch" }
     val path = "users/$uid/withdrawals"
@@ -240,7 +258,7 @@ class PnpFirestoreRepository(
     )
   }
 
-  fun observeTransactions(expectedUid: String): Flow<List<DemoTransaction>> = flow {
+  open fun observeTransactions(expectedUid: String): Flow<List<DemoTransaction>> = flow {
     val uid = requireUserId()
     require(uid == expectedUid) { "Authenticated UID mismatch" }
     val path = "users/$uid/transactions"
@@ -273,7 +291,7 @@ class PnpFirestoreRepository(
     )
   }
 
-  fun observeUpiAccounts(expectedUid: String): Flow<List<UpiAccount>> = flow {
+  open fun observeUpiAccounts(expectedUid: String): Flow<List<UpiAccount>> = flow {
     val uid = requireUserId()
     require(uid == expectedUid) { "Authenticated UID mismatch" }
     val path = "users/$uid/upiAccounts"
@@ -304,7 +322,7 @@ class PnpFirestoreRepository(
     )
   }
 
-  suspend fun fetchExistingUserAccount(expectedUid: String): Result<FirestoreUserAccount?> {
+  open suspend fun fetchExistingUserAccount(expectedUid: String): Result<FirestoreUserAccount?> {
     val cleanUid = expectedUid.trim()
     if (cleanUid.isEmpty()) return Result.success(null)
     val ref = userDocRef(cleanUid)
@@ -330,7 +348,7 @@ class PnpFirestoreRepository(
     }
   }
 
-  suspend fun ensureUserAccountInitialized(
+  open suspend fun ensureUserAccountInitialized(
     snapshot: AccountSnapshot,
     email: String?,
   ): Result<FirestoreUserAccount> {
@@ -488,30 +506,208 @@ class PnpFirestoreRepository(
     }
   }
 
-  private suspend fun fetchIdentityLink(identityType: String, normalizedValue: String?): FirestoreIdentityLink? {
-    val cleanVal = normalizedValue?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+  protected sealed interface UserDocLookupOutcome {
+    data class Found(val account: FirestoreUserAccount) : UserDocLookupOutcome
+    data object NotFound : UserDocLookupOutcome
+    data object PermissionDenied : UserDocLookupOutcome
+    data class Unavailable(val cause: Exception) : UserDocLookupOutcome
+  }
+
+  protected sealed interface IdentityLinkLookupOutcome {
+    data class Found(val link: FirestoreIdentityLink) : IdentityLinkLookupOutcome
+    data object NotFound : IdentityLinkLookupOutcome
+    data class Unavailable(val cause: Exception) : IdentityLinkLookupOutcome
+  }
+
+  protected sealed interface RemoteRecoverIdentityOutcome {
+    data object NotConfigured : RemoteRecoverIdentityOutcome
+    data object NotFound : RemoteRecoverIdentityOutcome
+    data class Found(
+      val primaryUid: String,
+      val pnpAccountId: String? = null,
+    ) : RemoteRecoverIdentityOutcome
+    data class Conflict(val message: String) : RemoteRecoverIdentityOutcome
+    data class Unavailable(val message: String, val cause: Throwable? = null) : RemoteRecoverIdentityOutcome
+  }
+
+  private fun isTransientFirestoreFailure(error: Exception): Boolean {
+    val fsErr =
+      generateSequence<Throwable>(error) { it.cause }
+        .filterIsInstance<FirebaseFirestoreException>()
+        .firstOrNull()
+        ?: return false
+    return when (fsErr.code) {
+      FirebaseFirestoreException.Code.UNAVAILABLE,
+      FirebaseFirestoreException.Code.DEADLINE_EXCEEDED,
+      FirebaseFirestoreException.Code.ABORTED,
+      FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED,
+      FirebaseFirestoreException.Code.INTERNAL,
+      FirebaseFirestoreException.Code.UNKNOWN -> true
+      else -> false
+    }
+  }
+
+  private fun isPermissionDeniedFirestoreFailure(error: Exception): Boolean {
+    val fsErr =
+      generateSequence<Throwable>(error) { it.cause }
+        .filterIsInstance<FirebaseFirestoreException>()
+        .firstOrNull()
+        ?: return false
+    return fsErr.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+  }
+
+  protected open suspend fun fetchUserAccountDocForRecovery(targetUid: String): UserDocLookupOutcome {
+    val cleanUid = targetUid.trim()
+    if (cleanUid.isEmpty()) return UserDocLookupOutcome.NotFound
+    return try {
+      val snap = userDocRef(cleanUid).get().await()
+      if (!snap.exists()) {
+        UserDocLookupOutcome.NotFound
+      } else {
+        val parsed =
+          snap.toObject(
+            FirestoreUserAccount::class.java,
+            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+          )
+        if (parsed != null) {
+          UserDocLookupOutcome.Found(parsed.copy(uid = parsed.uid.ifBlank { cleanUid }))
+        } else {
+          UserDocLookupOutcome.NotFound
+        }
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      when {
+        isPermissionDeniedFirestoreFailure(e) -> UserDocLookupOutcome.PermissionDenied
+        isTransientFirestoreFailure(e) -> UserDocLookupOutcome.Unavailable(e)
+        else -> UserDocLookupOutcome.Unavailable(e)
+      }
+    }
+  }
+
+  protected open suspend fun fetchIdentityLink(
+    identityType: String,
+    normalizedValue: String?,
+  ): FirestoreIdentityLink? {
+    return when (val outcome = fetchIdentityLinkOutcome(identityType, normalizedValue)) {
+      is IdentityLinkLookupOutcome.Found -> outcome.link
+      else -> null
+    }
+  }
+
+  protected open suspend fun fetchIdentityLinkOutcome(
+    identityType: String,
+    normalizedValue: String?,
+  ): IdentityLinkLookupOutcome {
+    val cleanVal = normalizedValue?.trim()?.takeIf { it.isNotEmpty() } ?: return IdentityLinkLookupOutcome.NotFound
     val docId = identityLinkDocId(identityType, cleanVal)
-    val snap = runCatching { identityLinksCol().document(docId).get().await() }.getOrNull()
-    if (snap == null || !snap.exists()) return null
-    return snap.toObject(
-      FirestoreIdentityLink::class.java,
-      DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-    )
+    return try {
+      val snap = identityLinksCol().document(docId).get().await()
+      if (!snap.exists()) {
+        IdentityLinkLookupOutcome.NotFound
+      } else {
+        val parsed =
+          snap.toObject(
+            FirestoreIdentityLink::class.java,
+            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+          )
+        if (parsed != null) IdentityLinkLookupOutcome.Found(parsed) else IdentityLinkLookupOutcome.NotFound
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      if (isPermissionDeniedFirestoreFailure(e)) {
+        IdentityLinkLookupOutcome.NotFound
+      } else {
+        IdentityLinkLookupOutcome.Unavailable(e)
+      }
+    }
   }
 
-  suspend fun lookupCanonicalAccountForRecovery(rawMobile: String?): FirestoreUserAccount? {
-    val normalized = rawMobile?.let { AuthCrypto.normalizeMobileNumber(it) } ?: return null
-    val link = fetchIdentityLink("mobile", normalized) ?: return null
-    val targetUid = link.primaryUid.trim().takeIf { it.isNotEmpty() } ?: return null
-    val snap = runCatching { userDocRef(targetUid).get().await() }.getOrNull() ?: return null
-    if (!snap.exists()) return null
-    return snap.toObject(
-      FirestoreUserAccount::class.java,
-      DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-    )
+  private suspend fun fetchIdentityLinksForMobile(
+    rawMobile: String?,
+  ): Pair<List<FirestoreIdentityLink>, Exception?> {
+    val rawTrimmed = rawMobile?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList<FirestoreIdentityLink>() to null
+    val candidates = AuthCrypto.mobileLookupCandidates(rawTrimmed).distinct()
+    val found = LinkedHashMap<String, FirestoreIdentityLink>()
+    var firstTransientError: Exception? = null
+    for (candidate in candidates) {
+      when (val res = fetchIdentityLinkOutcome("mobile", candidate)) {
+        is IdentityLinkLookupOutcome.Found -> {
+          val link = res.link
+          val dedupeKey =
+            listOf(link.id, link.primaryUid, link.pnpAccountId, link.identityKey)
+              .joinToString("|")
+          found[dedupeKey] = link
+        }
+        is IdentityLinkLookupOutcome.Unavailable -> {
+          if (firstTransientError == null) firstTransientError = res.cause
+        }
+        IdentityLinkLookupOutcome.NotFound -> Unit
+      }
+    }
+    return found.values.toList() to firstTransientError
   }
 
-  private suspend fun publishIdentityLinkForKey(
+  open suspend fun lookupCanonicalAccountForRecovery(
+    rawMobile: String?,
+    candidateUids: List<String> = emptyList(),
+  ): FirestoreUserAccount? {
+    val cleanRaw = rawMobile?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val canonicalMobile = AuthCrypto.normalizeMobileNumber(cleanRaw) ?: cleanRaw
+    val (mobileLinks, _) = fetchIdentityLinksForMobile(cleanRaw)
+
+    val linkMatchedUids =
+      mobileLinks
+        .flatMap { link -> listOf(link.primaryUid) + link.linkedUids }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toSet()
+
+    val orderedUids =
+      (
+        mobileLinks.map { it.primaryUid } +
+          mobileLinks.flatMap { it.linkedUids } +
+          candidateUids
+      )
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+
+    if (orderedUids.isEmpty()) return null
+
+    val matchedDocs = LinkedHashMap<String, FirestoreUserAccount>()
+    for (targetUid in orderedUids) {
+      val outcome = fetchUserAccountDocForRecovery(targetUid)
+      if (outcome is UserDocLookupOutcome.Found) {
+        val doc = outcome.account
+        val docNorm =
+          doc.mobileNumber?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { AuthCrypto.normalizeMobileNumber(it) ?: it }
+        val matchesMobile = docNorm == canonicalMobile || (docNorm == null && doc.uid in linkMatchedUids)
+        if (matchesMobile) {
+          matchedDocs[doc.uid.ifBlank { targetUid }] = doc
+        }
+      }
+    }
+
+    val linkPnpIds = mobileLinks.mapNotNull { it.pnpAccountId.trim().takeIf { id -> id.isNotEmpty() } }
+    val docPnpIds = matchedDocs.values.mapNotNull { it.pnpAccountId.trim().takeIf { id -> id.isNotEmpty() } }
+    val distinctPnpIds = (linkPnpIds + docPnpIds).distinct()
+    if (distinctPnpIds.size > 1) {
+      throw IdentityConflictException(
+        "Multiple PNP Pay accounts match mobile $canonicalMobile (${distinctPnpIds.joinToString()}). Auto-merge blocked."
+      )
+    }
+
+    val docsList = matchedDocs.values.toList()
+    if (docsList.isEmpty()) return null
+    val preferredPrimaryUids = mobileLinks.mapNotNull { it.primaryUid.trim().takeIf { u -> u.isNotEmpty() } }.toSet()
+    return docsList.firstOrNull { it.uid in preferredPrimaryUids } ?: docsList.first()
+  }
+
+  protected open suspend fun publishIdentityLinkForKey(
     identityType: String,
     normalizedValue: String?,
     primaryUid: String,
@@ -522,16 +718,18 @@ class PnpFirestoreRepository(
     val cleanVal = normalizedValue?.trim()?.takeIf { it.isNotEmpty() } ?: return
     val docId = identityLinkDocId(identityType, cleanVal)
     val ref = identityLinksCol().document(docId)
+    val currentUid = currentAuthenticatedUid()?.trim()?.takeIf { it.isNotEmpty() } ?: linkedUid
     runCatching {
       val existing = ref.get().await()
       if (!existing.exists()) {
+        // Firestore rule 1304 requires incoming().primaryUid == request.auth.uid on create.
         ref.set(
           FirestoreIdentityLink.toCreateMap(
             identityType = identityType,
             identityKey = cleanVal,
-            primaryUid = primaryUid,
+            primaryUid = currentUid,
             pnpAccountId = pnpAccountId,
-            linkedUids = listOf(primaryUid, linkedUid),
+            linkedUids = listOf(currentUid, primaryUid, linkedUid).filter { it.isNotBlank() }.distinct(),
             displayName = displayName,
           )
         ).await()
@@ -546,42 +744,130 @@ class PnpFirestoreRepository(
     }
   }
 
-  private suspend fun copySubcollectionIfMissing(
+  protected open suspend fun updateUserIdentityMetadata(
+    targetUid: String,
+    updates: Map<String, Any>,
+  ) {
+    if (targetUid.isBlank() || updates.isEmpty()) return
+    val payload = LinkedHashMap<String, Any>(updates)
+    payload["updatedAt"] = FieldValue.serverTimestamp()
+    runCatching { userDocRef(targetUid).update(payload).await() }
+  }
+
+  protected open suspend fun createClonedUserAccountDoc(
+    targetUid: String,
+    createMap: Map<String, Any>,
+    sourceUid: String,
+  ) {
+    userDocRef(targetUid).set(createMap).await()
+    if (sourceUid.isNotBlank() && sourceUid != targetUid) {
+      runCatching {
+        userDocRef(sourceUid).update(
+          mapOf(
+            "linkedUids" to FieldValue.arrayUnion(targetUid),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        ).await()
+      }
+    }
+  }
+
+  protected open suspend fun copySubcollectionIfMissing(
     sourceUid: String,
     targetUid: String,
     subcollectionName: String,
   ) {
     if (sourceUid == targetUid || sourceUid.isBlank() || targetUid.isBlank()) return
     val targetCol = userDocRef(targetUid).collection(subcollectionName)
-    val existingTarget = runCatching { targetCol.limit(1).get().await() }.getOrNull()
-    if (existingTarget != null && !existingTarget.isEmpty) return
+    val existingTarget = runCatching { targetCol.get().await() }.getOrNull()
+    val existingTargetIds = existingTarget?.documents?.mapTo(HashSet()) { it.id }.orEmpty()
     val sourceDocs = runCatching { userDocRef(sourceUid).collection(subcollectionName).get().await() }.getOrNull() ?: return
     for (doc in sourceDocs.documents) {
+      if (doc.id in existingTargetIds) continue
       val data = doc.data ?: continue
       val updatedData = LinkedHashMap<String, Any>(data)
       updatedData["userId"] = targetUid
-      runCatching { targetCol.document(doc.id).set(updatedData, SetOptions.merge()).await() }
+      if (updatedData["createdAt"] == null) {
+        updatedData["createdAt"] = FieldValue.serverTimestamp()
+      }
+      updatedData["updatedAt"] = FieldValue.serverTimestamp()
+      runCatching { targetCol.document(doc.id).set(updatedData).await() }
     }
   }
 
-  private data class RemoteRecoverIdentityResult(
-    val conflict: Boolean = false,
-    val message: String? = null,
-    val primaryUid: String? = null,
-    val pnpAccountId: String? = null,
-  )
+  open suspend fun fetchLinkedHistoricalRecords(
+    linkedUids: List<String>,
+  ): LinkedSubcollectionHistory {
+    val cleanUids = linkedUids.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    if (cleanUids.isEmpty()) return LinkedSubcollectionHistory()
 
-  private suspend fun queryRemoteIdentityRecovery(
+    val orders = mutableListOf<DemoOrder>()
+    val deposits = mutableListOf<UsdtDepositRecord>()
+    val withdrawals = mutableListOf<WithdrawalRecord>()
+    val transactions = mutableListOf<DemoTransaction>()
+    val upis = mutableListOf<UpiAccount>()
+    val wallets = mutableListOf<UserUsdtWallet>()
+
+    for (sourceUid in cleanUids) {
+      runCatching {
+        ordersCol(sourceUid).get().await()
+          .toObjects(FirestoreOrder::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          .map { it.toDomain() }
+      }.getOrNull()?.let { orders.addAll(it) }
+
+      runCatching {
+        usdtDepositsCol(sourceUid).get().await()
+          .toObjects(FirestoreUsdtDeposit::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          .map { it.toDomain() }
+      }.getOrNull()?.let { deposits.addAll(it) }
+
+      runCatching {
+        withdrawalsCol(sourceUid).get().await()
+          .toObjects(FirestoreWithdrawal::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          .map { it.toDomain() }
+      }.getOrNull()?.let { withdrawals.addAll(it) }
+
+      runCatching {
+        transactionsCol(sourceUid).get().await()
+          .toObjects(FirestoreTransaction::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          .map { it.toDomain() }
+      }.getOrNull()?.let { transactions.addAll(it) }
+
+      runCatching {
+        upiAccountsCol(sourceUid).get().await()
+          .toObjects(FirestoreUpiAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          .map { it.toDomain() }
+      }.getOrNull()?.let { upis.addAll(it) }
+
+      runCatching {
+        usdtWalletsCol(sourceUid).get().await()
+          .toObjects(FirestoreUsdtWallet::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          .map { it.toDomain() }
+      }.getOrNull()?.let { wallets.addAll(it) }
+    }
+
+    return LinkedSubcollectionHistory(
+      orders = orders.distinctBy { it.orderCode.ifBlank { it.createdAtEpochMs.toString() } },
+      usdtDeposits = deposits.distinctBy { it.orderCode.ifBlank { it.id } },
+      withdrawals = withdrawals.distinctBy { it.requestId },
+      transactions = deduplicateTransactionsByOrderCode(transactions),
+      upiAccounts = upis.distinctBy { it.upiId.lowercase() },
+      usdtWallets = wallets.distinctBy { "${it.network.name}:${it.walletAddress.lowercase()}" },
+    )
+  }
+
+  protected open suspend fun queryRemoteIdentityRecovery(
     backendBaseUrl: String,
     idToken: String?,
     mobile: String?,
     email: String?,
-  ): RemoteRecoverIdentityResult? {
+  ): RemoteRecoverIdentityOutcome {
     val base = backendBaseUrl.trim().trimEnd('/')
-    val token = idToken?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    if (base.isEmpty()) return null
+    if (base.isEmpty()) return RemoteRecoverIdentityOutcome.NotConfigured
+    val token = idToken?.trim()?.takeIf { it.isNotEmpty() }
+      ?: return RemoteRecoverIdentityOutcome.Unavailable("Authentication token unavailable for remote identity recovery.")
     return withContext(Dispatchers.IO) {
-      runCatching {
+      try {
         val body =
           PnpJson.encode(
             linkedMapOf<String, Any?>().apply {
@@ -604,58 +890,75 @@ class PnpFirestoreRepository(
           val stream = if (code in 200..299) conn.inputStream else conn.errorStream
           val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
           val parsed = PnpJson.parseObject(text).orEmpty()
-          if (code == 409) {
-            RemoteRecoverIdentityResult(
-              conflict = true,
-              message = parsed["message"] as? String
-                ?: "Multiple PNP Pay accounts match your email/mobile. Auto-merge blocked to protect balances.",
-            )
-          } else if (code in 200..299) {
-            RemoteRecoverIdentityResult(
-              conflict = false,
-              primaryUid = parsed["primaryUid"] as? String,
-              pnpAccountId = parsed["pnpAccountId"] as? String,
-            )
-          } else {
-            null
+          when {
+            code == 409 ->
+              RemoteRecoverIdentityOutcome.Conflict(
+                parsed["message"] as? String
+                  ?: "Multiple PNP Pay accounts match your email/mobile. Auto-merge blocked to protect balances."
+              )
+            code == 404 -> RemoteRecoverIdentityOutcome.NotFound
+            code in 200..299 -> {
+              val primaryUid = (parsed["primaryUid"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+              val pnpAccountId = (parsed["pnpAccountId"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+              if (primaryUid != null) {
+                RemoteRecoverIdentityOutcome.Found(primaryUid = primaryUid, pnpAccountId = pnpAccountId)
+              } else {
+                RemoteRecoverIdentityOutcome.NotFound
+              }
+            }
+            else ->
+              RemoteRecoverIdentityOutcome.Unavailable(
+                parsed["message"] as? String
+                  ?: "Account recovery service returned HTTP $code. Please retry."
+              )
           }
         } finally {
           conn.disconnect()
         }
-      }.getOrNull()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        RemoteRecoverIdentityOutcome.Unavailable(
+          message = "Unable to reach account recovery service. Please check your connection and retry.",
+          cause = e,
+        )
+      }
     }
   }
 
-  suspend fun resolveOrRecoverUserAccount(
+  open suspend fun resolveOrRecoverUserAccount(
     snapshot: AccountSnapshot,
     email: String?,
     backendBaseUrl: String = "",
     idToken: String? = null,
+    allowCreateNewAccount: Boolean = false,
+    candidateUids: List<String> = emptyList(),
   ): Result<FirestoreUserAccount> {
-    var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+    var docPath = "users/${currentAuthenticatedUid() ?: "unauthenticated"}"
     return try {
       val uid = requireUserId()
-      val userRef = userDocRef(uid)
-      docPath = userRef.path
-      val normalizedMobile =
-        snapshot.normalizedMobile.trim().takeIf { it.isNotEmpty() }
-          ?.let { AuthCrypto.normalizeMobileNumber(it) ?: it }
+      docPath = "users/$uid"
+      val rawMobile = snapshot.normalizedMobile.trim().takeIf { it.isNotEmpty() }
+      val normalizedMobile = rawMobile?.let { AuthCrypto.normalizeMobileNumber(it) ?: it }
       val normalizedEmail = email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
 
-      val uidSnap = userRef.get().await()
-      val uidDoc =
-        if (uidSnap.exists()) {
-          uidSnap.toObject(
-            FirestoreUserAccount::class.java,
-            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+      val uidOutcome = fetchUserAccountDocForRecovery(uid)
+      if (uidOutcome is UserDocLookupOutcome.Unavailable) {
+        return Result.failure(
+          AccountRecoveryUnavailableException(
+            "Unable to verify your cloud account right now. Please check your connection and retry.",
+            uidOutcome.cause,
           )
-        } else {
-          null
-        }
+        )
+      }
+      val uidDoc = (uidOutcome as? UserDocLookupOutcome.Found)?.account
 
-      val mobileLink = fetchIdentityLink("mobile", normalizedMobile)
-      val emailLink = fetchIdentityLink("email", normalizedEmail)
-      val remoteRecovery =
+      val (mobileLinks, mobileLinkError) = fetchIdentityLinksForMobile(rawMobile ?: normalizedMobile)
+      val emailLinkOutcome = fetchIdentityLinkOutcome("email", normalizedEmail)
+      val emailLink = (emailLinkOutcome as? IdentityLinkLookupOutcome.Found)?.link
+      val emailLinkError = (emailLinkOutcome as? IdentityLinkLookupOutcome.Unavailable)?.cause
+
+      val remoteOutcome =
         queryRemoteIdentityRecovery(
           backendBaseUrl = backendBaseUrl,
           idToken = idToken,
@@ -663,21 +966,92 @@ class PnpFirestoreRepository(
           email = normalizedEmail,
         )
 
-      if (remoteRecovery?.conflict == true) {
-        return Result.failure(
-          IdentityConflictException(
-            remoteRecovery.message
-              ?: "Multiple accounts conflict for this identity. Auto-merge blocked."
-          )
+      if (remoteOutcome is RemoteRecoverIdentityOutcome.Conflict) {
+        return Result.failure(IdentityConflictException(remoteOutcome.message))
+      }
+
+      var recoveryUnavailableCause: Throwable? =
+        (remoteOutcome as? RemoteRecoverIdentityOutcome.Unavailable)?.cause
+          ?: mobileLinkError
+          ?: emailLinkError
+      var recoveryUnavailableMessage: String? =
+        (remoteOutcome as? RemoteRecoverIdentityOutcome.Unavailable)?.message
+
+      val linkMatchedUids =
+        (
+          mobileLinks.flatMap { listOf(it.primaryUid) + it.linkedUids } +
+            listOfNotNull(emailLink?.primaryUid) +
+            (emailLink?.linkedUids ?: emptyList()) +
+            listOfNotNull((remoteOutcome as? RemoteRecoverIdentityOutcome.Found)?.primaryUid)
         )
+          .map { it.trim() }
+          .filter { it.isNotEmpty() }
+          .toSet()
+
+      val candidateSourceUids =
+        (
+          listOfNotNull((remoteOutcome as? RemoteRecoverIdentityOutcome.Found)?.primaryUid) +
+            mobileLinks.map { it.primaryUid } +
+            mobileLinks.flatMap { it.linkedUids } +
+            listOfNotNull(emailLink?.primaryUid) +
+            (emailLink?.linkedUids ?: emptyList()) +
+            candidateUids
+        )
+          .map { it.trim() }
+          .filter { it.isNotEmpty() && it != uid }
+          .distinct()
+
+      val verifiedCandidateDocs = LinkedHashMap<String, FirestoreUserAccount>()
+      for (sourceCandidateUid in candidateSourceUids) {
+        when (val res = fetchUserAccountDocForRecovery(sourceCandidateUid)) {
+          is UserDocLookupOutcome.Found -> {
+            val doc = res.account
+            val docMobileNorm =
+              doc.mobileNumber?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { AuthCrypto.normalizeMobileNumber(it) ?: it }
+            val docEmailNorm = doc.email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            val mobileMatches =
+              normalizedMobile != null && docMobileNorm != null && docMobileNorm == normalizedMobile
+            val emailMatches =
+              normalizedEmail != null && docEmailNorm != null && docEmailNorm == normalizedEmail
+            val explicitMobileMismatch =
+              normalizedMobile != null && docMobileNorm != null && docMobileNorm != normalizedMobile
+            val explicitEmailMismatch =
+              normalizedEmail != null && docEmailNorm != null && docEmailNorm != normalizedEmail
+            val inVerifiedLinks = doc.uid in linkMatchedUids || sourceCandidateUid in linkMatchedUids
+
+            // Accept doc only if verified identity matches without contradicting the verified token identity.
+            val identityVerified =
+              when {
+                inVerifiedLinks && !explicitMobileMismatch && !(normalizedMobile == null && explicitEmailMismatch) -> true
+                mobileMatches -> true
+                normalizedMobile == null && emailMatches -> true
+                else -> false
+              }
+            if (identityVerified) {
+              verifiedCandidateDocs[doc.uid] = doc
+            }
+          }
+          is UserDocLookupOutcome.Unavailable -> {
+            if (recoveryUnavailableCause == null) recoveryUnavailableCause = res.cause
+            if (recoveryUnavailableMessage == null) {
+              recoveryUnavailableMessage =
+                "Unable to complete cloud account recovery due to a network error. Please retry."
+            }
+          }
+          UserDocLookupOutcome.NotFound, UserDocLookupOutcome.PermissionDenied -> Unit
+        }
       }
 
       val candidatePnpIds =
-        listOfNotNull(
-          uidDoc?.pnpAccountId?.trim()?.takeIf { it.isNotEmpty() },
-          mobileLink?.pnpAccountId?.trim()?.takeIf { it.isNotEmpty() },
-          emailLink?.pnpAccountId?.trim()?.takeIf { it.isNotEmpty() },
-          remoteRecovery?.pnpAccountId?.trim()?.takeIf { it.isNotEmpty() },
+        (
+          listOfNotNull(
+            uidDoc?.pnpAccountId?.trim()?.takeIf { it.isNotEmpty() },
+            emailLink?.pnpAccountId?.trim()?.takeIf { it.isNotEmpty() },
+            (remoteOutcome as? RemoteRecoverIdentityOutcome.Found)?.pnpAccountId?.trim()?.takeIf { it.isNotEmpty() },
+          ) +
+            mobileLinks.mapNotNull { it.pnpAccountId.trim().takeIf { id -> id.isNotEmpty() } } +
+            verifiedCandidateDocs.values.mapNotNull { it.pnpAccountId.trim().takeIf { id -> id.isNotEmpty() } }
         ).distinct()
 
       if (candidatePnpIds.size > 1) {
@@ -689,129 +1063,131 @@ class PnpFirestoreRepository(
       }
 
       if (uidDoc != null) {
-        // Fill any missing normalized identity metadata safely without overwriting balances/PNP ID
         val updates = linkedMapOf<String, Any>()
+        val finalEmail = uidDoc.email?.takeIf { it.isNotBlank() } ?: normalizedEmail
+        val finalMobile = uidDoc.mobileNumber?.takeIf { it.isNotBlank() } ?: normalizedMobile
         if (uidDoc.email.isNullOrBlank() && !normalizedEmail.isNullOrBlank()) {
           updates["email"] = normalizedEmail
         }
         if (uidDoc.mobileNumber.isNullOrBlank() && !normalizedMobile.isNullOrBlank()) {
           updates["mobileNumber"] = normalizedMobile
         }
-        if (uid !in uidDoc.linkedUids) {
-          updates["linkedUids"] = FieldValue.arrayUnion(uid)
+        val siblingSource = verifiedCandidateDocs.values.firstOrNull { it.uid != uid }
+        val extraLinked = listOfNotNull(siblingSource?.uid, uid)
+        val mergedLinkedUids = (uidDoc.linkedUids + extraLinked).distinct().take(20)
+        if (mergedLinkedUids != uidDoc.linkedUids) {
+          updates["linkedUids"] = mergedLinkedUids
         }
         if (updates.isNotEmpty()) {
-          updates["updatedAt"] = FieldValue.serverTimestamp()
-          runCatching { userRef.update(updates).await() }
+          updateUserIdentityMetadata(uid, updates)
         }
+        if (siblingSource != null) {
+          listOf("orders", "usdtDeposits", "withdrawals", "transactions", "upiAccounts", "usdtWallets")
+            .forEach { subCol -> copySubcollectionIfMissing(siblingSource.uid, uid, subCol) }
+        }
+        val effectiveAccount =
+          uidDoc.copy(
+            email = finalEmail,
+            mobileNumber = finalMobile,
+            linkedUids = mergedLinkedUids,
+          )
         publishIdentityLinkForKey(
           identityType = "mobile",
-          normalizedValue = uidDoc.mobileNumber ?: normalizedMobile,
+          normalizedValue = finalMobile,
           primaryUid = uid,
-          pnpAccountId = uidDoc.pnpAccountId,
+          pnpAccountId = effectiveAccount.pnpAccountId,
           linkedUid = uid,
-          displayName = uidDoc.displayName,
+          displayName = effectiveAccount.displayName,
         )
         publishIdentityLinkForKey(
           identityType = "email",
-          normalizedValue = uidDoc.email?.lowercase() ?: normalizedEmail,
+          normalizedValue = finalEmail?.lowercase(),
           primaryUid = uid,
-          pnpAccountId = uidDoc.pnpAccountId,
+          pnpAccountId = effectiveAccount.pnpAccountId,
           linkedUid = uid,
-          displayName = uidDoc.displayName,
+          displayName = effectiveAccount.displayName,
         )
-        return Result.success(uidDoc)
+        return Result.success(effectiveAccount)
       }
 
-      // Current UID doc doesn't exist yet: attempt cross-UID / cross-provider recovery
-      val sourceUid =
-        listOfNotNull(
-          mobileLink?.primaryUid?.trim()?.takeIf { it.isNotEmpty() && it != uid },
-          emailLink?.primaryUid?.trim()?.takeIf { it.isNotEmpty() && it != uid },
-          remoteRecovery?.primaryUid?.trim()?.takeIf { it.isNotEmpty() && it != uid },
-        ).firstOrNull()
-
-      if (sourceUid != null) {
-        // Ensure source doc is readable by checking direct read after identity link authorization
-        val sourceSnap = runCatching { userDocRef(sourceUid).get().await() }.getOrNull()
-        val sourceDoc =
-          if (sourceSnap != null && sourceSnap.exists()) {
-            sourceSnap.toObject(
-              FirestoreUserAccount::class.java,
-              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-            )
-          } else {
-            null
-          }
-        if (sourceDoc != null) {
-          val mergedLinkedUids = (listOf(sourceUid) + sourceDoc.linkedUids + uid).distinct().take(20)
-          val clonedModel =
-            sourceDoc.copy(
-              uid = uid,
-              email = sourceDoc.email?.takeIf { it.isNotBlank() } ?: normalizedEmail,
-              mobileNumber = sourceDoc.mobileNumber?.takeIf { it.isNotBlank() } ?: normalizedMobile,
-              linkedUids = mergedLinkedUids,
-            )
-          val createMap = clonedModel.toCreateMap().toMutableMap()
-          if (sourceDoc.referredByUserId.isNotBlank()) createMap["referredByUserId"] = sourceDoc.referredByUserId
-          if (sourceDoc.referredByCode.isNotBlank()) createMap["referredByCode"] = sourceDoc.referredByCode
-          if (sourceDoc.role.isNotBlank()) createMap["role"] = sourceDoc.role
-          createMap["accountFrozen"] = sourceDoc.accountFrozen
-          createMap["reservedWithdrawalInr"] = sourceDoc.reservedWithdrawalInr
-          if (sourceDoc.createdAt != null) createMap["createdAt"] = sourceDoc.createdAt
-
-          userRef.set(createMap).await()
-          runCatching {
-            userDocRef(sourceUid).update(
-              mapOf(
-                "linkedUids" to FieldValue.arrayUnion(uid),
-                "updatedAt" to FieldValue.serverTimestamp(),
-              )
-            ).await()
-          }
-          listOf("orders", "usdtDeposits", "withdrawals", "transactions", "upiAccounts", "usdtWallets")
-            .forEach { subCol -> copySubcollectionIfMissing(sourceUid, uid, subCol) }
-
-          publishIdentityLinkForKey(
-            identityType = "mobile",
-            normalizedValue = clonedModel.mobileNumber,
-            primaryUid = sourceUid,
-            pnpAccountId = clonedModel.pnpAccountId,
-            linkedUid = uid,
-            displayName = clonedModel.displayName,
+      val sourceDoc = verifiedCandidateDocs.values.firstOrNull()
+      if (sourceDoc != null) {
+        val sourceUid = sourceDoc.uid
+        val mergedLinkedUids = (listOf(sourceUid) + sourceDoc.linkedUids + uid).distinct().take(20)
+        val clonedModel =
+          sourceDoc.copy(
+            uid = uid,
+            email = sourceDoc.email?.takeIf { it.isNotBlank() } ?: normalizedEmail,
+            mobileNumber = sourceDoc.mobileNumber?.takeIf { it.isNotBlank() } ?: normalizedMobile,
+            linkedUids = mergedLinkedUids,
           )
-          publishIdentityLinkForKey(
-            identityType = "email",
-            normalizedValue = clonedModel.email?.lowercase(),
-            primaryUid = sourceUid,
-            pnpAccountId = clonedModel.pnpAccountId,
-            linkedUid = uid,
-            displayName = clonedModel.displayName,
-          )
-          val recoveredSnap = userRef.get().await()
-          val recoveredDoc =
-            recoveredSnap.toObject(
-              FirestoreUserAccount::class.java,
-              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-            ) ?: clonedModel
-          return Result.success(recoveredDoc)
+        val createMap = clonedModel.toCreateMap().toMutableMap()
+        if (sourceDoc.referredByUserId.isNotBlank()) createMap["referredByUserId"] = sourceDoc.referredByUserId
+        if (sourceDoc.referredByCode.isNotBlank()) createMap["referredByCode"] = sourceDoc.referredByCode
+        if (sourceDoc.role.isNotBlank()) createMap["role"] = sourceDoc.role
+        createMap["accountFrozen"] = sourceDoc.accountFrozen
+        createMap["reservedWithdrawalInr"] = sourceDoc.reservedWithdrawalInr
+        if (!sourceDoc.lastReferralBonusId.isNullOrBlank()) {
+          createMap["lastReferralBonusId"] = sourceDoc.lastReferralBonusId
         }
+        if (sourceDoc.createdAt != null) createMap["createdAt"] = sourceDoc.createdAt
+
+        createClonedUserAccountDoc(targetUid = uid, createMap = createMap, sourceUid = sourceUid)
+        listOf("orders", "usdtDeposits", "withdrawals", "transactions", "upiAccounts", "usdtWallets")
+          .forEach { subCol -> copySubcollectionIfMissing(sourceUid, uid, subCol) }
+
+        val canonicalPrimaryUid =
+          mobileLinks.firstOrNull()?.primaryUid?.trim()?.takeIf { it.isNotEmpty() }
+            ?: emailLink?.primaryUid?.trim()?.takeIf { it.isNotEmpty() }
+            ?: sourceUid
+        publishIdentityLinkForKey(
+          identityType = "mobile",
+          normalizedValue = clonedModel.mobileNumber,
+          primaryUid = canonicalPrimaryUid,
+          pnpAccountId = clonedModel.pnpAccountId,
+          linkedUid = uid,
+          displayName = clonedModel.displayName,
+        )
+        publishIdentityLinkForKey(
+          identityType = "email",
+          normalizedValue = clonedModel.email?.lowercase(),
+          primaryUid = canonicalPrimaryUid,
+          pnpAccountId = clonedModel.pnpAccountId,
+          linkedUid = uid,
+          displayName = clonedModel.displayName,
+        )
+        val recoveredDoc =
+          (fetchUserAccountDocForRecovery(uid) as? UserDocLookupOutcome.Found)?.account ?: clonedModel
+        return Result.success(recoveredDoc)
       }
 
-      // Re-fetch uidSnap in case backend /api/auth/recover-identity already hydrated users/{uid}
-      val postRemoteSnap = userRef.get().await()
-      if (postRemoteSnap.exists()) {
-        val hydrated =
-          postRemoteSnap.toObject(
-            FirestoreUserAccount::class.java,
-            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+      // Re-fetch uid in case backend /api/auth/recover-identity already hydrated users/{uid}
+      val postRemoteOutcome = fetchUserAccountDocForRecovery(uid)
+      if (postRemoteOutcome is UserDocLookupOutcome.Found) {
+        return Result.success(postRemoteOutcome.account)
+      }
+
+      // Fail closed if recovery services or Firestore experienced an availability error
+      if (recoveryUnavailableMessage != null || recoveryUnavailableCause != null) {
+        return Result.failure(
+          AccountRecoveryUnavailableException(
+            recoveryUnavailableMessage
+              ?: "Unable to verify whether an existing PNP Pay account belongs to this number/email. Please retry.",
+            recoveryUnavailableCause,
           )
-        if (hydrated != null) {
-          return Result.success(hydrated)
-        }
+        )
       }
 
-      // No existing record matched UID, mobile, or email -> safely create a fresh account
+      // Fail closed unless explicit new-account creation is allowed
+      if (!allowCreateNewAccount) {
+        return Result.failure(
+          AccountRecoveryNotFoundException(
+            "No existing PNP Pay account could be recovered for this mobile number or email. Please create a new account or check your sign-in method."
+          )
+        )
+      }
+
+      // Genuinely new account: initialize cleanly
       val initRes = ensureUserAccountInitialized(snapshot, normalizedEmail)
       val created = initRes.getOrElse { return Result.failure(it) }
       publishIdentityLinkForKey(
@@ -834,7 +1210,7 @@ class PnpFirestoreRepository(
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.GET, docPath)
+      runCatching { handleFirestoreError(e, OperationType.GET, docPath) }
       Result.failure(e)
     }
   }
@@ -1646,7 +2022,7 @@ class PnpFirestoreRepository(
       displayName = displayName,
     ).map { }
 
-  suspend fun ensureUniqueReferralCodePublished(
+  open suspend fun ensureUniqueReferralCodePublished(
     invitationCode: String,
     pnpAccountId: String,
     displayName: String,
@@ -1732,7 +2108,7 @@ class PnpFirestoreRepository(
     }
   }
 
-  suspend fun linkReferralByCode(
+  open suspend fun linkReferralByCode(
     rawReferralCode: String,
     referredPnpId: String,
     referredDisplayName: String,
@@ -2130,7 +2506,7 @@ class PnpFirestoreRepository(
     }
   }
 
-  fun observeMyReferrals(expectedUid: String): Flow<List<com.example.model.ReferralRecord>> = flow {
+  open fun observeMyReferrals(expectedUid: String): Flow<List<com.example.model.ReferralRecord>> = flow {
     val uid = requireUserId()
     require(uid == expectedUid) { "Authenticated UID mismatch" }
     emitAll(
@@ -2153,7 +2529,7 @@ class PnpFirestoreRepository(
     )
   }
 
-  fun observeMyReferralBonuses(
+  open fun observeMyReferralBonuses(
     expectedUid: String,
   ): Flow<List<com.example.model.ReferralBonusTransaction>> = flow {
     val uid = requireUserId()
@@ -2222,7 +2598,7 @@ class PnpFirestoreRepository(
 
   // --- USDT Wallets (/users/{uid}/usdtWallets) ---
 
-  fun observeUserUsdtWallets(expectedUid: String): Flow<List<UserUsdtWallet>> = flow {
+  open fun observeUserUsdtWallets(expectedUid: String): Flow<List<UserUsdtWallet>> = flow {
     val uid = requireUserId()
     require(uid == expectedUid) { "Authenticated UID mismatch" }
     val path = "users/$uid/usdtWallets"
@@ -2596,7 +2972,7 @@ class PnpFirestoreRepository(
     }
   }
 
-  fun observeMyRewardHistory(expectedUid: String): Flow<List<RewardHistoryRecord>> = flow {
+  open fun observeMyRewardHistory(expectedUid: String): Flow<List<RewardHistoryRecord>> = flow {
     val uid = requireUserId()
     require(uid == expectedUid) { "Authenticated UID mismatch" }
     emitAll(

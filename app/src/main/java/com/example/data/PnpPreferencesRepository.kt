@@ -284,13 +284,10 @@ class PersistedAuthDatabaseBackend(
       }
     }
     val legacy = runCatching { prefsRepository.readLegacyFlatAccountData() }.getOrNull()
-    if (
-      legacy != null &&
-        !legacy.registeredMobile.isNullOrBlank() &&
-        !legacy.registeredPasswordHash.isNullOrBlank()
-    ) {
+    if (legacy != null && !legacy.registeredMobile.isNullOrBlank()) {
       val canonicalLegacyMobile =
         AuthCrypto.normalizeMobileNumber(legacy.registeredMobile) ?: legacy.registeredMobile.trim()
+      val legacyPasswordHash = legacy.registeredPasswordHash.orEmpty()
       val existingUid = resolveUidByMobileLocked(canonicalLegacyMobile)
       if (existingUid == null) {
         var uid =
@@ -315,15 +312,15 @@ class PersistedAuthDatabaseBackend(
           StoredAccountRecord(
             userId = uid,
             normalizedMobile = canonicalLegacyMobile,
-            passwordHash = legacy.registeredPasswordHash,
+            passwordHash = legacyPasswordHash,
             snapshot = legacySnapshot,
           )
         mobileToUserId[canonicalLegacyMobile] = uid
         migratedAny = true
       } else {
         val existingRec = accounts[existingUid]
-        if (existingRec != null && existingRec.passwordHash.isBlank()) {
-          accounts[existingUid] = existingRec.copy(passwordHash = legacy.registeredPasswordHash)
+        if (existingRec != null && existingRec.passwordHash.isBlank() && legacyPasswordHash.isNotBlank()) {
+          accounts[existingUid] = existingRec.copy(passwordHash = legacyPasswordHash)
           migratedAny = true
         }
       }
@@ -448,11 +445,88 @@ class PersistedAuthDatabaseBackend(
       true
     }
 
+  override suspend fun upsertRecoveredAccount(snapshot: AccountSnapshot): Boolean =
+    mutex.withLock {
+      ensureLoaded()
+      val cleanUid = snapshot.userId.trim()
+      if (cleanUid.isEmpty()) return@withLock false
+      val canonical =
+        AuthCrypto.normalizeMobileNumber(snapshot.normalizedMobile) ?: snapshot.normalizedMobile.trim()
+      val existingByUid = accounts[cleanUid]
+      val existingUidByMobile = if (canonical.isNotEmpty()) resolveUidByMobileLocked(canonical) else null
+      val existingByMobile = existingUidByMobile?.let { accounts[it] }
+
+      if (existingByUid == null && existingByMobile != null) {
+        val existingPnp = existingByMobile.snapshot.profile.userId.trim()
+        val incomingPnp = snapshot.profile.userId.trim()
+        if (
+          existingPnp.startsWith("PNP", ignoreCase = true) &&
+            incomingPnp.startsWith("PNP", ignoreCase = true) &&
+            !existingPnp.equals(incomingPnp, ignoreCase = true)
+        ) {
+          return@withLock false
+        }
+      }
+
+      val baseExisting = existingByUid ?: existingByMobile
+      val merged =
+        mergePreservedSnapshotFields(
+          existing = baseExisting?.snapshot,
+          incoming = snapshot,
+          targetUid = cleanUid,
+          canonicalMobile = canonical,
+        )
+      if (existingByUid != null && hasMeaningfulAccountData(existingByUid.snapshot) && isEffectivelyEmptySnapshot(merged)) {
+        return@withLock false
+      }
+      if (existingUidByMobile != null && existingUidByMobile != cleanUid && baseExisting === existingByMobile) {
+        accounts.remove(existingUidByMobile)
+      }
+      val storedMobile = canonical.ifBlank { baseExisting?.normalizedMobile.orEmpty() }
+      accounts[cleanUid] =
+        StoredAccountRecord(
+          userId = cleanUid,
+          normalizedMobile = storedMobile,
+          passwordHash = baseExisting?.passwordHash.orEmpty(),
+          snapshot = merged,
+        )
+      if (storedMobile.isNotEmpty()) {
+        mobileToUserId[storedMobile] = cleanUid
+      }
+      flushLocked()
+      true
+    }
+
   override suspend fun updateSnapshot(snapshot: AccountSnapshot): Boolean =
     mutex.withLock {
       ensureLoaded()
       val existing = accounts[snapshot.userId] ?: return@withLock false
-      accounts[snapshot.userId] = existing.copy(snapshot = snapshot)
+      if (hasMeaningfulAccountData(existing.snapshot) && isEffectivelyEmptySnapshot(snapshot)) {
+        return@withLock false
+      }
+      val existingCanon =
+        AuthCrypto.normalizeMobileNumber(existing.normalizedMobile) ?: existing.normalizedMobile.trim()
+      val incomingCanon =
+        AuthCrypto.normalizeMobileNumber(snapshot.normalizedMobile) ?: snapshot.normalizedMobile.trim()
+      if (existingCanon.isNotEmpty() && incomingCanon.isNotEmpty() && existingCanon != incomingCanon) {
+        return@withLock false
+      }
+      val merged =
+        mergePreservedSnapshotFields(
+          existing = existing.snapshot,
+          incoming = snapshot,
+          targetUid = existing.userId,
+          canonicalMobile = incomingCanon.ifBlank { existingCanon },
+          preserveNonEmptyCollections = false,
+        )
+      accounts[snapshot.userId] =
+        existing.copy(
+          normalizedMobile = merged.normalizedMobile.ifBlank { existing.normalizedMobile },
+          snapshot = merged,
+        )
+      if (merged.normalizedMobile.isNotBlank()) {
+        mobileToUserId[merged.normalizedMobile] = existing.userId
+      }
       flushLocked()
       true
     }
@@ -748,15 +822,19 @@ class PersistedAuthDatabaseBackend(
         val referrer =
           resolveReferrerRecordInMap(accounts, cleanCode)
             ?: return@withLock RegisterResult.Error("Invalid referral code. Please check and try again.")
+        val referrerCanonMobile =
+          AuthCrypto.normalizeMobileNumber(referrer.normalizedMobile) ?: referrer.normalizedMobile.trim()
         if (referrer.userId == newUserId ||
-          (referrer.normalizedMobile.isNotBlank() && referrer.normalizedMobile == normalizedMobile)
+          (referrerCanonMobile.isNotBlank() && referrerCanonMobile == canonical)
         ) {
           return@withLock RegisterResult.Error("Self-referral is not permitted.")
         }
-        if (normalizedMobile.isNotBlank() &&
+        if (canonical.isNotBlank() &&
           referralRecords.values.any {
-            it.referredNormalizedMobile.isNotBlank() &&
-              it.referredNormalizedMobile == normalizedMobile &&
+            val recMobile =
+              AuthCrypto.normalizeMobileNumber(it.referredNormalizedMobile) ?: it.referredNormalizedMobile.trim()
+            recMobile.isNotBlank() &&
+              recMobile == canonical &&
               it.status != ReferralStatus.REJECTED
           }
         ) {
@@ -766,14 +844,14 @@ class PersistedAuthDatabaseBackend(
       val record =
         StoredAccountRecord(
           userId = newUserId,
-          normalizedMobile = normalizedMobile,
+          normalizedMobile = canonical,
           passwordHash = passwordHash,
-          snapshot = baseSnapshot,
+          snapshot = baseSnapshot.copy(normalizedMobile = canonical),
         )
-      mobileToUserId[normalizedMobile] = newUserId
+      mobileToUserId[canonical] = newUserId
       accounts[newUserId] = record
 
-      var finalSnapshot = baseSnapshot
+      var finalSnapshot = record.snapshot
       if (cleanCode.isNotEmpty()) {
         val linkRes =
           linkReferralRelationInMap(
@@ -790,7 +868,7 @@ class PersistedAuthDatabaseBackend(
           finalSnapshot = linkRes.updatedReferredSnapshot
         } else if (linkRes is ReferralLinkResult.Rejected) {
           accounts.remove(newUserId)
-          mobileToUserId.remove(normalizedMobile)
+          mobileToUserId.remove(canonical)
           return@withLock RegisterResult.Error(linkRes.reason)
         }
       }

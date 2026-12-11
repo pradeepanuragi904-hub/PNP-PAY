@@ -156,9 +156,13 @@ import com.example.model.validateWithdrawalRequest
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlin.math.roundToInt
+import com.example.firebase.AccountRecoveryNotFoundException
+import com.example.firebase.AccountRecoveryUnavailableException
 import com.example.firebase.IdentityConflictException
+import com.example.firebase.LinkedSubcollectionHistory
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -233,6 +237,7 @@ class PnpPayViewModel(
   private var activeFirebaseUid: String? = null
   @Volatile private var pendingExternalPhoneFlowMobile: String? = null
   @Volatile private var pendingRecoveryCloudSnapshot: AccountSnapshot? = null
+  @Volatile private var activeAccountCreatedAtEpochMs: Long = 0L
 
   private val marketplaceCoordinator =
     MarketplaceCoordinator(
@@ -336,6 +341,7 @@ class PnpPayViewModel(
   fun onFirebaseUserAuthenticated(
     user: FirebaseUser,
     preferredSeedSnapshot: AccountSnapshot? = null,
+    allowCreateNewAccount: Boolean? = null,
   ) {
     val repo = firestoreRepo ?: return
     val currentUid = currentFirebaseAuth()?.currentUser?.uid
@@ -355,14 +361,57 @@ class PnpPayViewModel(
           repo = repo,
           user = user,
           preferredSeedSnapshot = preferredSeedSnapshot,
+          allowCreateNewAccount = allowCreateNewAccount,
         )
       }
+  }
+
+  private suspend fun collectRecoveryCandidateUids(
+    user: FirebaseUser,
+    mobileHint: String?,
+    preferredSeedSnapshot: AccountSnapshot?,
+  ): List<String> {
+    val normalizedTargetMobile =
+      mobileHint?.trim()?.takeIf { it.isNotEmpty() }?.let { AuthCrypto.normalizeMobileNumber(it) ?: it }
+    val normalizedEmail = user.email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+    val legacy = runCatching { prefsRepository?.readLegacyFlatAccountData() }.getOrNull()
+    val legacyMobileNorm =
+      legacy?.registeredMobile?.trim()?.takeIf { it.isNotEmpty() }
+        ?.let { AuthCrypto.normalizeMobileNumber(it) ?: it }
+    val localSnapshots = runCatching { authService.listAccountSnapshots() }.getOrElse { emptyList() }
+    val localByMobile =
+      normalizedTargetMobile?.let { runCatching { authService.getAccountSnapshotByMobile(it) }.getOrNull() }
+
+    val matchingLocalUids =
+      localSnapshots
+        .filter { snap ->
+          val snapMobileNorm =
+            snap.normalizedMobile.trim().takeIf { it.isNotEmpty() }
+              ?.let { AuthCrypto.normalizeMobileNumber(it) ?: it }
+          (normalizedTargetMobile != null && snapMobileNorm == normalizedTargetMobile) ||
+            (normalizedEmail != null && snap.userId == user.uid)
+        }
+        .map { it.userId }
+
+    return (
+      listOfNotNull(
+        preferredSeedSnapshot?.userId,
+        localByMobile?.userId,
+        legacy?.activeUserId?.takeIf {
+          normalizedTargetMobile == null || legacyMobileNorm == normalizedTargetMobile
+        },
+      ) + matchingLocalUids
+    )
+      .map { it.trim() }
+      .filter { it.isNotEmpty() && it != user.uid && !it.startsWith("PNP-") }
+      .distinct()
   }
 
   private suspend fun authenticateFirebaseUserInternal(
     repo: PnpFirestoreRepository,
     user: FirebaseUser,
     preferredSeedSnapshot: AccountSnapshot? = null,
+    allowCreateNewAccount: Boolean? = null,
   ): Result<FirestoreUserAccount> = authSyncMutex.withLock {
     val currentUid = currentFirebaseAuth()?.currentUser?.uid
     if (currentUid != user.uid) {
@@ -384,37 +433,67 @@ class PnpPayViewModel(
     activeFirebaseUid = user.uid
     _uiState.update { it.copy(authLoading = true, authErrorMessage = null, adminEmail = user.email) }
 
+    val isPhoneProvider =
+      user.providerData.any { it.providerId == "phone" } ||
+        (!user.phoneNumber.isNullOrBlank() && user.email.isNullOrBlank())
+    val isGoogleProvider =
+      user.providerData.any { it.providerId == GoogleAuthProvider.PROVIDER_ID } ||
+        (!user.email.isNullOrBlank() && !isPhoneProvider)
+    val effectiveAllowCreate = allowCreateNewAccount ?: (isGoogleProvider && !isPhoneProvider)
+
     val seedDisplayName =
       user.displayName?.trim()?.takeIf { it.isNotEmpty() }
         ?: user.email?.substringBefore('@')?.takeIf { it.isNotBlank() }
         ?: "PNP Member"
     val isPrimaryAdmin = user.email?.equals(PRIMARY_ADMIN_EMAIL, ignoreCase = true) == true
-    val generatedPnpId = AuthCrypto.generatePermanentUserId()
-    val baseSeed =
-      preferredSeedSnapshot
-        ?: com.example.data.DefaultAccountProvisioner.createNewAccountSnapshot(
-          userId = user.uid,
-          displayName = seedDisplayName,
-          normalizedMobile = user.phoneNumber.orEmpty(),
-          referralCode = "",
-          nowEpochMs = nowMillis(),
-          grantRegistrationCashback = false,
-        ).let { snap ->
-          snap.copy(profile = snap.profile.copy(userId = generatedPnpId))
-        }
-    val seedSnapshot =
-      if (isPrimaryAdmin) baseSeed.copy(role = AccountRole.OWNER) else baseSeed
+    val localByPhone =
+      user.phoneNumber?.trim()?.takeIf { it.isNotEmpty() }
+        ?.let { authService.getAccountSnapshotByMobile(it) }
+    val candidateMobile =
+      preferredSeedSnapshot?.normalizedMobile?.takeIf { it.isNotBlank() }
+        ?: localByPhone?.normalizedMobile?.takeIf { it.isNotBlank() }
+        ?: user.phoneNumber.orEmpty()
+    val candidateUids =
+      collectRecoveryCandidateUids(
+        user = user,
+        mobileHint = candidateMobile,
+        preferredSeedSnapshot = preferredSeedSnapshot,
+      )
 
     val resolvedSeed =
-      if (preferredSeedSnapshot == null && !user.phoneNumber.isNullOrBlank()) {
-        val localByPhone = authService.getAccountSnapshotByMobile(user.phoneNumber!!)
-        if (localByPhone != null) {
+      when {
+        preferredSeedSnapshot != null ->
+          if (isPrimaryAdmin) preferredSeedSnapshot.copy(role = AccountRole.OWNER) else preferredSeedSnapshot
+        localByPhone != null ->
           if (isPrimaryAdmin) localByPhone.copy(role = AccountRole.OWNER) else localByPhone
-        } else {
-          seedSnapshot
+        effectiveAllowCreate -> {
+          val generatedPnpId = AuthCrypto.generatePermanentUserId()
+          val baseSeed =
+            com.example.data.DefaultAccountProvisioner.createNewAccountSnapshot(
+              userId = user.uid,
+              displayName = seedDisplayName,
+              normalizedMobile = candidateMobile,
+              referralCode = "",
+              nowEpochMs = nowMillis(),
+              grantRegistrationCashback = false,
+            ).let { snap ->
+              snap.copy(profile = snap.profile.copy(userId = generatedPnpId))
+            }
+          if (isPrimaryAdmin) baseSeed.copy(role = AccountRole.OWNER) else baseSeed
         }
-      } else {
-        seedSnapshot
+        else -> {
+          // Recovery-only descriptor: never invent a fresh permanent PNP ID during login recovery.
+          AccountSnapshot(
+            userId = user.uid,
+            normalizedMobile = candidateMobile,
+            role = if (isPrimaryAdmin) AccountRole.OWNER else AccountRole.USER,
+            profile =
+              UserProfile(
+                userId = "",
+                displayName = seedDisplayName,
+              ),
+          )
+        }
       }
 
     val idToken = runCatching { user.getIdToken(false).await()?.token }.getOrNull()
@@ -424,14 +503,20 @@ class PnpPayViewModel(
         email = user.email,
         backendBaseUrl = BuildConfig.AUTH_API_BASE_URL,
         idToken = idToken,
+        allowCreateNewAccount = effectiveAllowCreate,
+        candidateUids = candidateUids,
       )
     if (initResult.isFailure) {
       val err = initResult.exceptionOrNull() ?: IllegalStateException("Unable to load PNP Pay cloud account.")
-      Log.e("Auth", "Firestore user resolution/recovery failed for uid=${user.uid}", err)
+      runCatching { Log.e("Auth", "Firestore user resolution/recovery failed for uid=${user.uid}", err) }
       activeFirebaseUid = null
       val friendlyError =
         when (err) {
           is IdentityConflictException -> err.message ?: "Account identity conflict detected."
+          is AccountRecoveryNotFoundException ->
+            err.message ?: "No existing PNP Pay account found for this number or email. Please create a new account first."
+          is AccountRecoveryUnavailableException ->
+            err.message ?: "Unable to verify cloud account recovery right now. Please check your connection and retry."
           else ->
             "Cloud sign-in could not complete for this account: ${err.localizedMessage ?: "Please check your connection and retry."}"
         }
@@ -443,15 +528,27 @@ class PnpPayViewModel(
           authErrorMessage = friendlyError,
         )
       }
-      if (err is IdentityConflictException) {
+      if (err is IdentityConflictException || err is AccountRecoveryNotFoundException) {
         runCatching { currentFirebaseAuth()?.signOut() }
       }
       return@withLock Result.failure(err)
     }
 
     val cloudAccount = initResult.getOrThrow()
+    val linkedSourceUids = cloudAccount.linkedUids.filter { it.isNotBlank() && it != user.uid }
+    val linkedHistory =
+      if (linkedSourceUids.isNotEmpty()) {
+        runCatching { repo.fetchLinkedHistoricalRecords(linkedSourceUids) }
+          .getOrElse { LinkedSubcollectionHistory() }
+      } else {
+        LinkedSubcollectionHistory()
+      }
     prefsRepository?.saveActiveSession(user.uid, true)
-    applyFirestoreAccount(cloudAccount)
+    applyFirestoreAccount(cloudAccount, linkedHistory)
+    runCatching {
+      val hydratedSnapshot = buildSnapshotFromState(_uiState.value, authService.restoreAccountByUserId(user.uid))
+      authService.upsertRecoveredAccount(hydratedSnapshot)
+    }
     _uiState.update { it.copy(authLoading = false, authErrorMessage = null) }
 
     val publishedCode =
@@ -597,34 +694,51 @@ class PnpPayViewModel(
         }
         launch {
           repo.observeOrders(user.uid).catch { }.collect { cloudOrders ->
+            val merged = (cloudOrders + linkedHistory.orders).distinctBy { it.orderCode }
             val sanitizedOrders =
-              cloudOrders.mapIndexed { idx, ord -> sanitizeOrderBankDetails(ord, fallbackIndex = idx) }
+              merged.mapIndexed { idx, ord -> sanitizeOrderBankDetails(ord, fallbackIndex = idx) }
             _uiState.update { st ->
               st.copy(
                 orders = sanitizedOrders,
                 activeOrderIndex = st.activeOrderIndex.coerceIn(0, (sanitizedOrders.size - 1).coerceAtLeast(0)),
               )
             }
+            runCatching { authService.upsertRecoveredAccount(buildSnapshotFromState(_uiState.value)) }
           }
         }
         launch {
           repo.observeUsdtDeposits(user.uid).catch { }.collect { cloudDeposits ->
-            _uiState.update { it.copy(usdtDeposits = cloudDeposits) }
+            val merged =
+              (cloudDeposits + linkedHistory.usdtDeposits)
+                .distinctBy { it.orderCode.ifBlank { it.id } }
+            _uiState.update { it.copy(usdtDeposits = merged) }
+            runCatching { authService.upsertRecoveredAccount(buildSnapshotFromState(_uiState.value)) }
           }
         }
         launch {
           repo.observeWithdrawals(user.uid).catch { }.collect { cloudWithdrawals ->
-            _uiState.update { it.copy(withdrawalRequests = cloudWithdrawals) }
+            val merged = (cloudWithdrawals + linkedHistory.withdrawals).distinctBy { it.requestId }
+            _uiState.update { it.copy(withdrawalRequests = merged) }
+            runCatching { authService.upsertRecoveredAccount(buildSnapshotFromState(_uiState.value)) }
           }
         }
         launch {
           repo.observeTransactions(user.uid).catch { }.collect { cloudTxs ->
-            _uiState.update { it.copy(transactions = deduplicateTransactionsByOrderCode(cloudTxs)) }
+            val merged =
+              deduplicateTransactionsByOrderCode(
+                (cloudTxs + linkedHistory.transactions).distinctBy { it.id.ifBlank { it.orderCode } }
+              )
+            _uiState.update { it.copy(transactions = merged) }
+            runCatching { authService.upsertRecoveredAccount(buildSnapshotFromState(_uiState.value)) }
           }
         }
         launch {
           repo.observeUserUsdtWallets(user.uid).catch { }.collect { cloudUsdtWallets ->
-            _uiState.update { it.copy(usdtWallets = cloudUsdtWallets) }
+            val merged =
+              (cloudUsdtWallets + linkedHistory.usdtWallets)
+                .distinctBy { "${it.network.name}:${it.walletAddress.lowercase()}" }
+            _uiState.update { it.copy(usdtWallets = merged) }
+            runCatching { authService.upsertRecoveredAccount(buildSnapshotFromState(_uiState.value)) }
           }
         }
         launch {
@@ -639,8 +753,10 @@ class PnpPayViewModel(
         launch {
           repo.observeUpiAccounts(user.uid).catch { }.collect { cloudUpis ->
             val nowMs = nowMillis()
+            val mergedUpis =
+              (cloudUpis + linkedHistory.upiAccounts).distinctBy { it.upiId.lowercase() }
             val normalizedUpis =
-              cloudUpis.map { u -> if (u.isVerified && u.isExpired(nowMs)) u.copy(isVerified = false) else u }
+              mergedUpis.map { u -> if (u.isVerified && u.isExpired(nowMs)) u.copy(isVerified = false) else u }
             _uiState.update { cur ->
               val updated = cur.copy(upiAccounts = normalizedUpis)
               val (w, a, u) = resolveVerifiedUserPayoutDetails(updated, nowMs)
@@ -652,6 +768,7 @@ class PnpPayViewModel(
                 profile = updated.profile.copy(payoutWallet = savedWallet ?: w, payoutAccount = a, payoutUpi = u)
               )
             }
+            runCatching { authService.upsertRecoveredAccount(buildSnapshotFromState(_uiState.value)) }
           }
         }
 
@@ -762,7 +879,14 @@ class PnpPayViewModel(
     return@withLock Result.success(cloudAccount)
   }
 
-  private fun applyFirestoreAccount(doc: FirestoreUserAccount) {
+  private fun applyFirestoreAccount(
+    doc: FirestoreUserAccount,
+    linkedHistory: LinkedSubcollectionHistory? = null,
+  ) {
+    doc.createdAt?.toDate()?.time?.takeIf { it > 0L }?.let { ts ->
+      activeAccountCreatedAtEpochMs =
+        if (activeAccountCreatedAtEpochMs > 0L) minOf(activeAccountCreatedAtEpochMs, ts) else ts
+    }
     var syncedSnapshot: AccountSnapshot? = null
     _uiState.update { current ->
       val parsedCurrency =
@@ -770,6 +894,9 @@ class PnpPayViewModel(
       val parsedNetwork =
         UsdtNetwork.entries.firstOrNull { it.name == doc.selectedUsdtNetwork } ?: current.selectedUsdtNetwork
       val effectiveUid = doc.uid.ifBlank { current.activeUserId }
+      val normalizedDocMobile =
+        doc.mobileNumber?.trim()?.takeIf { it.isNotEmpty() }
+          ?.let { AuthCrypto.normalizeMobileNumber(it) ?: it }
       val wtxId = registrationCashbackWalletTxId(effectiveUid)
       val txId = registrationCashbackTxId(effectiveUid)
       val dateLabel = currentTimestampLabel()
@@ -790,12 +917,18 @@ class PnpPayViewModel(
           current.walletTransactions
         }
       val cashbackOrderCode = registrationCashbackOrderCode(effectiveUid)
+      val baseTxs =
+        if (linkedHistory != null && linkedHistory.transactions.isNotEmpty()) {
+          (current.transactions + linkedHistory.transactions).distinctBy { it.id.ifBlank { it.orderCode } }
+        } else {
+          current.transactions
+        }
       val nextTxs =
         if (doc.registrationCashbackCredited && effectiveUid.isNotBlank() &&
-          current.transactions.none { it.id == txId || it.orderCode == cashbackOrderCode }
+          baseTxs.none { it.id == txId || it.orderCode == cashbackOrderCode }
         ) {
           upsertTransactionInList(
-            current.transactions,
+            baseTxs,
             DemoTransaction(
               id = txId,
               orderCode = cashbackOrderCode,
@@ -812,7 +945,40 @@ class PnpPayViewModel(
             ),
           )
         } else {
-          deduplicateTransactionsByOrderCode(current.transactions)
+          deduplicateTransactionsByOrderCode(baseTxs)
+        }
+      val mergedOrders =
+        if (linkedHistory != null && linkedHistory.orders.isNotEmpty()) {
+          (current.orders + linkedHistory.orders)
+            .distinctBy { it.orderCode }
+            .mapIndexed { idx, ord -> sanitizeOrderBankDetails(ord, fallbackIndex = idx) }
+        } else {
+          current.orders
+        }
+      val mergedWithdrawals =
+        if (linkedHistory != null && linkedHistory.withdrawals.isNotEmpty()) {
+          (current.withdrawalRequests + linkedHistory.withdrawals).distinctBy { it.requestId }
+        } else {
+          current.withdrawalRequests
+        }
+      val mergedDeposits =
+        if (linkedHistory != null && linkedHistory.usdtDeposits.isNotEmpty()) {
+          (current.usdtDeposits + linkedHistory.usdtDeposits).distinctBy { it.orderCode.ifBlank { it.id } }
+        } else {
+          current.usdtDeposits
+        }
+      val mergedUpis =
+        if (linkedHistory != null && linkedHistory.upiAccounts.isNotEmpty()) {
+          (current.upiAccounts + linkedHistory.upiAccounts).distinctBy { it.upiId.lowercase() }
+        } else {
+          current.upiAccounts
+        }
+      val mergedUsdtWallets =
+        if (linkedHistory != null && linkedHistory.usdtWallets.isNotEmpty()) {
+          (current.usdtWallets + linkedHistory.usdtWallets)
+            .distinctBy { "${it.network.name}:${it.walletAddress.lowercase()}" }
+        } else {
+          current.usdtWallets
         }
       val cleanDocPayoutWallet =
         doc.payoutWallet.trim().takeIf {
@@ -854,9 +1020,11 @@ class PnpPayViewModel(
         current.copy(
           isAuthenticated = true,
           activeUserId = effectiveUid,
-          registeredMobile = doc.mobileNumber ?: current.registeredMobile,
+          registeredMobile = normalizedDocMobile ?: current.registeredMobile,
           referredByUserId = doc.referredByUserId.ifBlank { current.referredByUserId },
           referredByCode = doc.referredByCode.ifBlank { current.referredByCode },
+          accountFrozen = doc.accountFrozen,
+          reservedWithdrawalInr = doc.reservedWithdrawalInr,
           profile =
             current.profile.copy(
               userId = doc.pnpAccountId.ifBlank { doc.uid },
@@ -890,6 +1058,11 @@ class PnpPayViewModel(
           dailyAddingInr = doc.dailyAddingInr,
           claimedDailyReward = doc.claimedDailyReward,
           claimedLifetimeRewards = doc.claimedLifetimeRewards.toSet(),
+          orders = mergedOrders,
+          withdrawalRequests = mergedWithdrawals,
+          usdtDeposits = mergedDeposits,
+          upiAccounts = mergedUpis,
+          usdtWallets = mergedUsdtWallets,
           walletTransactions = nextWalletTxs,
           transactions = nextTxs,
           rewardHistory = nextRewardHistory,
@@ -1453,7 +1626,11 @@ class PnpPayViewModel(
               authService.isMobileRegistered(normalized) ||
                 authService.isMobileRegistered(outcome.verifiedPhoneNumber)
             if (!hasLocal && firestoreRepo != null) {
-              val cloudDoc = firestoreRepo.fetchExistingUserAccount(outcome.user.uid).getOrNull()
+              val cloudDoc =
+                firestoreRepo.fetchExistingUserAccount(outcome.user.uid).getOrNull()
+                  ?: runCatching {
+                    firestoreRepo.lookupCanonicalAccountForRecovery(outcome.verifiedPhoneNumber)
+                  }.getOrNull()
               val recoveredSnapshot =
                 cloudDoc?.let { firestoreAccountToSnapshot(it, outcome.verifiedPhoneNumber) }
               if (recoveredSnapshot == null) {
@@ -1676,42 +1853,47 @@ class PnpPayViewModel(
               val existingLocal =
                 authService.getAccountSnapshotByMobile(outcome.verifiedPhoneNumber)
                   ?: authService.getAccountSnapshotByMobile(normalized)
-              val signedInSnapshot =
-                existingLocal
-                  ?: com.example.data.DefaultAccountProvisioner.createNewAccountSnapshot(
-                    userId = outcome.user.uid,
-                    displayName =
-                      outcome.user.displayName?.trim()?.takeIf { it.isNotEmpty() } ?: "PNP Member",
-                    normalizedMobile = outcome.verifiedPhoneNumber,
-                    referralCode = "",
-                    nowEpochMs = nowMillis(),
-                    grantRegistrationCashback = false,
-                  ).let { base ->
-                    base.copy(profile = base.profile.copy(userId = AuthCrypto.generatePermanentUserId()))
-                  }
               if (firestoreRepo != null) {
                 val cloudInit =
                   authenticateFirebaseUserInternal(
                     repo = firestoreRepo,
                     user = outcome.user,
-                    preferredSeedSnapshot = signedInSnapshot,
+                    preferredSeedSnapshot = existingLocal,
+                    allowCreateNewAccount = false,
                   )
                 if (cloudInit.isFailure) {
-                  refreshLoginPuzzle()
-                  val errMsg =
-                    _uiState.value.authErrorMessage
-                      ?: cloudInit.exceptionOrNull()?.localizedMessage
-                      ?: "Unable to load your PNP Pay cloud account."
-                  onDone(false, errMsg)
-                  return@launch
+                  val err = cloudInit.exceptionOrNull()
+                  if (err is AccountRecoveryNotFoundException && existingLocal != null) {
+                    applyAccountSnapshot(existingLocal)
+                    prefsRepository?.saveActiveSession(existingLocal.userId, true)
+                    _uiState.update { it.copy(authLoading = false, authErrorMessage = null) }
+                  } else {
+                    refreshLoginPuzzle()
+                    val errMsg =
+                      _uiState.value.authErrorMessage
+                        ?: err?.localizedMessage
+                        ?: "Unable to load your PNP Pay cloud account."
+                    onDone(false, errMsg)
+                    return@launch
+                  }
+                } else {
+                  prefsRepository?.saveActiveSession(outcome.user.uid, true)
                 }
               } else {
-                applyAccountSnapshot(signedInSnapshot)
+                if (existingLocal == null) {
+                  refreshLoginPuzzle()
+                  onDone(
+                    false,
+                    "No account found for ${outcome.verifiedPhoneNumber}. Please create a new account first.",
+                  )
+                  return@launch
+                }
+                applyAccountSnapshot(existingLocal)
+                prefsRepository?.saveActiveSession(existingLocal.userId, true)
               }
-              prefsRepository?.saveActiveSession(outcome.user.uid, true)
               val welcomeName =
                 _uiState.value.profile.displayName.ifBlank {
-                  signedInSnapshot.profile.displayName.ifBlank { "PNP Member" }
+                  existingLocal?.profile?.displayName?.ifBlank { "PNP Member" } ?: "PNP Member"
                 }
               onDone(true, "OTP verified. Welcome back, $welcomeName!")
             }
@@ -1846,15 +2028,63 @@ class PnpPayViewModel(
               gateway.verifyOtpAndSignIn(normalized, OtpPurpose.REGISTRATION, otpCode)
           ) {
             is PhoneOtpVerifyOutcome.SignedIn -> {
-              val existingCloud =
-                firestoreRepo?.fetchExistingUserAccount(verifyOutcome.user.uid)?.getOrNull()
-              if (existingCloud != null) {
-                onFirebaseUserAuthenticated(user = verifyOutcome.user)
-                onDone(
-                  true,
-                  "Existing account restored for ${existingCloud.displayName.ifBlank { verifyOutcome.verifiedPhoneNumber }}.",
-                )
-                return@launch
+              if (firestoreRepo != null) {
+                val idToken = runCatching { verifyOutcome.user.getIdToken(false).await()?.token }.getOrNull()
+                val candidateUids =
+                  collectRecoveryCandidateUids(
+                    user = verifyOutcome.user,
+                    mobileHint = verifyOutcome.verifiedPhoneNumber,
+                    preferredSeedSnapshot = null,
+                  )
+                val recoveryProbe =
+                  firestoreRepo.resolveOrRecoverUserAccount(
+                    snapshot =
+                      AccountSnapshot(
+                        userId = verifyOutcome.user.uid,
+                        normalizedMobile = verifyOutcome.verifiedPhoneNumber,
+                        profile = UserProfile(userId = "", displayName = cleanName),
+                      ),
+                    email = verifyOutcome.user.email,
+                    backendBaseUrl = BuildConfig.AUTH_API_BASE_URL,
+                    idToken = idToken,
+                    allowCreateNewAccount = false,
+                    candidateUids = candidateUids,
+                  )
+                if (recoveryProbe.isSuccess) {
+                  val existingCloud = recoveryProbe.getOrThrow()
+                  val restoredInit =
+                    authenticateFirebaseUserInternal(
+                      repo = firestoreRepo,
+                      user = verifyOutcome.user,
+                      preferredSeedSnapshot = null,
+                      allowCreateNewAccount = false,
+                    )
+                  if (restoredInit.isSuccess) {
+                    onDone(
+                      true,
+                      "Existing account restored for ${existingCloud.displayName.ifBlank { verifyOutcome.verifiedPhoneNumber }}.",
+                    )
+                  } else {
+                    refreshRegisterPuzzle()
+                    onDone(
+                      false,
+                      _uiState.value.authErrorMessage
+                        ?: restoredInit.exceptionOrNull()?.localizedMessage
+                        ?: "Unable to restore existing account.",
+                    )
+                  }
+                  return@launch
+                }
+                val probeErr = recoveryProbe.exceptionOrNull()
+                if (probeErr != null && probeErr !is AccountRecoveryNotFoundException) {
+                  refreshRegisterPuzzle()
+                  onDone(
+                    false,
+                    probeErr.localizedMessage
+                      ?: "Unable to verify whether an existing account belongs to this mobile number.",
+                  )
+                  return@launch
+                }
               }
               if (effectiveReferralCode.isNotEmpty() && firestoreRepo != null) {
                 val validRef = firestoreRepo.validateReferralCode(effectiveReferralCode).getOrNull()
@@ -1902,6 +2132,7 @@ class PnpPayViewModel(
                     onFirebaseUserAuthenticated(
                       user = verifyOutcome.user,
                       preferredSeedSnapshot = result.account,
+                      allowCreateNewAccount = true,
                     )
                   } else {
                     prefsRepository?.savePendingReferralAttribution(null)
@@ -2001,6 +2232,7 @@ class PnpPayViewModel(
     phoneAuthGateway?.clearPendingChallenges()
     pendingExternalPhoneFlowMobile = null
     pendingRecoveryCloudSnapshot = null
+    activeAccountCreatedAtEpochMs = 0L
     _uiState.update { state ->
       createInitialState().copy(
         isAuthenticated = false,
@@ -2140,6 +2372,9 @@ class PnpPayViewModel(
 
   private fun applyAccountSnapshot(account: AccountSnapshot) {
     pendingRecoveryCloudSnapshot = null
+    if (account.createdAtEpochMs > 0L) {
+      activeAccountCreatedAtEpochMs = account.createdAtEpochMs
+    }
     val nowMs = nowMillis()
     var expiredAny = false
     _uiState.update { state ->
@@ -2306,7 +2541,17 @@ class PnpPayViewModel(
     existing: AccountSnapshot? = null,
   ): AccountSnapshot {
     val uid = state.activeUserId.ifBlank { state.profile.userId }
+    val permanentProfileId =
+      state.profile.userId
+        .trim()
+        .takeIf { it.isNotEmpty() && (it != uid || it.startsWith("PNP", ignoreCase = true)) }
+        ?: existing?.profile?.userId?.trim()?.takeIf { it.isNotEmpty() }
+        ?: uid
     val now = nowMillis()
+    val createdEpoch =
+      existing?.createdAtEpochMs?.takeIf { it > 0L }
+        ?: activeAccountCreatedAtEpochMs.takeIf { it > 0L }
+        ?: now
     return AccountSnapshot(
       userId = uid,
       normalizedMobile = state.registeredMobile,
@@ -2315,12 +2560,12 @@ class PnpPayViewModel(
       referralCode = existing?.referralCode.orEmpty(),
       referredByUserId = state.referredByUserId.ifBlank { existing?.referredByUserId.orEmpty() },
       referredByCode = state.referredByCode.ifBlank { existing?.referredByCode.orEmpty() },
-      createdAtEpochMs = existing?.createdAtEpochMs ?: now,
+      createdAtEpochMs = createdEpoch,
       updatedAtEpochMs = now,
       statsBaselineVersion = existing?.statsBaselineVersion ?: CURRENT_STATS_BASELINE_VERSION,
       statsBaselineEpochMs =
         state.statsBaselineEpochMs.takeIf { it > 0L } ?: (existing?.statsBaselineEpochMs ?: now),
-      profile = state.profile.copy(userId = uid),
+      profile = state.profile.copy(userId = permanentProfileId),
       previewBalanceInr = state.previewBalanceInr,
       previewBalanceUsdt = state.previewBalanceUsdt,
       previewRewardInr = state.previewRewardInr,

@@ -39,6 +39,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
+import com.example.ui.i18n.t
 import com.example.ui.theme.TurqBorder
 import com.example.ui.theme.TurqCardWhite
 import com.example.ui.theme.TurqIcon
@@ -367,18 +368,18 @@ fun GoogleSignInButton(
           strokeWidth = 2.dp,
         )
         Text(
-          text = "Signing in with Google...",
+          text = t("Signing in with Google...", "Google से साइन इन हो रहा है..."),
           style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
         )
       } else {
         Icon(
           imageVector = Icons.Default.AccountCircle,
-          contentDescription = "Google Sign-In",
+          contentDescription = t("Google Sign-In", "Google साइन-इन"),
           tint = TurqIcon,
           modifier = Modifier.size(22.dp),
         )
         Text(
-          text = "Sign in with Google",
+          text = t("Sign in with Google", "Google से साइन इन करें"),
           style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
           color = TurqTextPrimary,
         )

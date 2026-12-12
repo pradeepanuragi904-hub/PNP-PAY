@@ -80,6 +80,10 @@ import com.example.model.RewardHistoryRecord
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpTopBar
 import com.example.ui.components.formatInr
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.localizeRuntimeMessage
+import com.example.ui.i18n.localizedLabel
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpErrorBg
@@ -107,12 +111,31 @@ private enum class AdminSectionTab(val label: String, val tag: String) {
   REFERRAL_HISTORY("Referral History", "admin_tab_referral_history"),
 }
 
+@Composable
+private fun AdminSectionTab.localizedLabel(): String =
+  when (this) {
+    AdminSectionTab.ORDERS -> t("Order Search", "ऑर्डर खोज")
+    AdminSectionTab.REWARDS -> t("Rewards", "इनाम")
+    AdminSectionTab.WITHDRAWALS -> t("Withdrawals", "निकासी")
+    AdminSectionTab.OPERATIONS -> t("Operations", "संचालन")
+    AdminSectionTab.REFERRAL_HISTORY -> t("Referral History", "रेफरल इतिहास")
+  }
+
 private enum class AdminReferralHistoryDateFilter(val label: String, val daysWindow: Long?) {
   ALL("All Dates", null),
   TODAY("Today", 1L),
   LAST_7_DAYS("Last 7 Days", 7L),
   LAST_30_DAYS("Last 30 Days", 30L),
 }
+
+@Composable
+private fun AdminReferralHistoryDateFilter.localizedLabel(): String =
+  when (this) {
+    AdminReferralHistoryDateFilter.ALL -> t("All Dates", "सभी तिथियां")
+    AdminReferralHistoryDateFilter.TODAY -> t("Today", "आज")
+    AdminReferralHistoryDateFilter.LAST_7_DAYS -> t("Last 7 Days", "पिछले 7 दिन")
+    AdminReferralHistoryDateFilter.LAST_30_DAYS -> t("Last 30 Days", "पिछले 30 दिन")
+  }
 
 private enum class AdminWithdrawalStatusFilter(val label: String) {
   ALL("All"),
@@ -121,6 +144,16 @@ private enum class AdminWithdrawalStatusFilter(val label: String) {
   REJECTED("Rejected"),
   COMPLETED("Completed"),
 }
+
+@Composable
+private fun AdminWithdrawalStatusFilter.localizedLabel(): String =
+  when (this) {
+    AdminWithdrawalStatusFilter.ALL -> t("All", "सभी")
+    AdminWithdrawalStatusFilter.PENDING -> t("Pending", "लंबित")
+    AdminWithdrawalStatusFilter.APPROVED -> t("Approved", "स्वीकृत")
+    AdminWithdrawalStatusFilter.REJECTED -> t("Rejected", "अस्वीकृत")
+    AdminWithdrawalStatusFilter.COMPLETED -> t("Completed", "पूर्ण")
+  }
 
 @Composable
 fun AdminPanelScreen(
@@ -165,7 +198,7 @@ fun AdminPanelScreen(
   var completeDialogError by remember { mutableStateOf<String?>(null) }
 
   Column(modifier = Modifier.fillMaxSize().background(TurqBackground)) {
-    PnpTopBar(title = "Admin Panel", onBack = onBack, useTurquoiseTheme = true)
+    PnpTopBar(title = t("Admin Panel", "एडमिन पैनल"), onBack = onBack, useTurquoiseTheme = true)
 
     if (!state.isReferralAdminAuthorized) {
       Box(
@@ -174,16 +207,19 @@ fun AdminPanelScreen(
       ) {
         PnpCard(useTurquoiseTheme = true, modifier = Modifier.testTag("admin_unauthorized_card")) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Default.Lock, contentDescription = "Unauthorized", tint = PnpError)
+            Icon(Icons.Default.Lock, contentDescription = t("Unauthorized", "अनधिकृत"), tint = PnpError)
             Text(
-              text = "Unauthorized Access",
+              text = t("Unauthorized Access", "अनधिकृत पहुंच"),
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
               color = PnpError,
             )
           }
           Spacer(modifier = Modifier.height(8.dp))
           Text(
-            text = "Admin privileges are required to view order lookups, reward logs, and payout operations.",
+            text = t(
+              "Admin privileges are required to view order lookups, reward logs, and payout operations.",
+              "ऑर्डर खोज, इनाम लॉग और पेआउट संचालन देखने के लिए एडमिन अधिकार आवश्यक हैं।",
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = TurqTextSecondary,
           )
@@ -193,7 +229,7 @@ fun AdminPanelScreen(
             colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = PnpWhite),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_unauthorized_back"),
           ) {
-            Text("Go Back")
+            Text(t("Go Back", "वापस जाएं"))
           }
         }
       }
@@ -210,7 +246,7 @@ fun AdminPanelScreen(
         FilterChip(
           selected = selected,
           onClick = { activeTab = tab },
-          label = { Text(tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+          label = { Text(tab.localizedLabel(), fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
           modifier = Modifier.heightIn(min = 48.dp).testTag(tab.tag),
           border =
             FilterChipDefaults.filterChipBorder(
@@ -242,14 +278,17 @@ fun AdminPanelScreen(
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.AdminPanelSettings, contentDescription = null, tint = TurqIcon)
                 Text(
-                  text = "Search by 8-Character Order ID",
+                  text = t("Search by 8-Character Order ID", "8-अक्षर की ऑर्डर आईडी से खोजें"),
                   style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                   color = TurqTextPrimary,
                 )
               }
               Spacer(modifier = Modifier.height(6.dp))
               Text(
-                text = "Enter an exact 8-character alphanumeric Order ID (A-Z, 0-9) to view user details, payout destination, transaction ID, and complete status history.",
+                text = t(
+                  "Enter an exact 8-character alphanumeric Order ID (A-Z, 0-9) to view user details, payout destination, transaction ID, and complete status history.",
+                  "उपयोगकर्ता विवरण, पेआउट गंतव्य, लेनदेन आईडी और पूर्ण स्थिति इतिहास देखने के लिए सटीक 8-अक्षर की ऑर्डर आईडी (A-Z, 0-9) दर्ज करें।",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = TurqTextSecondary,
               )
@@ -260,7 +299,7 @@ fun AdminPanelScreen(
                   orderQueryInput = it.uppercase()
                   orderSearchError = null
                 },
-                label = { Text("Order ID (e.g. A7K9M2P4)") },
+                label = { Text(t("Order ID (e.g. A7K9M2P4)", "ऑर्डर आईडी (जैसे A7K9M2P4)")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("admin_order_search_input"),
                 colors =
@@ -298,9 +337,9 @@ fun AdminPanelScreen(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_order_search_button"),
               ) {
-                Icon(Icons.Default.Search, contentDescription = "Search Order", modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Search, contentDescription = t("Search Order", "ऑर्डर खोजें"), modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(if (isSearchingOrder) "Searching..." else "Search Order")
+                Text(if (isSearchingOrder) t("Searching...", "खोजा जा रहा है...") else t("Search Order", "ऑर्डर खोजें"))
               }
             }
           }
@@ -314,7 +353,7 @@ fun AdminPanelScreen(
                 modifier = Modifier.fillMaxWidth().testTag("admin_order_not_found"),
               ) {
                 Text(
-                  text = orderSearchError!!,
+                  text = localizeRuntimeMessage(orderSearchError!!, LocalAppLanguage.current),
                   style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                   color = PnpError,
                   modifier = Modifier.padding(14.dp),
@@ -360,7 +399,7 @@ fun AdminPanelScreen(
             OutlinedTextField(
               value = rewardFilterQuery,
               onValueChange = { rewardFilterQuery = it },
-              label = { Text("Filter by User ID, Name, or Reward TXN ID") },
+              label = { Text(t("Filter by User ID, Name, or Reward TXN ID", "यूज़र आईडी, नाम या इनाम TXN आईडी से फ़िल्टर करें")) },
               leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TurqIcon) },
               singleLine = true,
               modifier = Modifier.fillMaxWidth().testTag("admin_reward_search_input"),
@@ -375,7 +414,7 @@ fun AdminPanelScreen(
           }
           if (filteredRewards.isEmpty()) {
             item {
-              AdminEmptyCard("No real reward history records found.")
+              AdminEmptyCard(t("No real reward history records found.", "कोई इनाम इतिहास रिकॉर्ड नहीं मिला।"))
             }
           } else {
             items(filteredRewards, key = { it.rewardTxId.ifBlank { it.id } }) { reward ->
@@ -423,7 +462,7 @@ fun AdminPanelScreen(
             OutlinedTextField(
               value = withdrawalFilterQuery,
               onValueChange = { withdrawalFilterQuery = it },
-              label = { Text("Filter by User ID, Withdrawal ID, or TXN ID") },
+              label = { Text(t("Filter by User ID, Withdrawal ID, or TXN ID", "यूज़र आईडी, निकासी आईडी या TXN आईडी से फ़िल्टर करें")) },
               leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TurqIcon) },
               singleLine = true,
               modifier = Modifier.fillMaxWidth().testTag("admin_withdrawal_search_input"),
@@ -443,7 +482,7 @@ fun AdminPanelScreen(
                 FilterChip(
                   selected = selected,
                   onClick = { withdrawalStatusFilter = filter },
-                  label = { Text(filter.label) },
+                  label = { Text(filter.localizedLabel()) },
                   modifier = Modifier.heightIn(min = 48.dp).testTag("admin_wdr_filter_${filter.name}"),
                   border =
                     FilterChipDefaults.filterChipBorder(
@@ -470,7 +509,7 @@ fun AdminPanelScreen(
           }
           if (filteredWithdrawals.isEmpty()) {
             item {
-              AdminEmptyCard("No withdrawal records match the current filter.")
+              AdminEmptyCard(t("No withdrawal records match the current filter.", "वर्तमान फ़िल्टर से कोई निकासी रिकॉर्ड मेल नहीं खाता।"))
             }
           } else {
             items(filteredWithdrawals, key = { it.id }) { withdrawal ->
@@ -527,13 +566,13 @@ fun AdminPanelScreen(
           }
           item {
             Text(
-              text = "Pending Deposits (${pendingDeposits.size})",
+              text = t("Pending Deposits (${pendingDeposits.size})", "लंबित जमा (${pendingDeposits.size})"),
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
               color = TurqTextPrimary,
             )
           }
           if (pendingDeposits.isEmpty()) {
-            item { AdminEmptyCard("No pending deposits requiring approval.") }
+            item { AdminEmptyCard(t("No pending deposits requiring approval.", "अनुमोदन के लिए कोई लंबित जमा नहीं है।")) }
           } else {
             items(pendingDeposits, key = { it.id }) { dep ->
               AdminDepositOperationCard(
@@ -552,13 +591,13 @@ fun AdminPanelScreen(
           item {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-              text = "Public Order Payment Proofs (${pendingPublicPayments.size})",
+              text = t("Public Order Payment Proofs (${pendingPublicPayments.size})", "सार्वजनिक ऑर्डर भुगतान प्रमाण (${pendingPublicPayments.size})"),
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
               color = TurqTextPrimary,
             )
           }
           if (pendingPublicPayments.isEmpty()) {
-            item { AdminEmptyCard("No pending public order payment verifications.") }
+            item { AdminEmptyCard(t("No pending public order payment verifications.", "कोई लंबित सार्वजनिक ऑर्डर भुगतान सत्यापन नहीं है।")) }
           } else {
             items(pendingPublicPayments, key = { it.id }) { ptx ->
               AdminPublicPaymentCard(
@@ -577,13 +616,13 @@ fun AdminPanelScreen(
           item {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-              text = "Referral Verifications (${reviewableReferrals.size})",
+              text = t("Referral Verifications (${reviewableReferrals.size})", "रेफरल सत्यापन (${reviewableReferrals.size})"),
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
               color = TurqTextPrimary,
             )
           }
           if (reviewableReferrals.isEmpty()) {
-            item { AdminEmptyCard("No referrals awaiting admin review.") }
+            item { AdminEmptyCard(t("No referrals awaiting admin review.", "कोई रेफरल एडमिन समीक्षा की प्रतीक्षा में नहीं है।")) }
           } else {
             items(reviewableReferrals, key = { it.referralId }) { ref ->
               AdminReferralOperationCard(
@@ -659,7 +698,7 @@ fun AdminPanelScreen(
             OutlinedTextField(
               value = referralHistoryQuery,
               onValueChange = { referralHistoryQuery = it },
-              label = { Text("Search Referrer, Referred, Code, Mobile, or TXID") },
+              label = { Text(t("Search Referrer, Referred, Code, Mobile, or TXID", "रेफरर, रेफर्ड, कोड, मोबाइल या TXID खोजें")) },
               leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TurqIcon) },
               singleLine = true,
               modifier = Modifier.fillMaxWidth().testTag("admin_ref_hist_search_input"),
@@ -679,7 +718,7 @@ fun AdminPanelScreen(
                 FilterChip(
                   selected = selected,
                   onClick = { referralStatusFilter = filter },
-                  label = { Text(filter.label) },
+                  label = { Text(filter.localizedLabel()) },
                   modifier = Modifier.heightIn(min = 48.dp).testTag("admin_ref_hist_status_${filter.name}"),
                   border =
                     FilterChipDefaults.filterChipBorder(
@@ -706,7 +745,7 @@ fun AdminPanelScreen(
                 FilterChip(
                   selected = selected,
                   onClick = { referralDateFilter = dateFilter },
-                  label = { Text(dateFilter.label) },
+                  label = { Text(dateFilter.localizedLabel()) },
                   modifier = Modifier.heightIn(min = 48.dp).testTag("admin_ref_hist_date_${dateFilter.name}"),
                   border =
                     FilterChipDefaults.filterChipBorder(
@@ -728,14 +767,17 @@ fun AdminPanelScreen(
           }
           item {
             Text(
-              text = "Showing ${filteredHistory.size} of ${state.allReferralRecordsForAdmin.size} referrals",
+              text = t(
+                "Showing ${filteredHistory.size} of ${state.allReferralRecordsForAdmin.size} referrals",
+                "${state.allReferralRecordsForAdmin.size} में से ${filteredHistory.size} रेफरल दिखा रहे हैं",
+              ),
               style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
               color = TurqTextSecondary,
             )
           }
           if (filteredHistory.isEmpty()) {
             item {
-              AdminEmptyCard("No referral history records match your current search or filter criteria.")
+              AdminEmptyCard(t("No referral history records match your current search or filter criteria.", "आपकी वर्तमान खोज या फ़िल्टर से कोई रेफरल इतिहास मेल नहीं खाता।"))
             }
           } else {
             items(filteredHistory, key = { it.referralId }) { ref ->
@@ -763,11 +805,16 @@ fun AdminPanelScreen(
       containerColor = TurqCardWhite,
       titleContentColor = TurqTextPrimary,
       textContentColor = TurqTextSecondary,
-      title = { Text(if (isWithdrawal) "Reject Withdrawal" else "Reject Deposit") },
+      title = {
+        Text(
+          if (isWithdrawal) t("Reject Withdrawal", "निकासी अस्वीकार करें")
+          else t("Reject Deposit", "जमा अस्वीकार करें"),
+        )
+      },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "Provide a clear rejection reason for the audit record:",
+            text = t("Provide a clear rejection reason for the audit record:", "ऑडिट रिकॉर्ड के लिए स्पष्ट अस्वीकृति कारण दर्ज करें:"),
             style = MaterialTheme.typography.bodySmall,
           )
           OutlinedTextField(
@@ -776,12 +823,16 @@ fun AdminPanelScreen(
               rejectReasonInput = it
               rejectDialogError = null
             },
-            label = { Text("Rejection Reason") },
+            label = { Text(t("Rejection Reason", "अस्वीकृति का कारण")) },
             singleLine = false,
             modifier = Modifier.fillMaxWidth().testTag("admin_reject_reason_input"),
           )
           if (!rejectDialogError.isNullOrBlank()) {
-            Text(rejectDialogError!!, color = PnpError, style = MaterialTheme.typography.labelSmall)
+            Text(
+              localizeRuntimeMessage(rejectDialogError!!, LocalAppLanguage.current),
+              color = PnpError,
+              style = MaterialTheme.typography.labelSmall,
+            )
           }
         }
       },
@@ -806,7 +857,7 @@ fun AdminPanelScreen(
           colors = ButtonDefaults.buttonColors(containerColor = PnpError, contentColor = PnpWhite),
           modifier = Modifier.heightIn(min = 48.dp).testTag("admin_reject_confirm_button"),
         ) {
-          Text("Reject")
+          Text(t("Reject", "अस्वीकार करें"))
         }
       },
       dismissButton = {
@@ -816,7 +867,7 @@ fun AdminPanelScreen(
             rejectDepositTargetId = null
           },
         ) {
-          Text("Cancel")
+          Text(t("Cancel", "रद्द करें"))
         }
       },
     )
@@ -828,11 +879,11 @@ fun AdminPanelScreen(
       containerColor = TurqCardWhite,
       titleContentColor = TurqTextPrimary,
       textContentColor = TurqTextSecondary,
-      title = { Text("Mark Withdrawal Completed") },
+      title = { Text(t("Mark Withdrawal Completed", "निकासी को पूर्ण चिह्नित करें")) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "Enter the verified payout Transaction Confirmation ID to complete this withdrawal.",
+            text = t("Enter the verified payout Transaction Confirmation ID to complete this withdrawal.", "इस निकासी को पूरा करने के लिए सत्यापित पेआउट लेनदेन पुष्टि ID दर्ज करें।"),
             style = MaterialTheme.typography.bodySmall,
           )
           OutlinedTextField(
@@ -841,12 +892,16 @@ fun AdminPanelScreen(
               completeTxInput = it
               completeDialogError = null
             },
-            label = { Text("Transaction Confirmation ID") },
+            label = { Text(t("Transaction Confirmation ID", "लेनदेन पुष्टि ID")) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("admin_complete_tx_input"),
           )
           if (!completeDialogError.isNullOrBlank()) {
-            Text(completeDialogError!!, color = PnpError, style = MaterialTheme.typography.labelSmall)
+            Text(
+              localizeRuntimeMessage(completeDialogError!!, LocalAppLanguage.current),
+              color = PnpError,
+              style = MaterialTheme.typography.labelSmall,
+            )
           }
         }
       },
@@ -865,12 +920,12 @@ fun AdminPanelScreen(
           colors = ButtonDefaults.buttonColors(containerColor = PnpSuccess, contentColor = PnpWhite),
           modifier = Modifier.heightIn(min = 48.dp).testTag("admin_complete_confirm_button"),
         ) {
-          Text("Mark Completed")
+          Text(t("Mark Completed", "पूर्ण चिह्नित करें"))
         }
       },
       dismissButton = {
         TextButton(onClick = { completeWithdrawalTargetId = null }) {
-          Text("Cancel")
+          Text(t("Cancel", "रद्द करें"))
         }
       },
     )
@@ -882,7 +937,7 @@ fun AdminPanelScreen(
     val bonusCreditedAtLabel =
       liveDetail.bonusCreditedAtEpochMs?.takeIf { it > 0L }?.let { ms ->
         SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(ms))
-      } ?: if (liveDetail.bonusCredited) "Credited" else "Not Credited Yet"
+      } ?: if (liveDetail.bonusCredited) t("Credited", "क्रेडिट") else t("Not Credited Yet", "अभी क्रेडिट नहीं हुआ")
     AlertDialog(
       onDismissRequest = { selectedReferralForDetail = null },
       modifier = Modifier.testTag("admin_ref_hist_detail_dialog"),
@@ -897,7 +952,7 @@ fun AdminPanelScreen(
         ) {
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "Referral Audit Details",
+              text = t("Referral Audit Details", "रेफरल ऑडिट विवरण"),
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             )
             Text(
@@ -907,7 +962,8 @@ fun AdminPanelScreen(
             )
           }
           AdminStatusPill(
-            label = if (liveDetail.suspiciousFlag) "Flagged" else liveDetail.status.label,
+            label = if (liveDetail.suspiciousFlag) t("Flagged", "संदिग्ध") else liveDetail.status.localizedLabel(),
+            rawStatus = if (liveDetail.suspiciousFlag) "Flagged" else liveDetail.status.label,
           )
         }
       },
@@ -917,37 +973,37 @@ fun AdminPanelScreen(
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           AdminKeyValueRow(
-            "Referrer",
-            listOf(liveDetail.referrerName.ifBlank { "Member" }, liveDetail.referrerUserId)
+            t("Referrer", "रेफरर"),
+            listOf(liveDetail.referrerName.ifBlank { t("Member", "सदस्य") }, liveDetail.referrerUserId)
               .filter { it.isNotBlank() }
               .joinToString(" • "),
           )
           if (liveDetail.referrerNormalizedMobile.isNotBlank()) {
-            AdminKeyValueRow("Referrer Mobile", liveDetail.referrerNormalizedMobile, mono = true)
+            AdminKeyValueRow(t("Referrer Mobile", "रेफरर मोबाइल"), liveDetail.referrerNormalizedMobile, mono = true)
           }
-          AdminKeyValueRow("Referral Code", liveDetail.referrerCode.ifBlank { "-" }, mono = true)
+          AdminKeyValueRow(t("Referral Code", "रेफरल कोड"), liveDetail.referrerCode.ifBlank { "-" }, mono = true)
           AdminKeyValueRow(
-            "Referred User",
-            listOf(liveDetail.referredDisplayName.ifBlank { "Member" }, liveDetail.referredUserId)
+            t("Referred User", "रेफर किया गया उपयोगकर्ता"),
+            listOf(liveDetail.referredDisplayName.ifBlank { t("Member", "सदस्य") }, liveDetail.referredUserId)
               .filter { it.isNotBlank() }
               .joinToString(" • "),
           )
           if (liveDetail.referredNormalizedMobile.isNotBlank()) {
-            AdminKeyValueRow("Referred Mobile", liveDetail.referredNormalizedMobile, mono = true)
+            AdminKeyValueRow(t("Referred Mobile", "रेफर किया गया मोबाइल"), liveDetail.referredNormalizedMobile, mono = true)
           }
-          AdminKeyValueRow("Referral Type", liveDetail.referralType)
-          AdminKeyValueRow("Referral Date", liveDetail.referralDate.ifBlank { "-" })
-          AdminKeyValueRow("Attribution Source", liveDetail.attributionSource.label)
-          AdminKeyValueRow("APK Downloaded", if (liveDetail.apkDownloaded) "Yes" else "No")
+          AdminKeyValueRow(t("Referral Type", "रेफरल प्रकार"), liveDetail.referralType)
+          AdminKeyValueRow(t("Referral Date", "रेफरल तिथि"), liveDetail.referralDate.ifBlank { "-" })
+          AdminKeyValueRow(t("Attribution Source", "स्रोत"), liveDetail.attributionSource.localizedLabel())
+          AdminKeyValueRow(t("APK Downloaded", "APK डाउनलोड"), if (liveDetail.apkDownloaded) t("Yes", "हाँ") else t("No", "नहीं"))
 
           HorizontalDivider(color = TurqBorder)
           Text(
-            text = "Qualification & Bonus Payout",
+            text = t("Qualification & Bonus Payout", "योग्यता और बोनस भुगतान"),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
             color = TurqTextPrimary,
           )
           AdminKeyValueRow(
-            "Verified Deposit",
+            t("Verified Deposit", "सत्यापित जमा"),
             "${formatInr(liveDetail.verifiedCumulativeDepositInr)} / ${formatInr(liveDetail.targetDepositInr)}",
             mono = true,
           )
@@ -958,40 +1014,40 @@ fun AdminPanelScreen(
             modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
           )
           AdminKeyValueRow(
-            "Deposit TXIDs",
-            if (liveDetail.creditedDepositTxIds.isEmpty()) "None" else liveDetail.creditedDepositTxIds.joinToString(", "),
+            t("Deposit TXIDs", "जमा TXID"),
+            if (liveDetail.creditedDepositTxIds.isEmpty()) t("None", "कोई नहीं") else liveDetail.creditedDepositTxIds.joinToString(", "),
             mono = true,
           )
-          AdminKeyValueRow("Bonus Amount", formatInr(liveDetail.bonusAmountInr), mono = true)
+          AdminKeyValueRow(t("Bonus Amount", "बोनस राशि"), formatInr(liveDetail.bonusAmountInr), mono = true)
           AdminKeyValueRow(
-            "Bonus Credited",
-            if (liveDetail.bonusCredited) "Yes ($bonusCreditedAtLabel)" else "No",
+            t("Bonus Credited", "बोनस क्रेडिट"),
+            if (liveDetail.bonusCredited) t("Yes ($bonusCreditedAtLabel)", "हाँ ($bonusCreditedAtLabel)") else t("No", "नहीं"),
           )
           AdminKeyValueRow(
-            "Bonus TXN ID",
-            liveDetail.bonusTransactionId?.takeIf { it.isNotBlank() } ?: "Not Issued",
+            t("Bonus TXN ID", "बोनस TXN ID"),
+            liveDetail.bonusTransactionId?.takeIf { it.isNotBlank() } ?: t("Not Issued", "जारी नहीं"),
             mono = true,
           )
 
           HorizontalDivider(color = TurqBorder)
           Text(
-            text = "Compliance & Audit Trail",
+            text = t("Compliance & Audit Trail", "अनुपालन और ऑडिट ट्रेल"),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
             color = TurqTextPrimary,
           )
           AdminKeyValueRow(
-            "Compliance Status",
-            if (liveDetail.complianceVerified) "Verified" else "Hold / Review Required",
+            t("Compliance Status", "अनुपालन स्थिति"),
+            if (liveDetail.complianceVerified) t("Verified", "सत्यापित") else t("Hold / Review Required", "होल्ड / समीक्षा आवश्यक"),
           )
-          AdminKeyValueRow("Reviewed By", liveDetail.reviewedByAdminId?.ifBlank { "-" } ?: "-")
+          AdminKeyValueRow(t("Reviewed By", "समीक्षाकर्ता"), liveDetail.reviewedByAdminId?.ifBlank { "-" } ?: "-")
           if (liveDetail.suspiciousFlag) {
             AdminKeyValueRow(
-              "Suspicious Flag",
-              liveDetail.suspiciousReason.ifBlank { "Flagged for admin review" },
+              t("Suspicious Flag", "संदिग्ध फ्लैग"),
+              liveDetail.suspiciousReason.ifBlank { t("Flagged for admin review", "एडमिन समीक्षा के लिए चिह्नित") },
             )
           }
           if (liveDetail.rejectionReason.isNotBlank()) {
-            AdminKeyValueRow("Rejection Reason", liveDetail.rejectionReason)
+            AdminKeyValueRow(t("Rejection Reason", "अस्वीकृति का कारण"), liveDetail.rejectionReason)
           }
 
           if (liveDetail.reviewHistory.isNotEmpty()) {
@@ -1039,7 +1095,7 @@ fun AdminPanelScreen(
             OutlinedTextField(
               value = referralReviewNoteInput,
               onValueChange = { referralReviewNoteInput = it },
-              label = { Text("Admin Audit Note / Reason (Optional)") },
+              label = { Text(t("Admin Audit Note / Reason (Optional)", "एडमिन ऑडिट नोट / कारण (वैकल्पिक)")) },
               singleLine = true,
               modifier = Modifier.fillMaxWidth().testTag("admin_ref_hist_note_input"),
             )
@@ -1060,7 +1116,7 @@ fun AdminPanelScreen(
               colors = ButtonDefaults.buttonColors(containerColor = PnpSuccess, contentColor = PnpWhite),
               modifier = Modifier.heightIn(min = 48.dp).testTag("admin_ref_hist_approve_${liveDetail.referralId}"),
             ) {
-              Text("Approve")
+              Text(t("Approve", "स्वीकृत करें"))
             }
             OutlinedButton(
               onClick = {
@@ -1074,7 +1130,7 @@ fun AdminPanelScreen(
               colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpPending),
               modifier = Modifier.heightIn(min = 48.dp).testTag("admin_ref_hist_flag_${liveDetail.referralId}"),
             ) {
-              Text("Flag")
+              Text(t("Flag", "फ्लैग"))
             }
             OutlinedButton(
               onClick = {
@@ -1088,19 +1144,19 @@ fun AdminPanelScreen(
               colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpError),
               modifier = Modifier.heightIn(min = 48.dp).testTag("admin_ref_hist_reject_${liveDetail.referralId}"),
             ) {
-              Text("Reject")
+              Text(t("Reject", "अस्वीकार करें"))
             }
           }
         } else {
           TextButton(onClick = { selectedReferralForDetail = null }) {
-            Text("Close")
+            Text(t("Close", "बंद करें"))
           }
         }
       },
       dismissButton = {
         if (state.isOwnerAdmin && !liveDetail.bonusCredited) {
           TextButton(onClick = { selectedReferralForDetail = null }) {
-            Text("Close")
+            Text(t("Close", "बंद करें"))
           }
         }
       },
@@ -1120,7 +1176,7 @@ private fun AdminOrderResultCard(
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
       Column(modifier = Modifier.weight(1f)) {
-        Text("Order ID", style = MaterialTheme.typography.labelSmall, color = TurqTextSecondary)
+        Text(t("Order ID", "ऑर्डर ID"), style = MaterialTheme.typography.labelSmall, color = TurqTextSecondary)
         Text(
           text = result.orderCode,
           style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMono, fontWeight = FontWeight.Bold),
@@ -1128,35 +1184,38 @@ private fun AdminOrderResultCard(
         )
       }
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        AdminStatusPill(label = result.currentStatus)
+        AdminStatusPill(
+          label = localizeRuntimeMessage(result.currentStatus, LocalAppLanguage.current),
+          rawStatus = result.currentStatus,
+        )
         IconButton(
           onClick = { onCopyCode(result.orderCode) },
           modifier = Modifier.size(48.dp).testTag("admin_order_copy_code"),
         ) {
-          Icon(Icons.Default.ContentCopy, contentDescription = "Copy Order ID", tint = TurqPrimary)
+          Icon(Icons.Default.ContentCopy, contentDescription = t("Copy Order ID", "ऑर्डर ID कॉपी करें"), tint = TurqPrimary)
         }
       }
     }
     HorizontalDivider(color = TurqBorder, modifier = Modifier.padding(vertical = 8.dp))
-    AdminKeyValueRow("User Name", result.userName.ifBlank { "Member" })
-    AdminKeyValueRow("User ID", result.userId.ifBlank { "-" }, mono = true)
-    AdminKeyValueRow("Amount", formatInr(result.amountInr), mono = true)
-    AdminKeyValueRow("Order Date", result.orderDate.ifBlank { "-" })
-    AdminKeyValueRow("Order Time", result.orderTime.ifBlank { "-" })
-    AdminKeyValueRow("Payment Method", result.paymentMethod.ifBlank { "-" })
-    AdminKeyValueRow("Payout Wallet", result.payoutWallet.ifBlank { "Not Configured" })
-    AdminKeyValueRow("Payout UPI", result.payoutUpi.ifBlank { "Not Configured" }, mono = true)
-    AdminKeyValueRow("Transaction ID", result.transactionId.ifBlank { "Pending" }, mono = true)
+    AdminKeyValueRow(t("User Name", "उपयोगकर्ता नाम"), result.userName.ifBlank { t("Member", "सदस्य") })
+    AdminKeyValueRow(t("User ID", "उपयोगकर्ता ID"), result.userId.ifBlank { "-" }, mono = true)
+    AdminKeyValueRow(t("Amount", "राशि"), formatInr(result.amountInr), mono = true)
+    AdminKeyValueRow(t("Order Date", "ऑर्डर तिथि"), result.orderDate.ifBlank { "-" })
+    AdminKeyValueRow(t("Order Time", "ऑर्डर समय"), result.orderTime.ifBlank { "-" })
+    AdminKeyValueRow(t("Payment Method", "भुगतान विधि"), result.paymentMethod.ifBlank { "-" })
+    AdminKeyValueRow(t("Payout Wallet", "पेआउट वॉलेट"), result.payoutWallet.ifBlank { t("Not Configured", "सेट नहीं") })
+    AdminKeyValueRow(t("Payout UPI", "पेआउट UPI"), result.payoutUpi.ifBlank { t("Not Configured", "सेट नहीं") }, mono = true)
+    AdminKeyValueRow(t("Transaction ID", "लेनदेन ID"), result.transactionId.ifBlank { t("Pending", "लंबित") }, mono = true)
 
     Spacer(modifier = Modifier.height(10.dp))
     Text(
-      text = "Status Change History",
+      text = t("Status Change History", "स्थिति परिवर्तन इतिहास"),
       style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
       color = TurqTextPrimary,
     )
     Spacer(modifier = Modifier.height(6.dp))
     if (result.statusHistory.isEmpty()) {
-      Text("No status transitions recorded yet.", style = MaterialTheme.typography.bodySmall, color = TurqTextSecondary)
+      Text(t("No status transitions recorded yet.", "अभी तक कोई स्थिति परिवर्तन दर्ज नहीं हुआ है।"), style = MaterialTheme.typography.bodySmall, color = TurqTextSecondary)
     } else {
       result.statusHistory.forEach { entry ->
         Surface(
@@ -1185,7 +1244,7 @@ private fun AdminOrderResultCard(
               Spacer(modifier = Modifier.height(2.dp))
               Text(
                 text = listOfNotNull(
-                  entry.changedBy.takeIf { it.isNotBlank() }?.let { "By: $it" },
+                  entry.changedBy.takeIf { it.isNotBlank() }?.let { t("By: $it", "द्वारा: $it") },
                   entry.note.takeIf { it.isNotBlank() },
                 ).joinToString(" • "),
                 style = MaterialTheme.typography.bodySmall,
@@ -1225,15 +1284,18 @@ private fun AdminRewardCard(reward: RewardHistoryRecord) {
           style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMono, fontWeight = FontWeight.Bold),
           color = PnpSuccess,
         )
-        AdminStatusPill(label = reward.status)
+        AdminStatusPill(
+          label = localizeRuntimeMessage(reward.status, LocalAppLanguage.current),
+          rawStatus = reward.status,
+        )
       }
     }
     HorizontalDivider(color = TurqBorder, modifier = Modifier.padding(vertical = 8.dp))
-    AdminKeyValueRow("User Name", reward.userName.ifBlank { "Member" })
-    AdminKeyValueRow("User ID", reward.userId.ifBlank { "-" }, mono = true)
-    AdminKeyValueRow("Reward TXN ID", reward.rewardTxId.ifBlank { reward.id }, mono = true)
+    AdminKeyValueRow(t("User Name", "उपयोगकर्ता नाम"), reward.userName.ifBlank { t("Member", "सदस्य") })
+    AdminKeyValueRow(t("User ID", "उपयोगकर्ता ID"), reward.userId.ifBlank { "-" }, mono = true)
+    AdminKeyValueRow(t("Reward TXN ID", "इनाम TXN ID"), reward.rewardTxId.ifBlank { reward.id }, mono = true)
     if (reward.note.isNotBlank()) {
-      AdminKeyValueRow("Details", reward.note)
+      AdminKeyValueRow(t("Details", "विवरण"), reward.note)
     }
   }
 }
@@ -1264,33 +1326,33 @@ private fun AdminWithdrawalCard(
           color = TurqTextSecondary,
         )
       }
-      AdminStatusPill(label = withdrawal.status.label)
+      AdminStatusPill(label = withdrawal.status.localizedLabel(), rawStatus = withdrawal.status.label)
     }
     HorizontalDivider(color = TurqBorder, modifier = Modifier.padding(vertical = 8.dp))
-    AdminKeyValueRow("Withdrawal ID", withdrawal.id, mono = true)
-    AdminKeyValueRow("User Name", withdrawal.userName.ifBlank { "Member" })
-    AdminKeyValueRow("User ID", withdrawal.userId, mono = true)
+    AdminKeyValueRow(t("Withdrawal ID", "निकासी ID"), withdrawal.id, mono = true)
+    AdminKeyValueRow(t("User Name", "उपयोगकर्ता नाम"), withdrawal.userName.ifBlank { t("Member", "सदस्य") })
+    AdminKeyValueRow(t("User ID", "उपयोगकर्ता ID"), withdrawal.userId, mono = true)
     AdminKeyValueRow(
-      "Payout Destination",
+      t("Payout Destination", "पेआउट गंतव्य"),
       withdrawal.upiId.ifBlank {
         listOf(withdrawal.bankName, withdrawal.bankAccountNumber, withdrawal.ifscCode)
           .filter { it.isNotBlank() }
           .joinToString(" • ")
-          .ifBlank { withdrawal.payoutWallet.ifBlank { "Not Configured" } }
+          .ifBlank { withdrawal.payoutWallet.ifBlank { t("Not Configured", "सेट नहीं") } }
       },
       mono = true,
     )
     if (withdrawal.payoutWallet.isNotBlank()) {
-      AdminKeyValueRow("Payout Wallet", withdrawal.payoutWallet)
+      AdminKeyValueRow(t("Payout Wallet", "पेआउट वॉलेट"), withdrawal.payoutWallet)
     }
-    AdminKeyValueRow("Transaction ID", withdrawal.transactionId.ifBlank { "Pending" }, mono = true)
+    AdminKeyValueRow(t("Transaction ID", "लेनदेन ID"), withdrawal.transactionId.ifBlank { t("Pending", "लंबित") }, mono = true)
     if (withdrawal.rejectionReason.isNotBlank()) {
-      AdminKeyValueRow("Rejection Reason", withdrawal.rejectionReason)
+      AdminKeyValueRow(t("Rejection Reason", "अस्वीकृति का कारण"), withdrawal.rejectionReason)
     }
 
     if (withdrawal.statusHistory.isNotEmpty()) {
       Spacer(modifier = Modifier.height(6.dp))
-      Text("Status History", style = MaterialTheme.typography.labelMedium, color = TurqTextPrimary)
+      Text(t("Status History", "स्थिति इतिहास"), style = MaterialTheme.typography.labelMedium, color = TurqTextPrimary)
       withdrawal.statusHistory.forEach { hist ->
         Text(
           text = "${hist.changedAtLabel} • ${hist.status} (${hist.note.ifBlank { hist.changedBy }})",
@@ -1318,7 +1380,7 @@ private fun AdminWithdrawalCard(
             colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = PnpWhite),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_wdr_approve_${withdrawal.id}"),
           ) {
-            Text("Approve")
+            Text(t("Approve", "स्वीकृत"))
           }
         }
         if (canComplete) {
@@ -1327,7 +1389,7 @@ private fun AdminWithdrawalCard(
             colors = ButtonDefaults.buttonColors(containerColor = PnpSuccess, contentColor = PnpWhite),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_wdr_complete_${withdrawal.id}"),
           ) {
-            Text("Complete")
+            Text(t("Complete", "पूर्ण"))
           }
         }
         if (canReject) {
@@ -1337,7 +1399,7 @@ private fun AdminWithdrawalCard(
             colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpError),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_wdr_reject_${withdrawal.id}"),
           ) {
-            Text("Reject")
+            Text(t("Reject", "अस्वीकार"))
           }
         }
       }
@@ -1359,11 +1421,11 @@ private fun AdminDepositOperationCard(
         style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMono, fontWeight = FontWeight.Bold),
         color = TurqTextPrimary,
       )
-      AdminStatusPill(label = deposit.status.label)
+      AdminStatusPill(label = deposit.status.localizedLabel(), rawStatus = deposit.status.label)
     }
     Spacer(modifier = Modifier.height(6.dp))
-    AdminKeyValueRow("User", "${deposit.userName} (${deposit.userId})")
-    AdminKeyValueRow("Method", deposit.paymentMethod)
+    AdminKeyValueRow(t("User", "उपयोगकर्ता"), "${deposit.userName} (${deposit.userId})")
+    AdminKeyValueRow(t("Method", "विधि"), deposit.paymentMethod)
     AdminKeyValueRow("TXN ID", deposit.transactionId, mono = true)
     if (canManageFinancials) {
       Spacer(modifier = Modifier.height(10.dp))
@@ -1375,7 +1437,7 @@ private fun AdminDepositOperationCard(
         ) {
           Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(modifier = Modifier.width(4.dp))
-          Text("Approve")
+          Text(t("Approve", "स्वीकृत"))
         }
         OutlinedButton(
           onClick = onReject,
@@ -1385,7 +1447,7 @@ private fun AdminDepositOperationCard(
         ) {
           Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(modifier = Modifier.width(4.dp))
-          Text("Reject")
+          Text(t("Reject", "अस्वीकार"))
         }
       }
     }
@@ -1402,15 +1464,15 @@ private fun AdminPublicPaymentCard(
   PnpCard(useTurquoiseTheme = true) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
       Text(
-        text = "Order ${tx.orderId} • ${formatInr(tx.amountInr)}",
+        text = "${t("Order", "ऑर्डर")} ${tx.orderId} • ${formatInr(tx.amountInr)}",
         style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMono, fontWeight = FontWeight.Bold),
         color = TurqTextPrimary,
       )
-      AdminStatusPill(label = tx.status.label)
+      AdminStatusPill(label = tx.status.localizedLabel(), rawStatus = tx.status.label)
     }
     Spacer(modifier = Modifier.height(6.dp))
-    AdminKeyValueRow("Payer", "${tx.payerUserName} (${tx.payerUserId})")
-    AdminKeyValueRow("Receiver", "${tx.receiverUserName} (${tx.receiverUserId})")
+    AdminKeyValueRow(t("Payer", "भुगतानकर्ता"), "${tx.payerUserName} (${tx.payerUserId})")
+    AdminKeyValueRow(t("Receiver", "प्राप्तकर्ता"), "${tx.receiverUserName} (${tx.receiverUserId})")
     AdminKeyValueRow("TXN ID", tx.transactionId, mono = true)
     if (canManageFinancials) {
       Spacer(modifier = Modifier.height(10.dp))
@@ -1420,7 +1482,7 @@ private fun AdminPublicPaymentCard(
           colors = ButtonDefaults.buttonColors(containerColor = PnpSuccess, contentColor = PnpWhite),
           modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_ptx_approve_${tx.id}"),
         ) {
-          Text("Verify & Settle")
+          Text(t("Verify & Settle", "सत्यापित करें और निपटान करें"))
         }
         OutlinedButton(
           onClick = onReject,
@@ -1428,7 +1490,7 @@ private fun AdminPublicPaymentCard(
           colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpError),
           modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_ptx_reject_${tx.id}"),
         ) {
-          Text("Reject")
+          Text(t("Reject", "अस्वीकार"))
         }
       }
     }
@@ -1449,13 +1511,13 @@ private fun AdminReferralOperationCard(
         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
         color = TurqTextPrimary,
       )
-      AdminStatusPill(label = referral.status.label)
+      AdminStatusPill(label = referral.status.localizedLabel(), rawStatus = referral.status.label)
     }
     Spacer(modifier = Modifier.height(6.dp))
-    AdminKeyValueRow("Referrer ID", referral.referrerUserId, mono = true)
-    AdminKeyValueRow("Progress", "${formatInr(referral.verifiedCumulativeDepositInr)} / ${formatInr(referral.targetDepositInr)}", mono = true)
+    AdminKeyValueRow(t("Referrer ID", "रेफरर ID"), referral.referrerUserId, mono = true)
+    AdminKeyValueRow(t("Progress", "प्रगति"), "${formatInr(referral.verifiedCumulativeDepositInr)} / ${formatInr(referral.targetDepositInr)}", mono = true)
     if (referral.suspiciousFlag) {
-      AdminKeyValueRow("Flagged", referral.suspiciousReason.ifBlank { "Flagged" })
+      AdminKeyValueRow(t("Flagged", "फ्लैग्ड"), referral.suspiciousReason.ifBlank { t("Flagged", "फ्लैग्ड") })
     }
     if (canManageFinancials) {
       Spacer(modifier = Modifier.height(10.dp))
@@ -1465,7 +1527,7 @@ private fun AdminReferralOperationCard(
           colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = PnpWhite),
           modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_ref_approve_${referral.referralId}"),
         ) {
-          Text("Approve Bonus")
+          Text(t("Approve Bonus", "बोनस स्वीकृत करें"))
         }
         OutlinedButton(
           onClick = onReject,
@@ -1473,7 +1535,7 @@ private fun AdminReferralOperationCard(
           colors = ButtonDefaults.outlinedButtonColors(contentColor = PnpError),
           modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_ref_reject_${referral.referralId}"),
         ) {
-          Text("Reject")
+          Text(t("Reject", "अस्वीकार"))
         }
       }
     }
@@ -1493,25 +1555,26 @@ private fun AdminReferralHistoryCard(
     ) {
       Column(modifier = Modifier.weight(1f)) {
         Text(
-          text = "${referral.referredDisplayName.ifBlank { "Member" }} (${referral.referredUserId})",
+          text = "${referral.referredDisplayName.ifBlank { t("Member", "सदस्य") }} (${referral.referredUserId})",
           style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
           color = TurqTextPrimary,
         )
         Text(
-          text = "Referrer: ${referral.referrerName.ifBlank { referral.referrerUserId }} • ${referral.referrerCode}",
+          text = "${t("Referrer:", "रेफरर:")} ${referral.referrerName.ifBlank { referral.referrerUserId }} • ${referral.referrerCode}",
           style = MaterialTheme.typography.labelSmall,
           color = TurqTextSecondary,
         )
       }
       AdminStatusPill(
-        label = if (referral.suspiciousFlag && referral.status != ReferralStatus.REJECTED) "Flagged" else referral.status.label,
+        label = if (referral.suspiciousFlag && referral.status != ReferralStatus.REJECTED) t("Flagged", "फ्लैग्ड") else referral.status.localizedLabel(),
+        rawStatus = if (referral.suspiciousFlag && referral.status != ReferralStatus.REJECTED) "Flagged" else referral.status.label,
       )
     }
     HorizontalDivider(color = TurqBorder, modifier = Modifier.padding(vertical = 8.dp))
-    AdminKeyValueRow("Date", referral.referralDate.ifBlank { "-" })
-    AdminKeyValueRow("Source", "${referral.attributionSource.label} • APK: ${if (referral.apkDownloaded) "Yes" else "No"}")
+    AdminKeyValueRow(t("Date", "तिथि"), referral.referralDate.ifBlank { "-" })
+    AdminKeyValueRow(t("Source", "स्रोत"), "${referral.attributionSource.localizedLabel()} • APK: ${if (referral.apkDownloaded) t("Yes", "हाँ") else t("No", "नहीं")}")
     AdminKeyValueRow(
-      "Verified Deposit",
+      t("Verified Deposit", "सत्यापित जमा"),
       "${formatInr(referral.verifiedCumulativeDepositInr)} / ${formatInr(referral.targetDepositInr)}",
       mono = true,
     )
@@ -1524,18 +1587,18 @@ private fun AdminReferralHistoryCard(
     )
     Spacer(modifier = Modifier.height(6.dp))
     AdminKeyValueRow(
-      "Bonus",
+      t("Bonus", "बोनस"),
       if (referral.bonusCredited) {
-        "${formatInr(referral.bonusAmountInr)} (${referral.bonusTransactionId ?: "Credited"})"
+        "${formatInr(referral.bonusAmountInr)} (${referral.bonusTransactionId ?: t("Credited", "क्रेडिट")})"
       } else {
-        "${formatInr(referral.bonusAmountInr)} (Pending)"
+        "${formatInr(referral.bonusAmountInr)} (${t("Pending", "लंबित")})"
       },
       mono = true,
     )
     if (referral.suspiciousFlag && referral.suspiciousReason.isNotBlank()) {
-      AdminKeyValueRow("Compliance Note", referral.suspiciousReason)
+      AdminKeyValueRow(t("Compliance Note", "अनुपालन नोट"), referral.suspiciousReason)
     } else if (referral.rejectionReason.isNotBlank()) {
-      AdminKeyValueRow("Rejection Reason", referral.rejectionReason)
+      AdminKeyValueRow(t("Rejection Reason", "अस्वीकृति का कारण"), referral.rejectionReason)
     }
     Spacer(modifier = Modifier.height(8.dp))
     OutlinedButton(
@@ -1544,7 +1607,7 @@ private fun AdminReferralHistoryCard(
       colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqDeep),
       modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_ref_hist_open_${referral.referralId}"),
     ) {
-      Text("View Full Audit Details")
+      Text(t("View Full Audit Details", "पूर्ण ऑडिट विवरण देखें"))
     }
   }
 }
@@ -1553,16 +1616,16 @@ private fun AdminReferralHistoryCard(
 private fun AdminOwnerOnlyNoticeCard() {
   PnpCard(useTurquoiseTheme = true, modifier = Modifier.testTag("admin_owner_only_notice")) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      Icon(Icons.Default.Lock, contentDescription = "Owner permission required", tint = PnpPending)
+      Icon(Icons.Default.Lock, contentDescription = t("Owner permission required", "मालिक की अनुमति आवश्यक"), tint = PnpPending)
       Text(
-        text = "Owner-Only Financial Controls",
+        text = t("Owner-Only Financial Controls", "केवल मालिक वित्तीय नियंत्रण"),
         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
         color = TurqTextPrimary,
       )
     }
     Spacer(modifier = Modifier.height(4.dp))
     Text(
-      text = "Wallet balance adjustments, payout approvals, money deductions, and crypto controls require Owner privileges.",
+      text = t("Wallet balance adjustments, payout approvals, money deductions, and crypto controls require Owner privileges.", "वॉलेट बैलेंस समायोजन, पेआउट स्वीकृति, राशि कटौती और क्रिप्टो नियंत्रण के लिए मालिक विशेषाधिकार आवश्यक हैं।"),
       style = MaterialTheme.typography.bodySmall,
       color = TurqTextSecondary,
     )
@@ -1570,8 +1633,11 @@ private fun AdminOwnerOnlyNoticeCard() {
 }
 
 @Composable
-private fun AdminStatusPill(label: String) {
-  val lower = label.lowercase()
+private fun AdminStatusPill(
+  label: String,
+  rawStatus: String = label,
+) {
+  val lower = rawStatus.lowercase()
   val (bg, fg) =
     when {
       lower.contains("success") || lower.contains("completed") || lower.contains("credited") || lower.contains("approved") ->

@@ -56,6 +56,8 @@ import com.example.model.PnpUiState
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpTopBar
 import com.example.ui.components.formatInr
+import com.example.ui.i18n.localizedLabel
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpErrorBg
@@ -105,7 +107,7 @@ fun BuyOrdersHistoryScreen(
     }
 
   Column(modifier = Modifier.fillMaxSize().background(TurqBackground)) {
-    PnpTopBar(title = "Buy Orders", onBack = onBack, useTurquoiseTheme = true)
+    PnpTopBar(title = t("Buy Orders", "बाय ऑर्डर"), onBack = onBack, useTurquoiseTheme = true)
 
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
@@ -145,13 +147,16 @@ fun BuyOrdersHistoryScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Column {
               Text(
-                text = "Buy Orders History",
+                text = t("Buy Orders History", "बाय ऑर्डर इतिहास"),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = Color.White,
               )
               Text(
                 text =
-                  "Shows Buy Orders only. Completed orders earn 20% Coins; failed orders earn 0 Coins.",
+                  t(
+                    "Shows Buy Orders only. Completed orders earn 20% Coins; failed orders earn 0 Coins.",
+                    "केवल बाय ऑर्डर दिखाता है। पूर्ण ऑर्डर पर 20% कॉइन्स मिलते हैं; विफल ऑर्डर पर 0 कॉइन्स।",
+                  ),
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.92f),
               )
@@ -177,7 +182,7 @@ fun BuyOrdersHistoryScreen(
                   modifier = Modifier.size(15.dp),
                 )
               },
-              label = { Text("30 Days") },
+              label = { Text(t("30 Days", "30 दिन")) },
               colors =
                 FilterChipDefaults.filterChipColors(
                   containerColor = TurqCardWhite,
@@ -203,7 +208,7 @@ fun BuyOrdersHistoryScreen(
             FilterChip(
               selected = selected,
               onClick = { selectedStatusFilter = filter },
-              label = { Text(filter.label) },
+              label = { Text(filter.localizedLabel()) },
               colors =
                 FilterChipDefaults.filterChipColors(
                   containerColor = TurqCardWhite,
@@ -228,7 +233,7 @@ fun BuyOrdersHistoryScreen(
         item {
           PnpCard(useTurquoiseTheme = true) {
             Text(
-              text = "No buy orders found",
+              text = t("No buy orders found", "कोई बाय ऑर्डर नहीं मिला"),
               style = MaterialTheme.typography.titleMedium,
               color = TurqTextPrimary,
               modifier = Modifier.testTag("buy_orders_empty"),
@@ -236,7 +241,10 @@ fun BuyOrdersHistoryScreen(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
               text =
-                "Buy Orders appear here once recorded. Cashback slots and received orders are tracked in their own sections.",
+                t(
+                  "Buy Orders appear here once recorded. Cashback slots and received orders are tracked in their own sections.",
+                  "रिकॉर्ड होने के बाद बाय ऑर्डर यहाँ दिखते हैं। कैशबैक स्लॉट और प्राप्त ऑर्डर उनके अपने अनुभाग में ट्रैक किए जाते हैं।",
+                ),
               style = MaterialTheme.typography.bodySmall,
               color = TurqTextSecondary,
             )
@@ -304,7 +312,7 @@ private fun BuyOrderCard(
         border = BorderStroke(1.dp, pillBorder),
       ) {
         Text(
-          text = order.status.label,
+          text = order.status.localizedLabel(),
           style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
           color = pillFg,
           modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -321,19 +329,19 @@ private fun BuyOrderCard(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       BuyOrderMetricTile(
-        label = "Total Price",
+        label = t("Total Price", "कुल मूल्य"),
         value = formatInr(order.totalPriceInr),
         valueColor = TurqTextPrimary,
         modifier = Modifier.weight(1f),
       )
       BuyOrderMetricTile(
-        label = "Cashback",
+        label = t("Cashback", "कैशबैक"),
         value = formatInr(order.cashbackInr),
         valueColor = TurqIcon,
         modifier = Modifier.weight(1f),
       )
       BuyOrderMetricTile(
-        label = "Total Get",
+        label = t("Total Get", "कुल प्राप्ति"),
         value = formatInr(order.totalGetInr),
         valueColor = if (order.status == BuyOrderStatus.FAILED) PnpError else TurqSuccess,
         modifier = Modifier.weight(1f),
@@ -354,7 +362,7 @@ private fun BuyOrderCard(
     ) {
       Column(modifier = Modifier.weight(1f)) {
         Text(
-          text = "Payment Code",
+          text = t("Payment Code", "भुगतान कोड"),
           style = MaterialTheme.typography.labelSmall,
           color = TurqTextSecondary,
         )
@@ -385,11 +393,11 @@ private fun BuyOrderCard(
       ) {
         Icon(
           imageVector = Icons.Default.ContentCopy,
-          contentDescription = "Copy Payment Code",
+          contentDescription = t("Copy Payment Code", "भुगतान कोड कॉपी करें"),
           modifier = Modifier.size(14.dp),
         )
         Spacer(modifier = Modifier.width(4.dp))
-        Text("Copy", style = MaterialTheme.typography.labelSmall)
+        Text(t("Copy", "कॉपी"), style = MaterialTheme.typography.labelSmall)
       }
     }
   }

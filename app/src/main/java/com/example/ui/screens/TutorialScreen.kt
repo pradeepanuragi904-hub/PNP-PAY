@@ -42,6 +42,11 @@ import com.example.model.PnpUiState
 import com.example.model.TutorialItem
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpTopBar
+import com.example.ui.i18n.localizedDuration
+import com.example.ui.i18n.localizedSteps
+import com.example.ui.i18n.localizedSubtitle
+import com.example.ui.i18n.localizedTitle
+import com.example.ui.i18n.t
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpCardInset
 import com.example.ui.theme.PnpCardWhite
@@ -60,7 +65,7 @@ fun TutorialScreen(
   var activeTutorial by remember { mutableStateOf<TutorialItem?>(null) }
 
   Column(modifier = Modifier.fillMaxSize().background(PnpBackground)) {
-    PnpTopBar(title = "Tutorials", onBack = onBack)
+    PnpTopBar(title = t("Tutorials", "ट्यूटोरियल"), onBack = onBack)
 
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
@@ -84,7 +89,7 @@ fun TutorialScreen(
             ) {
               Icon(
                 imageVector = Icons.Default.MenuBook,
-                contentDescription = tutorial.title,
+                contentDescription = tutorial.localizedTitle(),
                 tint = PnpGreen,
                 modifier = Modifier.size(24.dp),
               )
@@ -92,13 +97,13 @@ fun TutorialScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = tutorial.title,
+                text = tutorial.localizedTitle(),
                 style = MaterialTheme.typography.titleMedium,
                 color = PnpTextPrimary,
               )
               Spacer(modifier = Modifier.height(2.dp))
               Text(
-                text = tutorial.subtitle,
+                text = tutorial.localizedSubtitle(),
                 style = MaterialTheme.typography.bodySmall,
                 color = PnpTextSecondary,
               )
@@ -120,7 +125,7 @@ fun TutorialScreen(
                   )
                 }
                 Text(
-                  text = tutorial.duration,
+                  text = tutorial.localizedDuration(),
                   style = MaterialTheme.typography.labelSmall,
                   color = PnpGreen,
                 )
@@ -144,7 +149,7 @@ fun TutorialScreen(
                 modifier = Modifier.size(16.dp),
               )
               Spacer(modifier = Modifier.width(4.dp))
-              Text("Check", style = MaterialTheme.typography.labelMedium)
+              Text(t("Check", "देखें"), style = MaterialTheme.typography.labelMedium)
             }
           }
         }
@@ -159,15 +164,15 @@ fun TutorialScreen(
       containerColor = PnpCardWhite,
       titleContentColor = PnpTextPrimary,
       textContentColor = PnpTextSecondary,
-      title = { Text(tut.title) },
+      title = { Text(tut.localizedTitle()) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "Published ${tut.date} • ${tut.duration}",
+            text = t("Published ${tut.date} • ${tut.localizedDuration()}", "प्रकाशित ${tut.date} • ${tut.localizedDuration()}"),
             style = MaterialTheme.typography.labelSmall,
             color = PnpGreen,
           )
-          tut.steps.forEach { step ->
+          tut.localizedSteps().forEach { step ->
             Surface(
               shape = RoundedCornerShape(10.dp),
               color = PnpCardInset,
@@ -193,7 +198,7 @@ fun TutorialScreen(
               contentColor = PnpWhite,
             ),
         ) {
-          Text("Done")
+          Text(t("Done", "पूर्ण"))
         }
       },
     )

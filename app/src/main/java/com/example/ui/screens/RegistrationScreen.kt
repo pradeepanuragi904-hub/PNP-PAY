@@ -62,6 +62,9 @@ import com.example.ui.components.FintechAuthBackground
 import com.example.ui.components.FintechPasswordField
 import com.example.ui.components.MathPuzzleCard
 import com.example.ui.components.UsdtAbstractLogo
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.localizeRuntimeMessage
+import com.example.ui.i18n.t
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpErrorBg
 import com.example.ui.theme.TurqBorder
@@ -195,12 +198,12 @@ fun RegistrationScreen(
               ) {
                 Icon(
                   imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                  contentDescription = "Back to Login",
+                  contentDescription = t("Back to Login", "लॉग इन पर वापस जाएँ"),
                   tint = Color.White,
                 )
               }
             }
-            DemoBadge(text = "CREATE ACCOUNT", darkBackdrop = true)
+            DemoBadge(text = t("CREATE ACCOUNT", "खाता बनाएँ"), darkBackdrop = true)
           }
 
           UsdtAbstractLogo(
@@ -210,13 +213,13 @@ fun RegistrationScreen(
           )
 
           Text(
-            text = "Create New Account",
+            text = t("Create New Account", "नया खाता बनाएँ"),
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
             color = Color.White,
             modifier = Modifier.testTag("register_heading"),
           )
           Text(
-            text = "Register your PNP Pay account",
+            text = t("Register your PNP Pay account", "अपना PNP Pay खाता पंजीकृत करें"),
             style = MaterialTheme.typography.bodySmall,
             color = Color.White.copy(alpha = 0.92f),
           )
@@ -249,8 +252,8 @@ fun RegistrationScreen(
               fullName = it
               errorMessage = null
             },
-            label = { Text("Full Name") },
-            placeholder = { Text("Enter your full name", color = TurqTextSecondary) },
+            label = { Text(t("Full Name", "पूरा नाम")) },
+            placeholder = { Text(t("Enter your full name", "अपना पूरा नाम दर्ज करें"), color = TurqTextSecondary) },
             leadingIcon = {
               Icon(Icons.Default.Person, contentDescription = null, tint = TurqIcon)
             },
@@ -308,7 +311,11 @@ fun RegistrationScreen(
                     modifier = Modifier.size(20.dp),
                   )
                   Text(
-                    text = "An account already exists for $existingRegisteredMobile. Log in to restore your account ID and saved data.",
+                    text =
+                      t(
+                        "An account already exists for $existingRegisteredMobile. Log in to restore your account ID and saved data.",
+                        "$existingRegisteredMobile के लिए पहले से एक खाता मौजूद है। अपनी खाता आईडी और सहेजा गया डेटा पुनर्स्थापित करने के लिए लॉग इन करें।",
+                      ),
                     style = MaterialTheme.typography.bodySmall,
                     color = TurqTextPrimary,
                   )
@@ -321,7 +328,7 @@ fun RegistrationScreen(
                   shape = RoundedCornerShape(10.dp),
                   modifier = Modifier.fillMaxWidth().testTag("register_switch_to_login_button"),
                 ) {
-                  Text("Login to Existing Account")
+                  Text(t("Login to Existing Account", "मौजूदा खाते में लॉग इन करें"))
                 }
               }
             }
@@ -334,8 +341,8 @@ fun RegistrationScreen(
               password = it
               errorMessage = null
             },
-            label = "Password",
-            placeholder = "Min 8 chars (letter + number)",
+            label = t("Password", "पासवर्ड"),
+            placeholder = t("Min 8 chars (letter + number)", "न्यूनतम 8 अक्षर (अक्षर + अंक)"),
             testTag = "register_password_input",
             useTurquoiseTheme = true,
           )
@@ -347,8 +354,8 @@ fun RegistrationScreen(
               confirmPassword = it
               errorMessage = null
             },
-            label = "Confirm Password",
-            placeholder = "Re-enter password",
+            label = t("Confirm Password", "पासवर्ड की पुष्टि करें"),
+            placeholder = t("Re-enter password", "पासवर्ड फिर से दर्ज करें"),
             testTag = "register_confirm_password_input",
             useTurquoiseTheme = true,
           )
@@ -368,11 +375,11 @@ fun RegistrationScreen(
                 },
                 label = {
                   Text(
-                    if (state.isSmsOtpConfigured) "OTP Verification"
-                    else "OTP (Optional until SMS set)"
+                    if (state.isSmsOtpConfigured) t("OTP Verification", "OTP सत्यापन")
+                    else t("OTP (Optional until SMS set)", "OTP (SMS सेट होने तक वैकल्पिक)")
                   )
                 },
-                placeholder = { Text("6-digit OTP", color = TurqTextSecondary) },
+                placeholder = { Text(t("6-digit OTP", "6-अंकीय OTP"), color = TurqTextSecondary) },
                 leadingIcon = {
                   Icon(Icons.Default.Sms, contentDescription = null, tint = TurqIcon)
                 },
@@ -413,7 +420,7 @@ fun RegistrationScreen(
                 contentPadding = PaddingValues(horizontal = 14.dp),
                 modifier = Modifier.height(54.dp).testTag("register_send_otp_button"),
               ) {
-                Text("Send OTP", style = MaterialTheme.typography.labelLarge)
+                Text(t("Send OTP", "OTP भेजें"), style = MaterialTheme.typography.labelLarge)
               }
             }
 
@@ -441,8 +448,13 @@ fun RegistrationScreen(
                   )
                   Text(
                     text =
-                      state.otpStatusMessage
-                        ?: "SMS OTP provider is not configured. Configure server-side SMS delivery before requiring SMS OTP.",
+                      state.otpStatusMessage?.let {
+                        localizeRuntimeMessage(it, LocalAppLanguage.current)
+                      }
+                        ?: t(
+                          "SMS OTP provider is not configured. Configure server-side SMS delivery before requiring SMS OTP.",
+                          "SMS OTP प्रदाता कॉन्फ़िगर नहीं है। SMS OTP अनिवार्य करने से पहले सर्वर-साइड SMS डिलीवरी कॉन्फ़िगर करें।",
+                        ),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (state.isSmsOtpConfigured) TurqIcon else TurqTextPrimary,
                   )
@@ -455,8 +467,8 @@ fun RegistrationScreen(
           OutlinedTextField(
             value = referralCode,
             onValueChange = { referralCode = it },
-            label = { Text("Referral Code (Optional)") },
-            placeholder = { Text("e.g. PNP-8492-INV", color = TurqTextSecondary) },
+            label = { Text(t("Referral Code (Optional)", "रेफरल कोड (वैकल्पिक)")) },
+            placeholder = { Text(t("e.g. PNP-8492-INV", "जैसे PNP-8492-INV"), color = TurqTextSecondary) },
             leadingIcon = {
               Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = TurqIcon)
             },
@@ -500,7 +512,7 @@ fun RegistrationScreen(
               modifier = Modifier.fillMaxWidth().testTag("register_error_banner"),
             ) {
               Text(
-                text = errorMessage!!,
+                text = localizeRuntimeMessage(errorMessage!!, LocalAppLanguage.current),
                 style = MaterialTheme.typography.bodySmall,
                 color = PnpError,
                 modifier = Modifier.padding(12.dp),
@@ -510,7 +522,7 @@ fun RegistrationScreen(
 
           // 8. Turquoise Register Button
           AnimatedGreenButton(
-            text = "Register",
+            text = t("Register", "पंजीकरण करें"),
             testTag = "register_submit_button",
             useTurquoiseTheme = true,
             onClick = {
@@ -548,7 +560,7 @@ fun RegistrationScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
-              text = "Already have an account?",
+              text = t("Already have an account?", "पहले से खाता है?"),
               style = MaterialTheme.typography.bodyMedium,
               color = TurqTextSecondary,
             )
@@ -558,7 +570,7 @@ fun RegistrationScreen(
               modifier = Modifier.testTag("register_login_link"),
             ) {
               Text(
-                text = "Login",
+                text = t("Login", "लॉग इन"),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = TurqPrimary,
               )

@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">PNP Pay</string>
+    <string name="verification_notice">शेष राशि, ऑर्डर और इनाम के लिए बैकएंड सत्यापन आवश्यक है</string>
+    <string name="nav_home">होम</string>
+    <string name="nav_payment">भुगतान</string>
+    <string name="nav_center">ऑर्डर</string>
+    <string name="nav_statistics">आंकड़े</string>
+    <string name="nav_account">मेरा खाता</string>
+</resources>

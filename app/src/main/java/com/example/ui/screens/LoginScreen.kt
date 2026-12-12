@@ -57,6 +57,9 @@ import com.example.ui.components.FintechAuthBackground
 import com.example.ui.components.FintechPasswordField
 import com.example.ui.components.MathPuzzleCard
 import com.example.ui.components.UsdtAbstractLogo
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.localizeRuntimeMessage
+import com.example.ui.i18n.t
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.CoroutineScope
 import com.example.ui.theme.PnpError
@@ -168,13 +171,13 @@ fun LoginScreen(
           )
 
           Text(
-            text = "Welcome Back",
+            text = t("Welcome Back", "वापसी पर स्वागत है"),
             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
             color = Color.White,
             modifier = Modifier.testTag("login_heading"),
           )
           Text(
-            text = "Login to your account",
+            text = t("Login to your account", "अपने खाते में लॉग इन करें"),
             style = MaterialTheme.typography.bodyMedium,
             color = Color.White.copy(alpha = 0.92f),
             modifier = Modifier.testTag("login_subtitle"),
@@ -186,7 +189,11 @@ fun LoginScreen(
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
           ) {
             Text(
-              text = "Configured App Rate: $USDT_RATE_DISPLAY_LABEL",
+              text =
+                t(
+                  "Configured App Rate: $USDT_RATE_DISPLAY_LABEL",
+                  "निर्धारित ऐप दर: $USDT_RATE_DISPLAY_LABEL",
+                ),
               style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
               color = Color.White,
               modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
@@ -222,7 +229,11 @@ fun LoginScreen(
               modifier = Modifier.fillMaxWidth().testTag("login_firebase_init_error_banner"),
             ) {
               Text(
-                text = "Firebase unavailable: $firebaseInitError",
+                text =
+                  t(
+                    "Firebase unavailable: $firebaseInitError",
+                    "Firebase उपलब्ध नहीं है: $firebaseInitError",
+                  ),
                 style = MaterialTheme.typography.bodySmall,
                 color = PnpError,
                 modifier = Modifier.padding(12.dp),
@@ -236,7 +247,7 @@ fun LoginScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             LoginModePill(
-              label = "Password Login",
+              label = t("Password Login", "पासवर्ड लॉग इन"),
               selected = !useOtpLogin,
               tag = "login_mode_password",
               modifier = Modifier.weight(1f),
@@ -246,7 +257,7 @@ fun LoginScreen(
               },
             )
             LoginModePill(
-              label = "Login with OTP",
+              label = t("Login with OTP", "OTP से लॉग इन"),
               selected = useOtpLogin,
               tag = "login_mode_otp",
               modifier = Modifier.weight(1f),
@@ -280,8 +291,8 @@ fun LoginScreen(
                   password = it
                   errorMessage = null
                 },
-                label = "Password",
-                placeholder = "Enter your password",
+                label = t("Password", "पासवर्ड"),
+                placeholder = t("Enter your password", "अपना पासवर्ड दर्ज करें"),
                 testTag = "login_password_input",
                 useTurquoiseTheme = true,
               )
@@ -300,7 +311,7 @@ fun LoginScreen(
                   modifier = Modifier.testTag("login_with_otp_link"),
                 ) {
                   Text(
-                    text = "Login with OTP",
+                    text = t("Login with OTP", "OTP से लॉग इन"),
                     color = TurqPrimary,
                     style = MaterialTheme.typography.labelLarge,
                   )
@@ -313,7 +324,7 @@ fun LoginScreen(
                   modifier = Modifier.testTag("login_forgot_password_link"),
                 ) {
                   Text(
-                    text = "Forgot Password?",
+                    text = t("Forgot Password?", "पासवर्ड भूल गए?"),
                     color = TurqIcon,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                   )
@@ -332,8 +343,8 @@ fun LoginScreen(
                   otpCode = input.filter { it.isDigit() }.take(6)
                   errorMessage = null
                 },
-                label = { Text("OTP Code") },
-                placeholder = { Text("6-digit OTP", color = TurqTextSecondary) },
+                label = { Text(t("OTP Code", "OTP कोड")) },
+                placeholder = { Text(t("6-digit OTP", "6-अंकीय OTP"), color = TurqTextSecondary) },
                 leadingIcon = {
                   Icon(Icons.Default.Sms, contentDescription = null, tint = TurqIcon)
                 },
@@ -377,9 +388,13 @@ fun LoginScreen(
               ) {
                 val otpButtonLabel =
                   when {
-                    state.otpSendingInProgress -> "Sending..."
-                    isOtpCooldownActive -> "Resend (${state.otpResendCooldownSeconds}s)"
-                    else -> "Send OTP"
+                    state.otpSendingInProgress -> t("Sending...", "भेजा जा रहा है...")
+                    isOtpCooldownActive ->
+                      t(
+                        "Resend (${state.otpResendCooldownSeconds}s)",
+                        "पुनः भेजें (${state.otpResendCooldownSeconds}s)",
+                      )
+                    else -> t("Send OTP", "OTP भेजें")
                   }
                 Text(otpButtonLabel, style = MaterialTheme.typography.labelLarge)
               }
@@ -409,8 +424,13 @@ fun LoginScreen(
                   )
                   Text(
                     text =
-                      state.otpStatusMessage
-                        ?: "SMS OTP requires a configured server-side SMS provider.",
+                      state.otpStatusMessage?.let {
+                        localizeRuntimeMessage(it, LocalAppLanguage.current)
+                      }
+                        ?: t(
+                          "SMS OTP requires a configured server-side SMS provider.",
+                          "SMS OTP के लिए कॉन्फ़िगर किया गया सर्वर-साइड SMS प्रदाता आवश्यक है।",
+                        ),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (state.isSmsOtpConfigured) TurqIcon else TurqTextPrimary,
                   )
@@ -431,7 +451,7 @@ fun LoginScreen(
                 modifier = Modifier.testTag("login_with_otp_link"),
               ) {
                 Text(
-                  text = "Use Password Instead",
+                  text = t("Use Password Instead", "पासवर्ड का उपयोग करें"),
                   color = TurqPrimary,
                   style = MaterialTheme.typography.labelLarge,
                 )
@@ -444,7 +464,7 @@ fun LoginScreen(
                 modifier = Modifier.testTag("login_forgot_password_link"),
               ) {
                 Text(
-                  text = "Forgot Password?",
+                  text = t("Forgot Password?", "पासवर्ड भूल गए?"),
                   color = TurqIcon,
                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 )
@@ -476,7 +496,7 @@ fun LoginScreen(
               modifier = Modifier.fillMaxWidth().testTag("login_error_banner"),
             ) {
               Text(
-                text = displayedError,
+                text = localizeRuntimeMessage(displayedError, LocalAppLanguage.current),
                 style = MaterialTheme.typography.bodySmall,
                 color = PnpError,
                 modifier = Modifier.padding(12.dp),
@@ -487,9 +507,9 @@ fun LoginScreen(
           AnimatedGreenButton(
             text =
               when {
-                state.authLoading -> "Loading Account..."
-                useOtpLogin -> "Verify OTP & Login"
-                else -> "Login"
+                state.authLoading -> t("Loading Account...", "खाता लोड हो रहा है...")
+                useOtpLogin -> t("Verify OTP & Login", "OTP सत्यापित करें और लॉग इन करें")
+                else -> t("Login", "लॉग इन")
               },
             testTag = "login_submit_button",
             useTurquoiseTheme = true,
@@ -529,7 +549,7 @@ fun LoginScreen(
           ) {
             HorizontalDivider(modifier = Modifier.weight(1f), color = TurqBorder)
             Text(
-              text = "OR",
+              text = t("OR", "या"),
               style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
               color = TurqTextSecondary,
             )
@@ -557,7 +577,7 @@ fun LoginScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
-              text = "New to PNP Pay?",
+              text = t("New to PNP Pay?", "PNP Pay पर नए हैं?"),
               style = MaterialTheme.typography.bodyMedium,
               color = TurqTextSecondary,
             )
@@ -567,7 +587,7 @@ fun LoginScreen(
               modifier = Modifier.testTag("login_create_account_link"),
             ) {
               Text(
-                text = "Create New Account",
+                text = t("Create New Account", "नया खाता बनाएँ"),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = TurqPrimary,
               )

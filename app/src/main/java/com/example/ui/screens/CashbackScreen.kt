@@ -38,6 +38,7 @@ import com.example.model.PnpUiState
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpTopBar
 import com.example.ui.components.formatInr
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpCardWhite
@@ -57,7 +58,7 @@ fun CashbackScreen(
   onBack: () -> Unit,
 ) {
   Column(modifier = Modifier.fillMaxSize().background(PnpBackground)) {
-    PnpTopBar(title = "Cashback", onBack = onBack)
+    PnpTopBar(title = t("Cashback", "कैशबैक"), onBack = onBack)
 
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
@@ -94,21 +95,24 @@ fun CashbackScreen(
                   )
                   Spacer(modifier = Modifier.width(6.dp))
                   Text(
-                    text = "Cashback Rate",
+                    text = t("Cashback Rate", "कैशबैक दर"),
                     style = MaterialTheme.typography.labelLarge,
                     color = Color.White,
                   )
                 }
               }
               Text(
-                text = "$CASHBACK_RATE_PERCENT% Cashback",
+                text = t("$CASHBACK_RATE_PERCENT% Cashback", "$CASHBACK_RATE_PERCENT% कैशबैक"),
                 style = MaterialTheme.typography.headlineMedium,
                 color = Color.White,
                 modifier = Modifier.testTag("cashback_rate_headline"),
               )
               Text(
                 text =
-                  "Rate: $CASHBACK_RATE_PERCENT% • Est. Rewards: ${formatInr(state.previewRewardInr)} • Payable Rewards: ${formatInr(state.actualPayableRewardInr)} (requires backend verification).",
+                  t(
+                    "Rate: $CASHBACK_RATE_PERCENT% • Est. Rewards: ${formatInr(state.previewRewardInr)} • Payable Rewards: ${formatInr(state.actualPayableRewardInr)} (requires backend verification).",
+                    "दर: $CASHBACK_RATE_PERCENT% • अनुमानित इनाम: ${formatInr(state.previewRewardInr)} • देय इनाम: ${formatInr(state.actualPayableRewardInr)} (बैकएंड सत्यापन आवश्यक)।",
+                  ),
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.9f),
               )
@@ -124,23 +128,23 @@ fun CashbackScreen(
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           CashbackSummaryMetric(
-            label = "Wallet Balance",
+            label = t("Wallet Balance", "वॉलेट बैलेंस"),
             value = formatInr(state.previewBalanceInr),
-            subLabel = "Non-withdrawable",
+            subLabel = t("Non-withdrawable", "निकासी योग्य नहीं"),
             accent = PnpGreen,
             modifier = Modifier.weight(1f),
           )
           CashbackSummaryMetric(
-            label = "Est. Reward",
+            label = t("Est. Reward", "अनुमानित इनाम"),
             value = formatInr(state.previewRewardInr),
-            subLabel = "Payable: ${formatInr(state.actualPayableRewardInr)}",
+            subLabel = t("Payable: ${formatInr(state.actualPayableRewardInr)}", "देय: ${formatInr(state.actualPayableRewardInr)}"),
             accent = PnpGreenDark,
             modifier = Modifier.weight(1f),
           )
           CashbackSummaryMetric(
-            label = "Pending",
+            label = t("Pending", "लंबित"),
             value = formatInr(state.previewPendingInr),
-            subLabel = "Unsettled",
+            subLabel = t("Unsettled", "अनिपटित"),
             accent = PnpGreen,
             modifier = Modifier.weight(1f),
           )
@@ -159,7 +163,7 @@ fun CashbackScreen(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-              text = "Cashback Program Details",
+              text = t("Cashback Program Details", "कैशबैक प्रोग्राम विवरण"),
               style = MaterialTheme.typography.titleMedium,
               color = PnpTextPrimary,
             )
@@ -167,15 +171,18 @@ fun CashbackScreen(
           Spacer(modifier = Modifier.height(10.dp))
           HorizontalDivider(color = PnpGreenBorder)
           Spacer(modifier = Modifier.height(10.dp))
-          CashbackInfoRow(label = "Active Cashback Rate", value = "$CASHBACK_RATE_PERCENT%")
+          CashbackInfoRow(label = t("Active Cashback Rate", "सक्रिय कैशबैक दर"), value = "$CASHBACK_RATE_PERCENT%")
           Spacer(modifier = Modifier.height(6.dp))
-          CashbackInfoRow(label = "Estimated Rewards", value = formatInr(state.previewRewardInr))
+          CashbackInfoRow(label = t("Estimated Rewards", "अनुमानित इनाम"), value = formatInr(state.previewRewardInr))
           Spacer(modifier = Modifier.height(6.dp))
-          CashbackInfoRow(label = "Payable Rewards", value = formatInr(state.actualPayableRewardInr))
+          CashbackInfoRow(label = t("Payable Rewards", "देय इनाम"), value = formatInr(state.actualPayableRewardInr))
           Spacer(modifier = Modifier.height(10.dp))
           Text(
             text =
-              "Cashback is calculated automatically at $CASHBACK_RATE_PERCENT% on eligible verified orders and credited upon backend settlement.",
+              t(
+                "Cashback is calculated automatically at $CASHBACK_RATE_PERCENT% on eligible verified orders and credited upon backend settlement.",
+                "पात्र सत्यापित ऑर्डर पर $CASHBACK_RATE_PERCENT% की दर से कैशबैक स्वतः गणना किया जाता है और बैकएंड निपटान पर क्रेडिट किया जाता है।",
+              ),
             style = MaterialTheme.typography.bodySmall,
             color = PnpTextSecondary,
           )

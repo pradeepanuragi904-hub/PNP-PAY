@@ -93,14 +93,14 @@ class PaymentAndOrderRobolectricTest {
     composeTestRule
       .onNodeWithText("Please use PhonePe, Navi, Google Pay, MobiKwik, Paytm, Freecharge or Money View wallet!")
       .assertIsDisplayed()
-    composeTestRule.onNodeWithText("1000 - 50000 Orders").assertIsDisplayed()
+    composeTestRule.onNodeWithText("1000 - 3500 Orders").assertIsDisplayed()
 
-    // Select the 1000-50000 range tab
+    // Select the 1000-3500 range tab
     composeTestRule.onNodeWithTag("payment_section_tab_0").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("1000 - 50000 Orders").assertIsDisplayed()
+    composeTestRule.onNodeWithText("1000 - 3500 Orders").assertIsDisplayed()
 
-    // Tap Receive on the first order card in 1000-50000 (₹1,000.00)
+    // Tap Receive on the first order card in 1000-3500 (₹1,000.00)
     scrollToTag("payment_receive_0-0")
     composeTestRule.onNodeWithTag("payment_receive_0-0").performClick()
     composeTestRule.waitForIdle()

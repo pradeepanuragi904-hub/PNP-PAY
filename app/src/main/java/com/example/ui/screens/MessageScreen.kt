@@ -55,6 +55,12 @@ import com.example.model.MessageTab
 import com.example.model.PnpUiState
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpTopBar
+import com.example.ui.i18n.localizedBody
+import com.example.ui.i18n.localizedCategory
+import com.example.ui.i18n.localizedPreview
+import com.example.ui.i18n.localizedTimestamp
+import com.example.ui.i18n.localizedTitle
+import com.example.ui.i18n.t
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpCardWhite
 import com.example.ui.theme.PnpError
@@ -85,7 +91,7 @@ fun MessageScreen(
 
   Column(modifier = Modifier.fillMaxSize().background(PnpBackground)) {
     PnpTopBar(
-      title = "Message",
+      title = t("Message", "संदेश"),
       onBack = onBack,
       actions = {
         if (state.unreadMessageCount > 0) {
@@ -100,7 +106,7 @@ fun MessageScreen(
               modifier = Modifier.size(16.dp),
             )
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Read All", color = Color.White)
+            Text(t("Read All", "सभी पढ़ें"), color = Color.White)
           }
         }
       },
@@ -123,7 +129,7 @@ fun MessageScreen(
         onClick = { selectedTab = MessageTab.UNREAD },
         text = {
           Text(
-            text = "Unread (${state.unreadMessageCount})",
+            text = t("Unread (${state.unreadMessageCount})", "अपठित (${state.unreadMessageCount})"),
             fontWeight = FontWeight.SemiBold,
           )
         },
@@ -134,7 +140,7 @@ fun MessageScreen(
       Tab(
         selected = selectedTab == MessageTab.ALL,
         onClick = { selectedTab = MessageTab.ALL },
-        text = { Text("All (${state.messages.size})", fontWeight = FontWeight.SemiBold) },
+        text = { Text(t("All (${state.messages.size})", "सभी (${state.messages.size})"), fontWeight = FontWeight.SemiBold) },
         selectedContentColor = PnpGreen,
         unselectedContentColor = PnpTextSecondary,
         modifier = Modifier.testTag("message_tab_all"),
@@ -161,22 +167,25 @@ fun MessageScreen(
           ) {
             Icon(
               imageVector = Icons.Default.MarkEmailRead,
-              contentDescription = "No unread messages",
+              contentDescription = t("No unread messages", "कोई अपठित संदेश नहीं"),
               tint = PnpGreenDark,
               modifier = Modifier.size(42.dp),
             )
           }
           Text(
-            text = "You're All Caught Up",
+            text = t("You're All Caught Up", "आपने सभी संदेश पढ़ लिए हैं"),
             style = MaterialTheme.typography.titleLarge,
             color = PnpTextPrimary,
           )
           Text(
             text =
               if (selectedTab == MessageTab.UNREAD) {
-                "There are no unread notifications right now. Switch to the All tab to review earlier updates."
+                t(
+                  "There are no unread notifications right now. Switch to the All tab to review earlier updates.",
+                  "अभी कोई अपठित सूचना नहीं है। पिछले अपडेट देखने के लिए 'सभी' टैब पर जाएं।",
+                )
               } else {
-                "No messages available in your inbox."
+                t("No messages available in your inbox.", "आपके इनबॉक्स में कोई संदेश उपलब्ध नहीं है।")
               },
             style = MaterialTheme.typography.bodyMedium,
             color = PnpTextSecondary,
@@ -193,7 +202,7 @@ fun MessageScreen(
                 ),
               modifier = Modifier.testTag("message_empty_view_all"),
             ) {
-              Text("View All Messages")
+              Text(t("View All Messages", "सभी संदेश देखें"))
             }
           }
         }
@@ -224,15 +233,15 @@ fun MessageScreen(
       containerColor = PnpCardWhite,
       titleContentColor = PnpTextPrimary,
       textContentColor = PnpTextSecondary,
-      title = { Text(msg.title) },
+      title = { Text(msg.localizedTitle()) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "${msg.category} • ${msg.timestamp}",
+            text = "${msg.localizedCategory()} • ${msg.localizedTimestamp()}",
             style = MaterialTheme.typography.labelSmall,
             color = PnpGreen,
           )
-          Text(text = msg.body, style = MaterialTheme.typography.bodyMedium)
+          Text(text = msg.localizedBody(), style = MaterialTheme.typography.bodyMedium)
         }
       },
       confirmButton = {
@@ -240,7 +249,7 @@ fun MessageScreen(
           onClick = { openedMessage = null },
           colors = ButtonDefaults.buttonColors(containerColor = PnpGreen, contentColor = PnpWhite),
         ) {
-          Text("Done")
+          Text(t("Done", "पूर्ण"))
         }
       },
     )
@@ -285,7 +294,7 @@ private fun MessageItemCard(
             border = BorderStroke(1.dp, PnpGreenBorder),
           ) {
             Text(
-              text = msg.category,
+              text = msg.localizedCategory(),
               style = MaterialTheme.typography.labelSmall,
               color = PnpGreenDark,
               modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -299,7 +308,7 @@ private fun MessageItemCard(
               Spacer(modifier = Modifier.width(6.dp))
             }
             Text(
-              text = msg.timestamp,
+              text = msg.localizedTimestamp(),
               style = MaterialTheme.typography.labelSmall,
               color = PnpTextSecondary,
             )
@@ -307,14 +316,14 @@ private fun MessageItemCard(
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-          text = msg.title,
+          text = msg.localizedTitle(),
           style = MaterialTheme.typography.titleSmall,
           fontWeight = if (msg.isUnread) FontWeight.Bold else FontWeight.SemiBold,
           color = PnpTextPrimary,
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-          text = msg.preview,
+          text = msg.localizedPreview(),
           style = MaterialTheme.typography.bodySmall,
           color = PnpTextSecondary,
           maxLines = 2,

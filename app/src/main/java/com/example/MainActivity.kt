@@ -3,9 +3,11 @@ package com.example
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.graphics.Color
 import android.os.Bundle
+import java.util.Locale
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -35,6 +37,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -104,6 +108,10 @@ import com.example.ui.screens.TutorialScreen
 import com.example.ui.screens.UsdtDepositScreen
 import com.example.ui.screens.WalletScreen
 import com.example.ui.screens.WithdrawalScreen
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.LocalizedContextWrapper
+import com.example.ui.i18n.localizeRuntimeMessage
+import com.example.ui.i18n.t
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpErrorBg
@@ -184,6 +192,19 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
     )
 
   val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val baseConfiguration = LocalConfiguration.current
+  val appLocale = remember(state.preferredLanguage) { Locale(state.preferredLanguage.code) }
+  val localizedConfiguration =
+    remember(baseConfiguration, appLocale) {
+      Configuration(baseConfiguration).apply { setLocale(appLocale) }
+    }
+  val localizedContext =
+    remember(activityContext, localizedConfiguration) {
+      LocalizedContextWrapper(
+        base = activityContext,
+        localizedResources = activityContext.createConfigurationContext(localizedConfiguration).resources,
+      )
+    }
   val latestIntent by latestIntentFlow.collectAsStateWithLifecycle()
   val navController = rememberNavController()
   val backStackEntry by navController.currentBackStackEntryAsState()
@@ -296,9 +317,10 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
   }
 
   fun showToastMessage(msg: String) {
+    val localized = localizeRuntimeMessage(msg, state.preferredLanguage)
     scope.launch {
       snackbarHostState.currentSnackbarData?.dismiss()
-      snackbarHostState.showSnackbar(msg)
+      snackbarHostState.showSnackbar(localized)
     }
   }
 
@@ -343,6 +365,11 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
     }
   }
 
+  CompositionLocalProvider(
+    LocalContext provides localizedContext,
+    LocalConfiguration provides localizedConfiguration,
+    LocalAppLanguage provides state.preferredLanguage,
+  ) {
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val isExpandedScreen = maxWidth >= 840.dp
     val showShellNav = currentRoute != null && currentRoute !in authRoutes
@@ -386,12 +413,12 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
             ) {
               Icon(
                 imageVector = Icons.Default.WifiOff,
-                contentDescription = "Offline",
+                contentDescription = t("Offline", "ऑफ़लाइन"),
                 tint = PnpError,
                 modifier = Modifier.size(16.dp),
               )
               Text(
-                text = OFFLINE_ERROR_MESSAGE,
+                text = localizeRuntimeMessage(OFFLINE_ERROR_MESSAGE, state.preferredLanguage),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = PnpError,
               )
@@ -644,6 +671,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                 state = state,
                 onNavigate = ::navigateTo,
                 onCurrencyPreferenceChange = viewModel::setPreferredCurrency,
+                onLanguagePreferenceChange = viewModel::setPreferredLanguage,
                 onLogout = {
                   signOutFromFirebase(
                     context = context,
@@ -751,6 +779,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
                   showPaymentHistory = true
                   navigateTopLevel(PnpRoutes.PAYMENT)
                 },
+                onLanguagePreferenceChange = viewModel::setPreferredLanguage,
                 onShowMessage = ::showToastMessage,
                 onBack = {
                   viewModel.clearSelectedUsdtDeposit()
@@ -924,5 +953,6 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
     if (showSplash) {
       LaunchSplashOverlay(onSplashFinished = { showSplash = false })
     }
+  }
   }
 }

@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AdminReferralFilter
+import com.example.model.AppLanguage
 import com.example.model.CURRENT_STATS_BASELINE_VERSION
 import com.example.model.CurrencyType
 import com.example.model.InviteCodeGenerator
@@ -35,6 +36,7 @@ private val Context.pnpDataStore: DataStore<Preferences> by
 
 data class FrontendPreferences(
   val preferredCurrency: CurrencyType = CurrencyType.INR,
+  val preferredLanguage: AppLanguage = AppLanguage.ENGLISH,
   val preferredScoreTier: String = "Tier A (1 pt = ₹1.00)",
   val isAuthenticated: Boolean = false,
   val activeUserId: String? = null,
@@ -50,6 +52,7 @@ open class PnpPreferencesRepository(private val context: Context) {
 
   private object Keys {
     val PREFERRED_CURRENCY = stringPreferencesKey("preferred_currency")
+    val PREFERRED_LANGUAGE = stringPreferencesKey("preferred_language")
     val PREFERRED_SCORE_TIER = stringPreferencesKey("preferred_score_tier")
     val IS_AUTHENTICATED = booleanPreferencesKey("is_authenticated")
     val ACTIVE_USER_ID = stringPreferencesKey("active_user_id")
@@ -71,6 +74,9 @@ open class PnpPreferencesRepository(private val context: Context) {
       val currencyStr = prefs[Keys.PREFERRED_CURRENCY] ?: CurrencyType.INR.name
       val currency =
         runCatching { CurrencyType.valueOf(currencyStr) }.getOrDefault(CurrencyType.INR)
+      val languageStr = prefs[Keys.PREFERRED_LANGUAGE] ?: AppLanguage.ENGLISH.name
+      val language =
+        runCatching { AppLanguage.valueOf(languageStr) }.getOrDefault(AppLanguage.ENGLISH)
       val tier =
         prefs[Keys.PREFERRED_SCORE_TIER] ?: "Tier A (1 pt = ₹1.00)"
       val pendingCode = prefs[Keys.PENDING_REFERRAL_CODE]?.trim().orEmpty()
@@ -92,6 +98,7 @@ open class PnpPreferencesRepository(private val context: Context) {
         }
       FrontendPreferences(
         preferredCurrency = currency,
+        preferredLanguage = language,
         preferredScoreTier = tier,
         isAuthenticated = prefs[Keys.IS_AUTHENTICATED] ?: false,
         activeUserId = prefs[Keys.ACTIVE_USER_ID],
@@ -107,6 +114,10 @@ open class PnpPreferencesRepository(private val context: Context) {
 
   open suspend fun savePreferredCurrency(currency: CurrencyType) {
     context.pnpDataStore.edit { prefs -> prefs[Keys.PREFERRED_CURRENCY] = currency.name }
+  }
+
+  open suspend fun savePreferredLanguage(language: AppLanguage) {
+    context.pnpDataStore.edit { prefs -> prefs[Keys.PREFERRED_LANGUAGE] = language.name }
   }
 
   open suspend fun savePreferredScoreTier(tier: String) {

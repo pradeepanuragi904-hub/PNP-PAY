@@ -103,6 +103,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.model.AppLanguage
 import com.example.model.MAXIMUM_USDT_DEPOSIT
 import com.example.model.MAXIMUM_USDT_DEPOSIT_ERROR
 import com.example.model.MINIMUM_USDT_DEPOSIT
@@ -117,6 +118,9 @@ import com.example.ui.components.QrCodeCard
 import com.example.ui.components.formatCountdown
 import com.example.ui.components.formatInr
 import com.example.ui.components.formatUsdt
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.localizeRuntimeMessage
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import kotlinx.coroutines.delay
 
@@ -152,10 +156,13 @@ fun UsdtDepositScreen(
   onRecheckStatus: (String, (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(false, "Unavailable") },
   onOpenNotifications: () -> Unit = {},
   onOpenUsdtHistory: () -> Unit,
+  onLanguagePreferenceChange: (AppLanguage) -> Unit = {},
   onShowMessage: (String) -> Unit,
   onBack: () -> Unit,
 ) {
   val clipboard = LocalClipboardManager.current
+  val activeLanguage = LocalAppLanguage.current
+  val isHindi = activeLanguage == AppLanguage.HINDI
   val selectedNetwork = state.selectedUsdtNetwork
   var amountInput by remember { mutableStateOf("100") }
   var txHashInput by remember { mutableStateOf("") }
@@ -166,7 +173,6 @@ fun UsdtDepositScreen(
   var submissionFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
   var copiedAddress by remember(selectedNetwork) { mutableStateOf<String?>(null) }
   var selectedStatusTab by remember { mutableStateOf(TxStatus.PENDING) }
-  var isHindi by remember { mutableStateOf(false) }
   var showLangMenu by remember { mutableStateOf(false) }
   var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -308,7 +314,7 @@ fun UsdtDepositScreen(
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-              contentDescription = "Back",
+              contentDescription = t("Back", "वापस"),
               tint = CyberTextPrimary,
             )
           }
@@ -366,7 +372,7 @@ fun UsdtDepositScreen(
             ) {
               Icon(
                 imageVector = Icons.Default.Notifications,
-                contentDescription = "Notifications",
+                contentDescription = t("Notifications", "सूचनाएं"),
                 tint = CyberTextPrimary,
               )
             }
@@ -390,7 +396,7 @@ fun UsdtDepositScreen(
               ) {
                 Icon(
                   imageVector = Icons.Default.Language,
-                  contentDescription = "Select language",
+                  contentDescription = t("Select language", "भाषा चुनें"),
                   tint = CyberTextPrimary,
                   modifier = Modifier.size(16.dp),
                 )
@@ -416,14 +422,14 @@ fun UsdtDepositScreen(
               DropdownMenuItem(
                 text = { Text("English", color = CyberTextPrimary) },
                 onClick = {
-                  isHindi = false
+                  onLanguagePreferenceChange(AppLanguage.ENGLISH)
                   showLangMenu = false
                 },
               )
               DropdownMenuItem(
                 text = { Text("हिन्दी (Hindi)", color = CyberTextPrimary) },
                 onClick = {
-                  isHindi = true
+                  onLanguagePreferenceChange(AppLanguage.HINDI)
                   showLangMenu = false
                 },
               )
@@ -593,7 +599,7 @@ fun UsdtDepositScreen(
                 )
               }
               Text(
-                text = if (displayedNetwork == UsdtNetwork.TRON_TRC20) "Selected" else "Alternative",
+                text = if (displayedNetwork == UsdtNetwork.TRON_TRC20) t("Selected", "चयनित") else t("Alternative", "वैकल्पिक"),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (displayedNetwork == UsdtNetwork.TRON_TRC20) CyberCyan else CyberTextSecondary,
               )
@@ -674,7 +680,7 @@ fun UsdtDepositScreen(
                   color = CyberTextPrimary,
                 )
                 Text(
-                  text = "Min $10 • Max $1,000",
+                  text = t("Min \$10 • Max \$1,000", "न्यूनतम \$10 • अधिकतम \$1,000"),
                   style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                   color = CyberGold,
                 )
@@ -691,7 +697,7 @@ fun UsdtDepositScreen(
                 },
                 readOnly = isBoundOrderLocked,
                 placeholder = {
-                  Text("Enter USDT amount ($10 - $1,000)", color = CyberTextSecondary)
+                  Text(t("Enter USDT amount (\$10 - \$1,000)", "USDT राशि दर्ज करें (\$10 - \$1,000)"), color = CyberTextSecondary)
                 },
                 prefix = {
                   Text(
@@ -780,7 +786,7 @@ fun UsdtDepositScreen(
                       modifier = Modifier.testTag("usdt_hero_rate_label"),
                     )
                     Text(
-                      text = "You will receive: ${formatInr(estimatedInr)}",
+                      text = t("You will receive: ${formatInr(estimatedInr)}", "आपको प्राप्त होगा: ${formatInr(estimatedInr)}"),
                       style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = JetBrainsMono,
                         fontWeight = FontWeight.Bold,
@@ -830,7 +836,7 @@ fun UsdtDepositScreen(
                         .testTag("usdt_create_order_button"),
                   ) {
                     Text(
-                      text = "Place Order",
+                      text = t("Place Order", "ऑर्डर दें"),
                       style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                       color = CyberBlueStart,
                       modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -867,7 +873,10 @@ fun UsdtDepositScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                      text = "Order #${activeOrder.orderCode} • Complete payment",
+                      text = t(
+                        "Order #${activeOrder.orderCode} • Complete payment",
+                        "ऑर्डर #${activeOrder.orderCode} • भुगतान पूरा करें",
+                      ),
                       style = MaterialTheme.typography.labelSmall,
                       color = CyberTextPrimary,
                     )
@@ -913,7 +922,7 @@ fun UsdtDepositScreen(
                   validationError = null
                   submissionFeedback = null
                 },
-                placeholder = { Text("Enter TXID here", color = CyberTextSecondary) },
+                placeholder = { Text(t("Enter TXID here", "यहां TXID दर्ज करें"), color = CyberTextSecondary) },
                 leadingIcon = {
                   Text(
                     text = "#",
@@ -993,33 +1002,33 @@ fun UsdtDepositScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                   ) {
-                    AsyncImage(
-                      model = screenshotUri,
-                      contentDescription = "Selected payment screenshot",
-                      contentScale = ContentScale.Crop,
-                      modifier =
-                        Modifier
-                          .size(48.dp)
-                          .clip(RoundedCornerShape(8.dp))
-                          .border(1.dp, CyberGreen, RoundedCornerShape(8.dp)),
-                    )
+                      AsyncImage(
+                        model = screenshotUri,
+                        contentDescription = t("Selected payment screenshot", "चयनित भुगतान स्क्रीनशॉट"),
+                        contentScale = ContentScale.Crop,
+                        modifier =
+                          Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, CyberGreen, RoundedCornerShape(8.dp)),
+                      )
                     Column(modifier = Modifier.weight(1f)) {
                       Text(
-                        text = screenshotLabel ?: "Screenshot selected",
+                        text = screenshotLabel ?: t("Screenshot selected", "स्क्रीनशॉट चयनित"),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = CyberGreen,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                       )
                       Text(
-                        text = "Tap to replace screenshot",
+                        text = t("Tap to replace screenshot", "स्क्रीनशॉट बदलने के लिए टैप करें"),
                         style = MaterialTheme.typography.labelSmall,
                         color = CyberTextSecondary,
                       )
                     }
                     Icon(
                       imageVector = Icons.Default.CheckCircle,
-                      contentDescription = "Uploaded",
+                      contentDescription = t("Uploaded", "अपलोड किया गया"),
                       tint = CyberGreen,
                       modifier = Modifier.size(20.dp),
                     )
@@ -1058,7 +1067,7 @@ fun UsdtDepositScreen(
 
             if (validationError != null) {
               Text(
-                text = validationError!!,
+                text = localizeRuntimeMessage(validationError!!, activeLanguage),
                 color = CyberRed,
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.testTag("usdt_deposit_error"),
@@ -1074,7 +1083,7 @@ fun UsdtDepositScreen(
                 modifier = Modifier.fillMaxWidth(),
               ) {
                 Text(
-                  text = msg,
+                  text = localizeRuntimeMessage(msg, activeLanguage),
                   style = MaterialTheme.typography.bodySmall,
                   color = if (ok) CyberGreen else CyberRed,
                   modifier = Modifier.padding(10.dp),
@@ -1215,7 +1224,7 @@ fun UsdtDepositScreen(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           OrderCountTabPill(
-            label = "Pending Orders",
+            label = t("Pending Orders", "लंबित ऑर्डर"),
             count = pendingDeposits.size,
             icon = Icons.Default.Description,
             accent = CyberGold,
@@ -1225,7 +1234,7 @@ fun UsdtDepositScreen(
             onClick = { selectedStatusTab = TxStatus.PENDING },
           )
           OrderCountTabPill(
-            label = "Successful Orders",
+            label = t("Successful Orders", "सफल ऑर्डर"),
             count = successfulDeposits.size,
             icon = Icons.Default.CheckCircle,
             accent = CyberGreen,
@@ -1235,7 +1244,7 @@ fun UsdtDepositScreen(
             onClick = { selectedStatusTab = TxStatus.SUCCESS },
           )
           OrderCountTabPill(
-            label = "Failed Orders",
+            label = t("Failed Orders", "विफल ऑर्डर"),
             count = failedDeposits.size,
             icon = Icons.Default.Cancel,
             accent = CyberRed,
@@ -1259,9 +1268,9 @@ fun UsdtDepositScreen(
             Text(
               text =
                 when (selectedStatusTab) {
-                  TxStatus.PENDING -> "No pending USDT deposit orders yet."
-                  TxStatus.SUCCESS -> "No verified USDT deposit orders yet."
-                  TxStatus.FAILED -> "No failed or expired USDT deposit orders."
+                  TxStatus.PENDING -> t("No pending USDT deposit orders yet.", "अभी तक कोई लंबित USDT जमा ऑर्डर नहीं है।")
+                  TxStatus.SUCCESS -> t("No verified USDT deposit orders yet.", "अभी तक कोई सत्यापित USDT जमा ऑर्डर नहीं है।")
+                  TxStatus.FAILED -> t("No failed or expired USDT deposit orders.", "कोई विफल या समय-समाप्त USDT जमा ऑर्डर नहीं है।")
                 },
               style = MaterialTheme.typography.bodySmall,
               color = CyberTextSecondary,
@@ -1310,7 +1319,7 @@ fun UsdtDepositScreen(
             ),
           modifier = Modifier.fillMaxWidth().height(48.dp).testTag("usdt_view_history_button"),
         ) {
-          Text("View Full USDT Payment History", style = MaterialTheme.typography.labelLarge)
+          Text(t("View Full USDT Payment History", "पूर्ण USDT भुगतान इतिहास देखें"), style = MaterialTheme.typography.labelLarge)
         }
       }
 
@@ -1466,7 +1475,7 @@ private fun AddressDetailsBlock(
           )
           Spacer(modifier = Modifier.width(4.dp))
           Text(
-            text = "Active",
+            text = t("Active", "सक्रिय"),
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
             color = CyberGreen,
           )
@@ -1476,7 +1485,7 @@ private fun AddressDetailsBlock(
 
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(
-        text = "Wallet Address:",
+        text = t("Wallet Address:", "वॉलेट पता:"),
         style = MaterialTheme.typography.labelSmall,
         color = CyberTextSecondary,
       )
@@ -1509,13 +1518,13 @@ private fun AddressDetailsBlock(
       Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
           imageVector = if (isCopied) Icons.Default.CheckCircle else Icons.Default.ContentCopy,
-          contentDescription = if (isCopied) "Address Copied" else "Copy Address",
+          contentDescription = if (isCopied) t("Address Copied", "पता कॉपी हो गया") else t("Copy Address", "पता कॉपी करें"),
           tint = Color.White,
           modifier = Modifier.size(16.dp),
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-          text = if (isCopied) "Address Copied" else "Copy Address",
+          text = if (isCopied) t("Address Copied", "पता कॉपी हो गया") else t("Copy Address", "पता कॉपी करें"),
           style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
           color = Color.White,
         )
@@ -1545,16 +1554,16 @@ private fun DepositRulesInfoCard(modifier: Modifier = Modifier) {
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-          text = "Deposit Rules & Information",
+          text = t("Deposit Rules & Information", "जमा नियम और जानकारी"),
           style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
           color = CyberTextPrimary,
         )
       }
-      RuleNumberedLine("1.", "Minimum Deposit: \$10 (USD)")
-      RuleNumberedLine("2.", "Maximum Deposit: \$1,000 (USD)")
+      RuleNumberedLine("1.", t("Minimum Deposit: \$10 (USD)", "न्यूनतम जमा: \$10 (USD)"))
+      RuleNumberedLine("2.", t("Maximum Deposit: \$1,000 (USD)", "अधिकतम जमा: \$1,000 (USD)"))
       RuleNumberedLine("3.", "1 USDT = ₹114 (INR)", highlight = CyberGold)
-      RuleNumberedLine("4.", "After successful verification, your wallet will be credited in INR.")
-      RuleNumberedLine("5.", "You must use the correct network and wallet address.")
+      RuleNumberedLine("4.", t("After successful verification, your wallet will be credited in INR.", "सफल सत्यापन के बाद, आपका वॉलेट INR में क्रेडिट किया जाएगा।"))
+      RuleNumberedLine("5.", t("You must use the correct network and wallet address.", "आपको सही नेटवर्क और वॉलेट पता का उपयोग करना होगा।"))
     }
   }
 }
@@ -1600,15 +1609,15 @@ private fun ImportantRulesCard(modifier: Modifier = Modifier) {
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-          text = "Important Rules",
+          text = t("Important Rules", "महत्वपूर्ण नियम"),
           style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
           color = CyberGreen,
         )
       }
-      ImportantRuleItem("Deposit Amount must be between \$10 and \$1,000")
-      ImportantRuleItem("Provide correct TXID & screenshot")
-      ImportantRuleItem("Wait for blockchain confirmation")
-      ImportantRuleItem("Failed or expired orders move to Failed History")
+      ImportantRuleItem(t("Deposit Amount must be between \$10 and \$1,000", "जमा राशि \$10 से \$1,000 के बीच होनी चाहिए"))
+      ImportantRuleItem(t("Provide correct TXID & screenshot", "सही TXID और स्क्रीनशॉट प्रदान करें"))
+      ImportantRuleItem(t("Wait for blockchain confirmation", "ब्लॉकचेन पुष्टि की प्रतीक्षा करें"))
+      ImportantRuleItem(t("Failed or expired orders move to Failed History", "विफल या समय-समाप्त ऑर्डर विफल इतिहास में चले जाते हैं"))
     }
   }
 }
@@ -1637,6 +1646,7 @@ private fun ActiveOrderReviewCard(
   nowMillis: Long,
   onRefreshStatus: () -> Unit,
 ) {
+  val activeLanguage = LocalAppLanguage.current
   val displayUsdt = record.verifiedAmountUsdt ?: record.requestedAmountUsdt
   val inrValue = convertUsdtToInr(displayUsdt)
   val isAwaitingPayment = record.status == TxStatus.PENDING && record.isAwaitingPayment
@@ -1644,10 +1654,10 @@ private fun ActiveOrderReviewCard(
 
   val statusTitle =
     when {
-      isAwaitingPayment -> "Payment Pending"
-      isReviewing -> "Order Review"
-      record.status == TxStatus.SUCCESS -> "Successful"
-      else -> "Failed"
+      isAwaitingPayment -> t("Payment Pending", "भुगतान लंबित")
+      isReviewing -> t("Order Review", "ऑर्डर समीक्षा")
+      record.status == TxStatus.SUCCESS -> t("Successful", "सफल")
+      else -> t("Failed", "विफल")
     }
   val statusColor =
     when {
@@ -1693,7 +1703,7 @@ private fun ActiveOrderReviewCard(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "Order ID",
+              text = t("Order ID", "ऑर्डर आईडी"),
               style = MaterialTheme.typography.labelMedium,
               color = CyberTextPrimary,
             )
@@ -1722,9 +1732,9 @@ private fun ActiveOrderReviewCard(
               text =
                 if (isAwaitingPayment && record.paymentExpiresAtEpochMs != null) {
                   val remSec = ((record.paymentExpiresAtEpochMs - nowMillis).coerceAtLeast(0L) / 1000L).toInt()
-                  "Expire: ${formatCountdown(remSec)}"
+                  t("Expire: ${formatCountdown(remSec)}", "समाप्ति: ${formatCountdown(remSec)}")
                 } else {
-                  "Review Time: 2 Hours"
+                  t("Review Time: 2 Hours", "समीक्षा समय: 2 घंटे")
                 },
               style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.SemiBold,
@@ -1740,7 +1750,7 @@ private fun ActiveOrderReviewCard(
           horizontalAlignment = Alignment.Start,
         ) {
           Text(
-            text = "Amount",
+            text = t("Amount", "राशि"),
             style = MaterialTheme.typography.labelSmall,
             color = CyberTextSecondary,
           )
@@ -1778,7 +1788,7 @@ private fun ActiveOrderReviewCard(
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
-              text = "Status",
+              text = t("Status", "स्थिति"),
               style = MaterialTheme.typography.labelSmall,
               color = CyberTextSecondary,
             )
@@ -1814,8 +1824,8 @@ private fun ActiveOrderReviewCard(
       if (isReviewing || isAwaitingPayment) {
         Text(
           text =
-            if (isAwaitingPayment) "Transfer USDT to the address above and upload your proof."
-            else "Your payment is under review. Please wait...",
+            if (isAwaitingPayment) t("Transfer USDT to the address above and upload your proof.", "ऊपर दिए पते पर USDT ट्रांसफर करें और अपना प्रमाण अपलोड करें।")
+            else t("Your payment is under review. Please wait...", "आपके भुगतान की समीक्षा हो रही है। कृपया प्रतीक्षा करें..."),
           style = MaterialTheme.typography.labelSmall,
           color = CyberTextSecondary,
           modifier = Modifier.align(Alignment.End),
@@ -1866,7 +1876,7 @@ private fun ActiveOrderReviewCard(
         }
       } else {
         Text(
-          text = record.verificationMessage,
+          text = localizeRuntimeMessage(record.verificationMessage, activeLanguage),
           style = MaterialTheme.typography.bodySmall,
           color = if (record.status == TxStatus.FAILED) CyberRed else CyberGreen,
         )
@@ -1991,10 +2001,10 @@ private fun CyberUsdtHistoryCard(
           Text(
             text =
               when {
-                record.status == TxStatus.PENDING && record.isAwaitingPayment -> "Payment Pending"
-                record.status == TxStatus.PENDING -> "Order Review"
-                record.status == TxStatus.SUCCESS -> "Successful"
-                else -> "Failed"
+                record.status == TxStatus.PENDING && record.isAwaitingPayment -> t("Payment Pending", "भुगतान लंबित")
+                record.status == TxStatus.PENDING -> t("Order Review", "ऑर्डर समीक्षा")
+                record.status == TxStatus.SUCCESS -> t("Successful", "सफल")
+                else -> t("Failed", "विफल")
               },
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
             color = accent,
@@ -2017,7 +2027,7 @@ private fun CyberUsdtHistoryCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
           AsyncImage(
             model = record.screenshotUri,
-            contentDescription = "Uploaded deposit screenshot",
+            contentDescription = t("Uploaded deposit screenshot", "अपलोड किया गया जमा स्क्रीनशॉट"),
             contentScale = ContentScale.Crop,
             modifier =
               Modifier
@@ -2027,7 +2037,7 @@ private fun CyberUsdtHistoryCard(
           )
           Spacer(modifier = Modifier.width(8.dp))
           Text(
-            text = "Payment proof attached",
+            text = t("Payment proof attached", "भुगतान प्रमाण संलग्न"),
             style = MaterialTheme.typography.labelSmall,
             color = CyberGreen,
           )
@@ -2040,7 +2050,7 @@ private fun CyberUsdtHistoryCard(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = record.verificationMessage,
+          text = localizeRuntimeMessage(record.verificationMessage, LocalAppLanguage.current),
           style = MaterialTheme.typography.labelSmall,
           color = if (record.status == TxStatus.FAILED) CyberRed else CyberTextSecondary,
           modifier = Modifier.weight(1f),
@@ -2054,7 +2064,7 @@ private fun CyberUsdtHistoryCard(
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onRefresh),
           ) {
             Text(
-              text = "Re-check",
+              text = t("Re-check", "पुनः जांचें"),
               style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
               color = CyberCyan,
               modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),

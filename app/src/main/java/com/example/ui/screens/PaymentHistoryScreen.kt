@@ -68,6 +68,9 @@ import com.example.ui.components.PnpTopBar
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatInr
 import com.example.ui.components.formatUsdt
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.localizeRuntimeMessage
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpBackgroundSecondary
@@ -109,7 +112,7 @@ fun PaymentHistoryScreen(
     }
 
   Column(modifier = Modifier.fillMaxSize().background(PnpBackground)) {
-    PnpTopBar(title = "Payment History", onBack = onBack)
+    PnpTopBar(title = t("Payment History", "भुगतान इतिहास"), onBack = onBack)
 
     // Receive and Purchase Tabs
     TabRow(
@@ -127,7 +130,7 @@ fun PaymentHistoryScreen(
       Tab(
         selected = selectedTab == TransactionTab.RECEIVE,
         onClick = { selectedTab = TransactionTab.RECEIVE },
-        text = { Text("Receive", fontWeight = FontWeight.SemiBold) },
+        text = { Text(t("Receive", "प्राप्त"), fontWeight = FontWeight.SemiBold) },
         selectedContentColor = PnpGreen,
         unselectedContentColor = PnpTextSecondary,
         modifier = Modifier.testTag("payment_tab_receive"),
@@ -135,7 +138,7 @@ fun PaymentHistoryScreen(
       Tab(
         selected = selectedTab == TransactionTab.PURCHASE,
         onClick = { selectedTab = TransactionTab.PURCHASE },
-        text = { Text("Purchase", fontWeight = FontWeight.SemiBold) },
+        text = { Text(t("Purchase", "खरीद"), fontWeight = FontWeight.SemiBold) },
         selectedContentColor = PnpGreen,
         unselectedContentColor = PnpTextSecondary,
         modifier = Modifier.testTag("payment_tab_purchase"),
@@ -170,7 +173,10 @@ fun PaymentHistoryScreen(
               ) {
                 Column {
                   Text(
-                    text = "Wallet Balance (${selectedCurrency.label})",
+                    text = t(
+                      "Wallet Balance (${selectedCurrency.label})",
+                      "वॉलेट बैलेंस (${selectedCurrency.label})",
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White.copy(alpha = 0.9f),
                   )
@@ -197,7 +203,7 @@ fun PaymentHistoryScreen(
                     modifier = Modifier.testTag("wallet_usdt_rate_label"),
                   )
                 }
-                DemoBadge(text = "NON-WITHDRAWABLE", darkBackdrop = true)
+                DemoBadge(text = t("NON-WITHDRAWABLE", "निकासी-रहित"), darkBackdrop = true)
               }
 
               Row(
@@ -211,7 +217,7 @@ fun PaymentHistoryScreen(
                 ) {
                   Column(modifier = Modifier.padding(10.dp)) {
                     Text(
-                      text = "Rewards",
+                      text = t("Rewards", "इनाम"),
                       style = MaterialTheme.typography.labelSmall,
                       color = Color.White.copy(alpha = 0.88f),
                     )
@@ -225,7 +231,10 @@ fun PaymentHistoryScreen(
                       color = Color.White,
                     )
                     Text(
-                      text = "Payable: ${formatInr(state.actualPayableRewardInr)}",
+                      text = t(
+                        "Payable: ${formatInr(state.actualPayableRewardInr)}",
+                        "देय: ${formatInr(state.actualPayableRewardInr)}",
+                      ),
                       style = MaterialTheme.typography.labelSmall,
                       color = Color.White.copy(alpha = 0.8f),
                     )
@@ -238,7 +247,7 @@ fun PaymentHistoryScreen(
                 ) {
                   Column(modifier = Modifier.padding(10.dp)) {
                     Text(
-                      text = "Pending",
+                      text = t("Pending", "लंबित"),
                       style = MaterialTheme.typography.labelSmall,
                       color = Color.White.copy(alpha = 0.88f),
                     )
@@ -252,7 +261,7 @@ fun PaymentHistoryScreen(
                       color = Color.White,
                     )
                     Text(
-                      text = "Verification Required",
+                      text = t("Verification Required", "सत्यापन आवश्यक"),
                       style = MaterialTheme.typography.labelSmall,
                       color = Color.White.copy(alpha = 0.8f),
                     )
@@ -297,7 +306,12 @@ fun PaymentHistoryScreen(
             value = searchQuery,
             onValueChange = { searchQuery = it },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = PnpGreen) },
-            placeholder = { Text("Search transaction or order reference...", color = PnpTextSecondary) },
+            placeholder = {
+              Text(
+                t("Search transaction or order reference...", "लेनदेन या ऑर्डर संदर्भ खोजें..."),
+                color = PnpTextSecondary,
+              )
+            },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             colors =
@@ -315,7 +329,7 @@ fun PaymentHistoryScreen(
               FilterChip(
                 selected = selectedStatusFilter == null,
                 onClick = { selectedStatusFilter = null },
-                label = { Text("All") },
+                label = { Text(t("All", "सभी")) },
                 colors =
                   FilterChipDefaults.filterChipColors(
                     containerColor = PnpCardWhite,
@@ -340,7 +354,7 @@ fun PaymentHistoryScreen(
                   selectedStatusFilter =
                     if (selectedStatusFilter == TxStatus.SUCCESS) null else TxStatus.SUCCESS
                 },
-                label = { Text("Successful") },
+                label = { Text(t("Successful", "सफल")) },
                 colors =
                   FilterChipDefaults.filterChipColors(
                     containerColor = PnpCardWhite,
@@ -365,7 +379,7 @@ fun PaymentHistoryScreen(
                   selectedStatusFilter =
                     if (selectedStatusFilter == TxStatus.FAILED) null else TxStatus.FAILED
                 },
-                label = { Text("Failed") },
+                label = { Text(t("Failed", "विफल")) },
                 colors =
                   FilterChipDefaults.filterChipColors(
                     containerColor = PnpCardWhite,
@@ -390,7 +404,7 @@ fun PaymentHistoryScreen(
                   selectedStatusFilter =
                     if (selectedStatusFilter == TxStatus.PENDING) null else TxStatus.PENDING
                 },
-                label = { Text("Pending") },
+                label = { Text(t("Pending", "लंबित")) },
                 colors =
                   FilterChipDefaults.filterChipColors(
                     containerColor = PnpCardWhite,
@@ -421,13 +435,16 @@ fun PaymentHistoryScreen(
           ) {
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "My Wallet & UPI Accounts",
+                text = t("My Wallet & UPI Accounts", "मेरा वॉलेट और UPI खाते"),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = PnpTextPrimary,
               )
               Spacer(modifier = Modifier.height(2.dp))
               Text(
-                text = "Add PhonePe, Navi, Google Pay, MobiKwik or IndusPay UPI IDs",
+                text = t(
+                  "Add PhonePe, Navi, Google Pay, MobiKwik or IndusPay UPI IDs",
+                  "PhonePe, Navi, Google Pay, MobiKwik या IndusPay UPI आईडी जोड़ें",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = PnpTextSecondary,
               )
@@ -443,7 +460,7 @@ fun PaymentHistoryScreen(
                 ),
               modifier = Modifier.height(42.dp).testTag("payment_open_wallet_button"),
             ) {
-              Text("Open Wallet", style = MaterialTheme.typography.labelMedium)
+              Text(t("Open Wallet", "वॉलेट खोलें"), style = MaterialTheme.typography.labelMedium)
             }
           }
         }
@@ -459,13 +476,16 @@ fun PaymentHistoryScreen(
             ) {
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "USDT Deposit (Min 10 USDT)",
+                  text = t("USDT Deposit (Min 10 USDT)", "USDT जमा (न्यूनतम 10 USDT)"),
                   style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                   color = PnpTextPrimary,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                  text = "BSC (BEP20) & TRON (TRC20) • $USDT_RATE_DISPLAY_LABEL (App Rate)",
+                  text = t(
+                    "BSC (BEP20) & TRON (TRC20) • $USDT_RATE_DISPLAY_LABEL (App Rate)",
+                    "BSC (BEP20) और TRON (TRC20) • $USDT_RATE_DISPLAY_LABEL (ऐप दर)",
+                  ),
                   style = MaterialTheme.typography.bodySmall,
                   color = PnpTextSecondary,
                 )
@@ -481,7 +501,7 @@ fun PaymentHistoryScreen(
                   ),
                 modifier = Modifier.height(42.dp).testTag("payment_usdt_deposit_button"),
               ) {
-                Text("Deposit USDT", style = MaterialTheme.typography.labelMedium)
+                Text(t("Deposit USDT", "USDT जमा करें"), style = MaterialTheme.typography.labelMedium)
               }
             }
           }
@@ -503,12 +523,15 @@ fun PaymentHistoryScreen(
                 modifier = Modifier.size(40.dp),
               )
               Text(
-                text = "No matching transactions",
+                text = t("No matching transactions", "कोई मिलान लेनदेन नहीं"),
                 style = MaterialTheme.typography.titleMedium,
                 color = PnpTextPrimary,
               )
               Text(
-                text = "Adjust Receive/Purchase, INR/USDT, or status filters to view transactions.",
+                text = t(
+                  "Adjust Receive/Purchase, INR/USDT, or status filters to view transactions.",
+                  "लेनदेन देखने के लिए प्राप्त/खरीद, INR/USDT या स्थिति फ़िल्टर समायोजित करें।",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = PnpTextSecondary,
               )
@@ -575,7 +598,7 @@ private fun PaymentTransactionCard(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
-        text = tx.title,
+        text = localizeRuntimeMessage(tx.title, LocalAppLanguage.current),
         style = MaterialTheme.typography.titleSmall,
         color = PnpTextPrimary,
         modifier = Modifier.weight(1f),
@@ -591,7 +614,7 @@ private fun PaymentTransactionCard(
     ) {
       Column {
         Text(
-          text = "Transaction Amount",
+          text = t("Transaction Amount", "लेनदेन राशि"),
           style = MaterialTheme.typography.labelSmall,
           color = PnpTextSecondary,
         )
@@ -609,7 +632,7 @@ private fun PaymentTransactionCard(
       }
       Column(horizontalAlignment = Alignment.End) {
         Text(
-          text = "Reward",
+          text = t("Reward", "इनाम"),
           style = MaterialTheme.typography.labelSmall,
           color = PnpTextSecondary,
         )
@@ -642,12 +665,12 @@ private fun PaymentTransactionCard(
     ) {
       Column {
         Text(
-          text = "Ref: ${tx.orderCode}",
+          text = "${t("Ref", "संदर्भ")}: ${tx.orderCode}",
           style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
           color = PnpTextPrimary,
         )
         Text(
-          text = "Date & Time: ${tx.date}",
+          text = "${t("Date & Time", "दिनांक और समय")}: ${tx.date}",
           style = MaterialTheme.typography.labelSmall,
           color = PnpTextSecondary,
         )
@@ -664,13 +687,13 @@ private fun PaymentTransactionCard(
         ) {
           Icon(
             imageVector = Icons.Default.ContentCopy,
-            contentDescription = "Copy reference",
+            contentDescription = t("Copy reference", "संदर्भ कॉपी करें"),
             tint = PnpGreen,
             modifier = Modifier.size(13.dp),
           )
           Spacer(modifier = Modifier.width(4.dp))
           Text(
-            text = "Copy Ref",
+            text = t("Copy Ref", "संदर्भ कॉपी"),
             style = MaterialTheme.typography.labelSmall,
             color = PnpGreen,
           )

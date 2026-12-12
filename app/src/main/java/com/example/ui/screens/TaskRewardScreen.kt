@@ -59,6 +59,7 @@ import com.example.model.RewardType
 import com.example.model.formatIndianRupeesWhole
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpTopBar
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpBackgroundSecondary
@@ -103,7 +104,7 @@ fun TaskRewardScreen(
   }
 
   Column(modifier = Modifier.fillMaxSize().background(PnpBackground)) {
-    PnpTopBar(title = "Task & Reward", onBack = onBack)
+    PnpTopBar(title = t("Task & Reward", "टास्क और इनाम"), onBack = onBack)
 
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
@@ -140,7 +141,7 @@ fun TaskRewardScreen(
                   )
                   Spacer(modifier = Modifier.width(8.dp))
                   Text(
-                    text = "Task & Reward Milestones",
+                    text = t("Task & Reward Milestones", "टास्क और इनाम माइलस्टोन"),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = Color.White,
                   )
@@ -151,7 +152,7 @@ fun TaskRewardScreen(
                   border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
                 ) {
                   Text(
-                    text = "$claimedCount Claimed",
+                    text = t("$claimedCount Claimed", "$claimedCount क्लेम किए गए"),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = Color.White,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -164,19 +165,22 @@ fun TaskRewardScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
               ) {
                 HeroStatBox(
-                  label = "Daily Adding",
+                  label = t("Daily Adding", "दैनिक जोड़ना"),
                   value = formatIndianRupeesWhole(data.daily.currentAmount),
                   modifier = Modifier.weight(1f),
                 )
                 HeroStatBox(
-                  label = "Total Successful Adding",
+                  label = t("Total Successful Adding", "कुल सफल जोड़ना"),
                   value = formatIndianRupeesWhole(state.lifetimeAddingInr),
                   modifier = Modifier.weight(1f),
                 )
               }
 
               Text(
-                text = "Unlocked $unlockedLifetimeCount of ${data.lifetime.size} lifetime milestones. Claimed rewards require backend settlement before withdrawal.",
+                text = t(
+                  "Unlocked $unlockedLifetimeCount of ${data.lifetime.size} lifetime milestones. Claimed rewards require backend settlement before withdrawal.",
+                  "${data.lifetime.size} में से $unlockedLifetimeCount लाइफटाइम माइलस्टोन अनलॉक। क्लेम किए गए इनाम की निकासी से पहले बैकएंड निपटान आवश्यक है।",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.9f),
               )
@@ -209,12 +213,12 @@ fun TaskRewardScreen(
               Spacer(modifier = Modifier.width(10.dp))
               Column {
                 Text(
-                  text = "Daily Rewards",
+                  text = t("Daily Rewards", "दैनिक इनाम"),
                   style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                   color = PnpTextPrimary,
                 )
                 Text(
-                  text = "Complete daily adding goal",
+                  text = t("Complete daily adding goal", "दैनिक लक्ष्य पूरा करें"),
                   style = MaterialTheme.typography.bodySmall,
                   color = PnpTextSecondary,
                 )
@@ -234,19 +238,25 @@ fun TaskRewardScreen(
           ) {
             Column {
               Text(
-                text = "Daily Adding: ${formatIndianRupeesWhole(data.daily.currentAmount)}",
+                text = t(
+                  "Daily Adding: ${formatIndianRupeesWhole(data.daily.currentAmount)}",
+                  "दैनिक जोड़ना: ${formatIndianRupeesWhole(data.daily.currentAmount)}",
+                ),
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
                 color = PnpTextPrimary,
               )
               Text(
-                text = "Target: ${formatIndianRupeesWhole(data.daily.amount)}",
+                text = t(
+                  "Target: ${formatIndianRupeesWhole(data.daily.amount)}",
+                  "लक्ष्य: ${formatIndianRupeesWhole(data.daily.amount)}",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = PnpTextSecondary,
               )
             }
             Column(horizontalAlignment = Alignment.End) {
               Text(
-                text = "Reward",
+                text = t("Reward", "इनाम"),
                 style = MaterialTheme.typography.labelSmall,
                 color = PnpTextSecondary,
               )
@@ -273,7 +283,10 @@ fun TaskRewardScreen(
           )
           Spacer(modifier = Modifier.height(4.dp))
           Text(
-            text = "${(data.daily.progress * 100).toInt()}% of ₹50,000 target",
+            text = t(
+              "${(data.daily.progress * 100).toInt()}% of ₹50,000 target",
+              "₹50,000 लक्ष्य का ${(data.daily.progress * 100).toInt()}%",
+            ),
             style = MaterialTheme.typography.labelSmall,
             color = PnpTextSecondary,
           )
@@ -283,10 +296,10 @@ fun TaskRewardScreen(
           val isDailyLoading = claimingRewardId == data.daily.id
           val dailyButtonText =
             when {
-              data.daily.claimed -> "✓ Claimed"
-              isDailyLoading -> "Claiming..."
-              data.daily.unlocked -> "Claim ₹300"
-              else -> "Locked — Add ₹50,000"
+              data.daily.claimed -> t("✓ Claimed", "✓ क्लेम किया गया")
+              isDailyLoading -> t("Claiming...", "क्लेम हो रहा है...")
+              data.daily.unlocked -> t("Claim ₹300", "₹300 क्लेम करें")
+              else -> t("Locked — Add ₹50,000", "लॉक — ₹50,000 जोड़ें")
             }
           Button(
             onClick = { triggerClaim(data.daily.id, RewardType.DAILY) },
@@ -323,13 +336,16 @@ fun TaskRewardScreen(
       item {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Text(
-            text = "Lifetime Rewards",
+            text = t("Lifetime Rewards", "लाइफटाइम इनाम"),
             style = MaterialTheme.typography.titleLarge,
             color = PnpTextPrimary,
             modifier = Modifier.testTag("task_lifetime_heading"),
           )
           Text(
-            text = "Total Successful Adding: ${formatIndianRupeesWhole(state.lifetimeAddingInr)}",
+            text = t(
+              "Total Successful Adding: ${formatIndianRupeesWhole(state.lifetimeAddingInr)}",
+              "कुल सफल जोड़ना: ${formatIndianRupeesWhole(state.lifetimeAddingInr)}",
+            ),
             style =
               MaterialTheme.typography.bodyMedium.copy(
                 fontFamily = JetBrainsMono,
@@ -405,14 +421,17 @@ fun TaskRewardScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                  text = "$CASHBACK_RATE_PERCENT% Cashback Orders",
+                  text = t("$CASHBACK_RATE_PERCENT% Cashback Orders", "$CASHBACK_RATE_PERCENT% कैशबैक ऑर्डर"),
                   style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                   color = PnpTextPrimary,
                 )
               }
               Spacer(modifier = Modifier.height(2.dp))
               Text(
-                text = "Browse order slots with $CASHBACK_RATE_PERCENT% estimated cashback rewards.",
+                text = t(
+                  "Browse order slots with $CASHBACK_RATE_PERCENT% estimated cashback rewards.",
+                  "$CASHBACK_RATE_PERCENT% अनुमानित कैशबैक इनाम के साथ ऑर्डर स्लॉट देखें।",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = PnpTextSecondary,
               )
@@ -429,7 +448,7 @@ fun TaskRewardScreen(
                 ),
               modifier = Modifier.heightIn(min = 48.dp).testTag("task_open_cashback_button"),
             ) {
-              Text("Cashback", style = MaterialTheme.typography.labelMedium)
+              Text(t("Cashback", "कैशबैक"), style = MaterialTheme.typography.labelMedium)
               Spacer(modifier = Modifier.width(4.dp))
               Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -488,9 +507,9 @@ private fun RewardStatusChip(
 ) {
   val (label, bg, fg) =
     when {
-      claimed -> Triple("Claimed", PnpSuccessBg, PnpSuccess)
-      unlocked -> Triple("Unlocked", PnpGreenLight, PnpGreenDark)
-      else -> Triple("Locked", PnpBackgroundSecondary, PnpTextSecondary)
+      claimed -> Triple(t("Claimed", "क्लेम किया गया"), PnpSuccessBg, PnpSuccess)
+      unlocked -> Triple(t("Unlocked", "अनलॉक"), PnpGreenLight, PnpGreenDark)
+      else -> Triple(t("Locked", "लॉक"), PnpBackgroundSecondary, PnpTextSecondary)
     }
   Surface(
     shape = RoundedCornerShape(50),
@@ -530,12 +549,18 @@ private fun LifetimeRewardRowCard(
     ) {
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
-          text = "${formatIndianRupeesWhole(item.amount)} Lifetime Adding",
+          text = t(
+            "${formatIndianRupeesWhole(item.amount)} Lifetime Adding",
+            "${formatIndianRupeesWhole(item.amount)} लाइफटाइम जोड़ना",
+          ),
           style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
           color = PnpTextPrimary,
         )
         Text(
-          text = "${formatIndianRupeesWhole(item.reward)} Reward",
+          text = t(
+            "${formatIndianRupeesWhole(item.reward)} Reward",
+            "${formatIndianRupeesWhole(item.reward)} इनाम",
+          ),
           style =
             MaterialTheme.typography.titleLarge.copy(
               fontFamily = JetBrainsMono,
@@ -552,7 +577,10 @@ private fun LifetimeRewardRowCard(
     if (isSpecial1500) {
       Spacer(modifier = Modifier.height(6.dp))
       Text(
-        text = "Unlock only after ₹2,00,000 lifetime adding.",
+        text = t(
+          "Unlock only after ₹2,00,000 lifetime adding.",
+          "केवल ₹2,00,000 लाइफटाइम जोड़ने के बाद अनलॉक होगा।",
+        ),
         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
         color = PnpGreenDark,
         modifier = Modifier.testTag("task_special_1500_rule"),
@@ -578,7 +606,10 @@ private fun LifetimeRewardRowCard(
 
     Text(
       text =
-        "Progress: ${formatIndianRupeesWhole(clampedProgressInr)} / ${formatIndianRupeesWhole(item.unlockAt)}",
+        t(
+          "Progress: ${formatIndianRupeesWhole(clampedProgressInr)} / ${formatIndianRupeesWhole(item.unlockAt)}",
+          "प्रगति: ${formatIndianRupeesWhole(clampedProgressInr)} / ${formatIndianRupeesWhole(item.unlockAt)}",
+        ),
       style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
       color = PnpTextSecondary,
       modifier = Modifier.testTag("task_progress_${item.id}"),
@@ -607,7 +638,7 @@ private fun LifetimeRewardRowCard(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "✓ Claimed",
+              text = t("✓ Claimed", "✓ क्लेम किया गया"),
               style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
               color = PnpSuccess,
             )
@@ -637,8 +668,8 @@ private fun LifetimeRewardRowCard(
           Spacer(modifier = Modifier.width(8.dp))
           Text(
             text =
-              if (isClaimingThis) "Claiming..."
-              else "Claim ${formatIndianRupeesWhole(item.reward)}",
+              if (isClaimingThis) t("Claiming...", "क्लेम हो रहा है...")
+              else t("Claim ${formatIndianRupeesWhole(item.reward)}", "${formatIndianRupeesWhole(item.reward)} क्लेम करें"),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
           )
         }
@@ -664,7 +695,10 @@ private fun LifetimeRewardRowCard(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "Locked — Add ${formatIndianRupeesWhole(item.unlockAt)}",
+              text = t(
+                "Locked — Add ${formatIndianRupeesWhole(item.unlockAt)}",
+                "लॉक — ${formatIndianRupeesWhole(item.unlockAt)} जोड़ें",
+              ),
               style = MaterialTheme.typography.labelLarge,
               color = PnpTextSecondary,
             )

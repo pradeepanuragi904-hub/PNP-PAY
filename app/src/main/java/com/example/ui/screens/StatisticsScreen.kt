@@ -72,6 +72,7 @@ import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpRoutes
 import com.example.ui.components.PnpTopBar
 import com.example.ui.components.formatInr
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpWhite
@@ -138,7 +139,7 @@ fun StatisticsScreen(
   val maxRedeemCoinsInr = calculateCoinRedemptionInr(maxRedeemCoins)
 
   Column(modifier = Modifier.fillMaxSize().background(TurqBackground)) {
-    PnpTopBar(title = "Statistics", useTurquoiseTheme = true)
+    PnpTopBar(title = t("Statistics", "आंकड़े"), useTurquoiseTheme = true)
 
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
@@ -183,7 +184,7 @@ fun StatisticsScreen(
                   )
                   Spacer(modifier = Modifier.width(6.dp))
                   Text(
-                    text = "Analytics Dashboard",
+                    text = t("Analytics Dashboard", "एनालिटिक्स डैशबोर्ड"),
                     style = MaterialTheme.typography.titleSmall,
                     color = Color.White,
                   )
@@ -200,7 +201,10 @@ fun StatisticsScreen(
                 modifier = Modifier.testTag("stats_dashboard_balance"),
               )
               Text(
-                text = "Combined rewards & team commissions (non-withdrawable until verified)",
+                text = t(
+                  "Combined rewards & team commissions (non-withdrawable until verified)",
+                  "संयुक्त इनाम और टीम कमीशन (सत्यापित होने तक निकासी योग्य नहीं)",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.90f),
               )
@@ -219,12 +223,12 @@ fun StatisticsScreen(
           ) {
             Column {
               Text(
-                text = "7-Day Trend",
+                text = t("7-Day Trend", "7-दिन का ट्रेंड"),
                 style = MaterialTheme.typography.titleMedium,
                 color = TurqTextPrimary,
               )
               Text(
-                text = "Tap any bar to inspect details",
+                text = t("Tap any bar to inspect details", "विवरण देखने के लिए किसी भी बार पर टैप करें"),
                 style = MaterialTheme.typography.labelSmall,
                 color = TurqTextSecondary,
               )
@@ -232,7 +236,7 @@ fun StatisticsScreen(
             FilterChip(
               selected = true,
               onClick = {},
-              label = { Text("7D") },
+              label = { Text(t("7D", "7 दिन")) },
               border =
                 FilterChipDefaults.filterChipBorder(
                   enabled = true,
@@ -267,7 +271,7 @@ fun StatisticsScreen(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Text(
-                text = "Selected Period: ${chartLabels[safeIdx]}",
+                text = t("Selected Period: ${chartLabels[safeIdx]}", "चयनित अवधि: ${chartLabels[safeIdx]}"),
                 style = MaterialTheme.typography.labelMedium,
                 color = TurqTextSecondary,
               )
@@ -357,7 +361,10 @@ fun StatisticsScreen(
           ) {
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "Available: ${String.format("%,.0f", state.currentScore)} pts",
+                text = t(
+                  "Available: ${String.format("%,.0f", state.currentScore)} pts",
+                  "उपलब्ध: ${String.format("%,.0f", state.currentScore)} अंक",
+                ),
                 style =
                   MaterialTheme.typography.titleSmall.copy(
                     fontFamily = JetBrainsMono,
@@ -366,7 +373,10 @@ fun StatisticsScreen(
                 color = TurqTextPrimary,
               )
               Text(
-                text = "Redeemable: ${formatInr(maxRedeemInr)} (100 pts = ₹1)",
+                text = t(
+                  "Redeemable: ${formatInr(maxRedeemInr)} (100 pts = ₹1)",
+                  "रिडीम योग्य: ${formatInr(maxRedeemInr)} (100 अंक = ₹1)",
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = TurqTextSecondary,
               )
@@ -382,7 +392,7 @@ fun StatisticsScreen(
                 ),
               modifier = Modifier.testTag("stats_redeem_points_button"),
             ) {
-              Text("Redeem Points")
+              Text(t("Redeem Points", "अंक रिडीम करें"))
             }
           }
 
@@ -398,7 +408,10 @@ fun StatisticsScreen(
           ) {
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "Available Coins: ${String.format("%,.2f", state.coins)}",
+                text = t(
+                  "Available Coins: ${String.format("%,.2f", state.coins)}",
+                  "उपलब्ध कॉइन्स: ${String.format("%,.2f", state.coins)}",
+                ),
                 style =
                   MaterialTheme.typography.titleSmall.copy(
                     fontFamily = JetBrainsMono,
@@ -407,7 +420,10 @@ fun StatisticsScreen(
                 color = TurqTextPrimary,
               )
               Text(
-                text = "Redeemable: ${formatInr(maxRedeemCoinsInr)} (2% rate • Coins × 0.02)",
+                text = t(
+                  "Redeemable: ${formatInr(maxRedeemCoinsInr)} (2% rate • Coins × 0.02)",
+                  "रिडीम योग्य: ${formatInr(maxRedeemCoinsInr)} (2% दर • कॉइन्स × 0.02)",
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = TurqTextSecondary,
               )
@@ -423,7 +439,7 @@ fun StatisticsScreen(
                 ),
               modifier = Modifier.testTag("stats_redeem_coins_button"),
             ) {
-              Text("Redeem Coins (2%)")
+              Text(t("Redeem Coins (2%)", "कॉइन्स रिडीम (2%)"))
             }
           }
         }
@@ -451,12 +467,15 @@ fun StatisticsScreen(
               Spacer(modifier = Modifier.width(12.dp))
               Column {
                 Text(
-                  text = "Current Score",
+                  text = t("Current Score", "वर्तमान स्कोर"),
                   style = MaterialTheme.typography.labelMedium,
                   color = TurqTextSecondary,
                 )
                 Text(
-                  text = "${String.format("%,.2f", state.currentScore)} pts",
+                  text = t(
+                    "${String.format("%,.2f", state.currentScore)} pts",
+                    "${String.format("%,.2f", state.currentScore)} अंक",
+                  ),
                   style =
                     MaterialTheme.typography.titleLarge.copy(
                       fontFamily = JetBrainsMono,
@@ -476,7 +495,7 @@ fun StatisticsScreen(
                 ),
               modifier = Modifier.testTag("stats_open_score_button"),
             ) {
-              Text("Manage Score")
+              Text(t("Manage Score", "स्कोर प्रबंधित करें"))
             }
           }
         }
@@ -490,7 +509,7 @@ fun StatisticsScreen(
         ) {
           PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
             Text(
-              text = "Receive Volume",
+              text = t("Receive Volume", "प्राप्त वॉल्यूम"),
               style = MaterialTheme.typography.labelMedium,
               color = TurqTextSecondary,
             )
@@ -507,7 +526,7 @@ fun StatisticsScreen(
           }
           PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
             Text(
-              text = "Purchase Volume",
+              text = t("Purchase Volume", "खरीद वॉल्यूम"),
               style = MaterialTheme.typography.labelMedium,
               color = TurqTextSecondary,
             )
@@ -533,13 +552,13 @@ fun StatisticsScreen(
         ) {
           PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
             Text(
-              text = "Available Points",
+              text = t("Available Points", "उपलब्ध अंक"),
               style = MaterialTheme.typography.labelMedium,
               color = TurqTextSecondary,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-              text = "${String.format("%,.0f", state.currentScore)} pts",
+              text = t("${String.format("%,.0f", state.currentScore)} pts", "${String.format("%,.0f", state.currentScore)} अंक"),
               style =
                 MaterialTheme.typography.titleMedium.copy(
                   fontFamily = JetBrainsMono,
@@ -551,13 +570,13 @@ fun StatisticsScreen(
           }
           PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
             Text(
-              text = "Redeemed Points",
+              text = t("Redeemed Points", "रिडीम किए गए अंक"),
               style = MaterialTheme.typography.labelMedium,
               color = TurqTextSecondary,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-              text = "${String.format("%,.0f", state.redeemedPoints)} pts",
+              text = t("${String.format("%,.0f", state.redeemedPoints)} pts", "${String.format("%,.0f", state.redeemedPoints)} अंक"),
               style =
                 MaterialTheme.typography.titleMedium.copy(
                   fontFamily = JetBrainsMono,
@@ -577,13 +596,13 @@ fun StatisticsScreen(
         ) {
           PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
             Text(
-              text = "Available Coins",
+              text = t("Available Coins", "उपलब्ध कॉइन्स"),
               style = MaterialTheme.typography.labelMedium,
               color = TurqTextSecondary,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-              text = "${String.format("%,.2f", state.coins)} Coins",
+              text = t("${String.format("%,.2f", state.coins)} Coins", "${String.format("%,.2f", state.coins)} कॉइन्स"),
               style =
                 MaterialTheme.typography.titleMedium.copy(
                   fontFamily = JetBrainsMono,
@@ -595,13 +614,13 @@ fun StatisticsScreen(
           }
           PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
             Text(
-              text = "Redeemed Coins",
+              text = t("Redeemed Coins", "रिडीम किए गए कॉइन्स"),
               style = MaterialTheme.typography.labelMedium,
               color = TurqTextSecondary,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-              text = "${String.format("%,.2f", state.redeemedCoins)} Coins",
+              text = t("${String.format("%,.2f", state.redeemedCoins)} Coins", "${String.format("%,.2f", state.redeemedCoins)} कॉइन्स"),
               style =
                 MaterialTheme.typography.titleMedium.copy(
                   fontFamily = JetBrainsMono,
@@ -621,7 +640,7 @@ fun StatisticsScreen(
         ) {
           PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
             Text(
-              text = "Total Deposits",
+              text = t("Total Deposits", "कुल जमा"),
               style = MaterialTheme.typography.labelMedium,
               color = TurqTextSecondary,
             )
@@ -639,7 +658,7 @@ fun StatisticsScreen(
           }
           PnpCard(useTurquoiseTheme = true, modifier = Modifier.weight(1f)) {
             Text(
-              text = "Total Redemptions",
+              text = t("Total Redemptions", "कुल रिडेम्पशन"),
               style = MaterialTheme.typography.labelMedium,
               color = TurqTextSecondary,
             )
@@ -669,7 +688,7 @@ fun StatisticsScreen(
             onClick = { onNavigate(PnpRoutes.WALLET) },
           ) {
             Text(
-              text = "Wallet Balance",
+              text = t("Wallet Balance", "वॉलेट बैलेंस"),
               style = MaterialTheme.typography.labelMedium,
               color = TurqTextSecondary,
             )
@@ -691,7 +710,7 @@ fun StatisticsScreen(
             onClick = { onNavigate(PnpRoutes.TEAM) },
           ) {
             Text(
-              text = "Total Members",
+              text = t("Total Members", "कुल सदस्य"),
               style = MaterialTheme.typography.labelMedium,
               color = TurqTextSecondary,
             )
@@ -720,12 +739,15 @@ fun StatisticsScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                "Team Commission Details",
+                t("Team Commission Details", "टीम कमीशन विवरण"),
                 style = MaterialTheme.typography.titleSmall,
                 color = TurqTextPrimary,
               )
               Text(
-                "${state.teamStats.totalTeamMembers} members • ${formatInr(state.teamStats.myTotalCommissions)}",
+                t(
+                  "${state.teamStats.totalTeamMembers} members • ${formatInr(state.teamStats.myTotalCommissions)}",
+                  "${state.teamStats.totalTeamMembers} सदस्य • ${formatInr(state.teamStats.myTotalCommissions)}",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = TurqTextSecondary,
               )
@@ -753,12 +775,12 @@ fun StatisticsScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                "Full Payment History",
+                t("Full Payment History", "पूर्ण भुगतान इतिहास"),
                 style = MaterialTheme.typography.titleSmall,
                 color = TurqTextPrimary,
               )
               Text(
-                "${state.transactions.size} ledger records",
+                t("${state.transactions.size} ledger records", "${state.transactions.size} लेज़र रिकॉर्ड"),
                 style = MaterialTheme.typography.bodySmall,
                 color = TurqTextSecondary,
               )
@@ -797,16 +819,19 @@ fun StatisticsScreen(
       containerColor = TurqCardWhite,
       titleContentColor = TurqTextPrimary,
       textContentColor = TurqTextSecondary,
-      title = { Text("Confirm Points Redemption") },
+      title = { Text(t("Confirm Points Redemption", "अंक रिडेम्पशन की पुष्टि करें")) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "Points to Redeem: ${String.format("%,d", pendingPts)} pts",
+            text = t(
+              "Points to Redeem: ${String.format("%,d", pendingPts)} pts",
+              "रिडीम करने के लिए अंक: ${String.format("%,d", pendingPts)} अंक",
+            ),
             style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
             color = TurqTextPrimary,
           )
           Text(
-            text = "Wallet Credit: ${formatInr(creditInr)}",
+            text = t("Wallet Credit: ${formatInr(creditInr)}", "वॉलेट क्रेडिट: ${formatInr(creditInr)}"),
             style =
               MaterialTheme.typography.titleSmall.copy(
                 fontFamily = JetBrainsMono,
@@ -815,7 +840,10 @@ fun StatisticsScreen(
             color = TurqIcon,
           )
           Text(
-            text = "Remaining Points: ${String.format("%,.0f", newPoints)} pts",
+            text = t(
+              "Remaining Points: ${String.format("%,.0f", newPoints)} pts",
+              "शेष अंक: ${String.format("%,.0f", newPoints)} अंक",
+            ),
             style = MaterialTheme.typography.bodySmall,
           )
         }
@@ -836,7 +864,7 @@ fun StatisticsScreen(
           colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = PnpWhite),
           modifier = Modifier.testTag("stats_redeem_confirm_button"),
         ) {
-          Text(if (isSubmittingRedeem) "Processing..." else "Confirm Redeem")
+          Text(if (isSubmittingRedeem) t("Processing...", "प्रक्रिया जारी है...") else t("Confirm Redeem", "रिडीम की पुष्टि करें"))
         }
       },
       dismissButton = {
@@ -846,7 +874,7 @@ fun StatisticsScreen(
           border = BorderStroke(1.dp, TurqPrimary),
           colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
         ) {
-          Text("Cancel")
+          Text(t("Cancel", "रद्द करें"))
         }
       },
     )
@@ -873,16 +901,22 @@ fun StatisticsScreen(
       containerColor = TurqCardWhite,
       titleContentColor = TurqTextPrimary,
       textContentColor = TurqTextSecondary,
-      title = { Text("Confirm Coins Redemption (2%)") },
+      title = { Text(t("Confirm Coins Redemption (2%)", "कॉइन रिडेम्पशन की पुष्टि करें (2%)")) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "Coins to Redeem: ${String.format("%,d", pendingCoins)} Coins",
+            text = t(
+              "Coins to Redeem: ${String.format("%,d", pendingCoins)} Coins",
+              "रिडीम करने के लिए कॉइन्स: ${String.format("%,d", pendingCoins)} कॉइन्स",
+            ),
             style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
             color = TurqTextPrimary,
           )
           Text(
-            text = "Wallet Credit (2% Rate): ${formatInr(creditInr)}",
+            text = t(
+              "Wallet Credit (2% Rate): ${formatInr(creditInr)}",
+              "वॉलेट क्रेडिट (2% दर): ${formatInr(creditInr)}",
+            ),
             style =
               MaterialTheme.typography.titleSmall.copy(
                 fontFamily = JetBrainsMono,
@@ -891,7 +925,10 @@ fun StatisticsScreen(
             color = TurqIcon,
           )
           Text(
-            text = "Remaining Coins: ${String.format("%,.2f", remainingCoins)} Coins",
+            text = t(
+              "Remaining Coins: ${String.format("%,.2f", remainingCoins)} Coins",
+              "शेष कॉइन्स: ${String.format("%,.2f", remainingCoins)} कॉइन्स",
+            ),
             style = MaterialTheme.typography.bodySmall,
           )
         }
@@ -912,7 +949,7 @@ fun StatisticsScreen(
           colors = ButtonDefaults.buttonColors(containerColor = TurqHeaderStart, contentColor = PnpWhite),
           modifier = Modifier.testTag("stats_redeem_coins_confirm_button"),
         ) {
-          Text(if (isSubmittingCoinRedeem) "Processing..." else "Confirm Redeem")
+          Text(if (isSubmittingCoinRedeem) t("Processing...", "प्रक्रिया जारी है...") else t("Confirm Redeem", "रिडीम की पुष्टि करें"))
         }
       },
       dismissButton = {
@@ -922,7 +959,7 @@ fun StatisticsScreen(
           border = BorderStroke(1.dp, TurqPrimary),
           colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
         ) {
-          Text("Cancel")
+          Text(t("Cancel", "रद्द करें"))
         }
       },
     )
@@ -940,18 +977,24 @@ private fun RedeemPointsModalDialog(
   var errorText by remember { mutableStateOf<String?>(null) }
   val parsedPts = pointsInput.trim().toIntOrNull()
   val previewInr = parsedPts?.let { calculateRedemptionInr(it) } ?: 0.0
+  val minError = t("Minimum redemption is 100 points.", "न्यूनतम रिडेम्पशन 100 अंक है।")
+  val multipleError = t("Points must be a multiple of 100 (e.g. 100, 200, 1000).", "अंक 100 के गुणज में होने चाहिए (जैसे 100, 200, 1000)।")
+  val insufficientError = t("Insufficient available points.", "अपर्याप्त उपलब्ध अंक।")
 
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = TurqCardWhite,
     titleContentColor = TurqTextPrimary,
     textContentColor = TurqTextSecondary,
-    title = { Text("Redeem Points to Wallet") },
+    title = { Text(t("Redeem Points to Wallet", "वॉलेट में अंक रिडीम करें")) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
           text =
-            "Available: ${String.format("%,.0f", availablePoints)} pts • 100 Points = ₹1 (multiples of 100 pts only).",
+            t(
+              "Available: ${String.format("%,.0f", availablePoints)} pts • 100 Points = ₹1 (multiples of 100 pts only).",
+              "उपलब्ध: ${String.format("%,.0f", availablePoints)} अंक • 100 अंक = ₹1 (केवल 100 के गुणज में)।",
+            ),
           style = MaterialTheme.typography.bodySmall,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -976,7 +1019,7 @@ private fun RedeemPointsModalDialog(
               border = BorderStroke(1.dp, TurqPrimary),
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             ) {
-              Text("Max", style = MaterialTheme.typography.labelSmall, color = TurqPrimary)
+              Text(t("Max", "अधिकतम"), style = MaterialTheme.typography.labelSmall, color = TurqPrimary)
             }
           }
         }
@@ -986,7 +1029,7 @@ private fun RedeemPointsModalDialog(
             pointsInput = it.filter { ch -> ch.isDigit() }
             errorText = null
           },
-          label = { Text("Points to Redeem (e.g. 100, 200)") },
+          label = { Text(t("Points to Redeem (e.g. 100, 200)", "रिडीम करने के अंक (उदा. 100, 200)")) },
           singleLine = true,
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
           colors =
@@ -1004,7 +1047,7 @@ private fun RedeemPointsModalDialog(
           modifier = Modifier.fillMaxWidth().testTag("stats_redeem_points_input"),
         )
         Text(
-          text = "Wallet Credit Preview: ${formatInr(previewInr)}",
+          text = t("Wallet Credit Preview: ${formatInr(previewInr)}", "वॉलेट क्रेडिट पूर्वावलोकन: ${formatInr(previewInr)}"),
           style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMono),
           color = TurqIcon,
         )
@@ -1022,19 +1065,16 @@ private fun RedeemPointsModalDialog(
         onClick = {
           val pts = pointsInput.trim().toIntOrNull()
           when {
-            pts == null || pts < MIN_REDEEMABLE_POINTS ->
-              errorText = "Minimum redemption is 100 points."
-            pts % MIN_REDEEMABLE_POINTS != 0 ->
-              errorText = "Points must be a multiple of 100 (e.g. 100, 200, 1000)."
-            pts.toDouble() > availablePoints + 1e-6 ->
-              errorText = "Insufficient available points."
+            pts == null || pts < MIN_REDEEMABLE_POINTS -> errorText = minError
+            pts % MIN_REDEEMABLE_POINTS != 0 -> errorText = multipleError
+            pts.toDouble() > availablePoints + 1e-6 -> errorText = insufficientError
             else -> onContinue(pts)
           }
         },
         colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = PnpWhite),
         modifier = Modifier.testTag("stats_redeem_continue_button"),
       ) {
-        Text("Continue")
+        Text(t("Continue", "जारी रखें"))
       }
     },
     dismissButton = {
@@ -1043,7 +1083,7 @@ private fun RedeemPointsModalDialog(
         border = BorderStroke(1.dp, TurqPrimary),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
       ) {
-        Text("Cancel")
+        Text(t("Cancel", "रद्द करें"))
       }
     },
   )
@@ -1060,17 +1100,22 @@ private fun RedeemCoinsModalDialog(
   var errorText by remember { mutableStateOf<String?>(null) }
   val parsedCoins = coinsInput.trim().toIntOrNull()
   val previewInr = parsedCoins?.let { calculateCoinRedemptionInr(it) } ?: 0.0
+  val minCoinsError = t("Enter at least 1 Coin to redeem.", "रिडीम करने के लिए कम से कम 1 कॉइन दर्ज करें।")
+  val insufficientCoinsError = t("Insufficient available Coins.", "अपर्याप्त उपलब्ध कॉइन्स।")
 
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = TurqCardWhite,
     titleContentColor = TurqTextPrimary,
     textContentColor = TurqTextSecondary,
-    title = { Text("Redeem Coins (2% Rate)") },
+    title = { Text(t("Redeem Coins (2% Rate)", "कॉइन्स रिडीम करें (2% दर)")) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-          text = "Available: ${String.format("%,.2f", availableCoins)} Coins • Rate: 2% (Coins × 0.02).",
+          text = t(
+            "Available: ${String.format("%,.2f", availableCoins)} Coins • Rate: 2% (Coins × 0.02).",
+            "उपलब्ध: ${String.format("%,.2f", availableCoins)} कॉइन्स • दर: 2% (कॉइन्स × 0.02)।",
+          ),
           style = MaterialTheme.typography.bodySmall,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1095,7 +1140,7 @@ private fun RedeemCoinsModalDialog(
               border = BorderStroke(1.dp, TurqPrimary),
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             ) {
-              Text("Max", style = MaterialTheme.typography.labelSmall, color = TurqPrimary)
+              Text(t("Max", "अधिकतम"), style = MaterialTheme.typography.labelSmall, color = TurqPrimary)
             }
           }
         }
@@ -1105,7 +1150,7 @@ private fun RedeemCoinsModalDialog(
             coinsInput = it.filter { ch -> ch.isDigit() }
             errorText = null
           },
-          label = { Text("Coins to Redeem") },
+          label = { Text(t("Coins to Redeem", "रिडीम करने के कॉइन्स")) },
           singleLine = true,
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
           colors =
@@ -1123,7 +1168,7 @@ private fun RedeemCoinsModalDialog(
           modifier = Modifier.fillMaxWidth().testTag("stats_redeem_coins_input"),
         )
         Text(
-          text = "Wallet Credit (2%): ${formatInr(previewInr)}",
+          text = t("Wallet Credit (2%): ${formatInr(previewInr)}", "वॉलेट क्रेडिट (2%): ${formatInr(previewInr)}"),
           style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMono),
           color = TurqIcon,
         )
@@ -1141,17 +1186,15 @@ private fun RedeemCoinsModalDialog(
         onClick = {
           val qty = coinsInput.trim().toIntOrNull()
           when {
-            qty == null || qty < MIN_REDEEMABLE_COINS ->
-              errorText = "Enter at least 1 Coin to redeem."
-            qty.toDouble() > availableCoins + 1e-6 ->
-              errorText = "Insufficient available Coins."
+            qty == null || qty < MIN_REDEEMABLE_COINS -> errorText = minCoinsError
+            qty.toDouble() > availableCoins + 1e-6 -> errorText = insufficientCoinsError
             else -> onContinue(qty)
           }
         },
         colors = ButtonDefaults.buttonColors(containerColor = TurqHeaderStart, contentColor = PnpWhite),
         modifier = Modifier.testTag("stats_redeem_coins_continue_button"),
       ) {
-        Text("Continue")
+        Text(t("Continue", "जारी रखें"))
       }
     },
     dismissButton = {
@@ -1160,7 +1203,7 @@ private fun RedeemCoinsModalDialog(
         border = BorderStroke(1.dp, TurqPrimary),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
       ) {
-        Text("Cancel")
+        Text(t("Cancel", "रद्द करें"))
       }
     },
   )

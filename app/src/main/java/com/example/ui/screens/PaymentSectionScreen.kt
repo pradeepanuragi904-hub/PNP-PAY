@@ -56,11 +56,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.CASHBACK_RATE_PERCENT
+import com.example.model.ORDER_LIST_COUNT
 import com.example.model.PAYMENT_SECTION_GROUPS
 import com.example.model.PaymentSectionOrder
 import com.example.model.PnpUiState
 import com.example.model.getPaymentSectionOrders
 import com.example.ui.components.formatInr
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 
 private val PayBgCream = Color(0xFFFFFFFF)
@@ -92,7 +94,7 @@ fun PaymentSectionScreen(
   var selectedTab by remember { mutableIntStateOf(0) }
   val safeTab = selectedTab.coerceIn(0, PAYMENT_SECTION_GROUPS.lastIndex)
   val currentGroup = PAYMENT_SECTION_GROUPS[safeTab]
-  val sectionOrders = remember(safeTab) { getPaymentSectionOrders(safeTab).take(10) }
+  val sectionOrders = remember(safeTab) { getPaymentSectionOrders(safeTab).take(ORDER_LIST_COUNT) }
   val selectedCount =
     remember(state.selectedPaymentOrderIds, safeTab) {
       state.selectedPaymentOrderIds.count { it.startsWith("$safeTab-") }
@@ -102,7 +104,7 @@ fun PaymentSectionScreen(
     modifier = Modifier.fillMaxSize().background(PayBgCream),
     contentPadding = PaddingValues(bottom = 24.dp),
   ) {
-    // Orange Gradient Header with Support Link
+    // Blue Gradient Header with Support Link
     item {
       Box(
         modifier =
@@ -139,12 +141,12 @@ fun PaymentSectionScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Column {
               Text(
-                text = "Payment Section",
+                text = t("Payment Section", "भुगतान अनुभाग"),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                 color = Color.White,
               )
               Text(
-                text = "Receive Your Orders & Earn Rewards",
+                text = t("Receive Your Orders & Earn Rewards", "अपने ऑर्डर प्राप्त करें और इनाम कमाएं"),
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.95f),
               )
@@ -177,12 +179,12 @@ fun PaymentSectionScreen(
             ) {
               Icon(
                 imageVector = Icons.Default.SupportAgent,
-                contentDescription = "Support",
+                contentDescription = t("Support", "सहायता"),
                 tint = Color.White,
                 modifier = Modifier.size(20.dp),
               )
               Text(
-                text = "Support",
+                text = t("Support", "सहायता"),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = Color.White,
               )
@@ -211,7 +213,10 @@ fun PaymentSectionScreen(
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-          text = "Please use PhonePe, Navi, Google Pay, MobiKwik, Paytm, Freecharge or Money View wallet!",
+          text = t(
+            "Please use PhonePe, Navi, Google Pay, MobiKwik, Paytm, Freecharge or Money View wallet!",
+            "कृपया PhonePe, Navi, Google Pay, MobiKwik, Paytm, Freecharge या Money View वॉलेट का उपयोग करें!",
+          ),
           style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
           color = PayNoticeText,
           textAlign = TextAlign.Center,
@@ -236,7 +241,7 @@ fun PaymentSectionScreen(
               .testTag("payment_open_history_button"),
         ) {
           Text(
-            text = "Transaction History →",
+            text = t("Transaction History →", "लेनदेन इतिहास →"),
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
             color = PayRewardOrange,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -328,7 +333,7 @@ fun PaymentSectionScreen(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-              text = "${currentGroup.name.replace("-", " - ")} Orders",
+              text = "${currentGroup.name.replace("-", " - ")} ${t("Orders", "ऑर्डर")}",
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
               color = Color.White,
               modifier = Modifier.testTag("payment_section_header"),
@@ -340,7 +345,7 @@ fun PaymentSectionScreen(
             color = PayRateBg,
           ) {
             Text(
-              text = "$CASHBACK_RATE_PERCENT% Cashback",
+              text = t("$CASHBACK_RATE_PERCENT% Cashback", "$CASHBACK_RATE_PERCENT% कैशबैक"),
               style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
               color = PayRateText,
               modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -350,7 +355,7 @@ fun PaymentSectionScreen(
       }
     }
 
-    // Order Cards (10 per range)
+    // Strictly Three Order Cards (₹1,000, ₹2,000, ₹3,500)
     itemsIndexed(sectionOrders, key = { _, order -> order.id }) { index, order ->
       PaymentSectionOrderCard(
         index = index + 1,
@@ -377,17 +382,17 @@ fun PaymentSectionScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           PaymentSummaryColumn(
-            label = "Total Orders",
+            label = t("Total Orders", "कुल ऑर्डर"),
             value = sectionOrders.size.toString(),
             valueColor = PaySummaryHighlight,
           )
           PaymentSummaryColumn(
-            label = "Selected Orders",
+            label = t("Selected Orders", "चयनित ऑर्डर"),
             value = selectedCount.toString(),
             valueColor = PaySummaryHighlight,
           )
           PaymentSummaryColumn(
-            label = "Cashback Rate",
+            label = t("Cashback Rate", "कैशबैक दर"),
             value = "$CASHBACK_RATE_PERCENT%",
             valueColor = PayCashbackGreen,
           )
@@ -441,12 +446,12 @@ private fun PaymentSectionOrderCard(
         verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
         Text(
-          text = "Order amount: ${formatInr(order.amount)}",
+          text = "${t("Order amount", "ऑर्डर राशि")}: ${formatInr(order.amount)}",
           style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
           color = PayDarkInk,
         )
         Text(
-          text = "Order quantity: ${order.quantity}",
+          text = "${t("Order quantity", "ऑर्डर संख्या")}: ${order.quantity}",
           style = MaterialTheme.typography.bodySmall,
           color = Color(0xFF4B5563),
         )
@@ -459,7 +464,7 @@ private fun PaymentSectionOrderCard(
           )
           Spacer(modifier = Modifier.width(4.dp))
           Text(
-            text = "Reward: ${formatInr(order.cashback)}",
+            text = "${t("Reward", "इनाम")}: ${formatInr(order.cashback)}",
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
             color = PayRewardOrange,
           )
@@ -473,7 +478,7 @@ private fun PaymentSectionOrderCard(
           )
           Spacer(modifier = Modifier.width(4.dp))
           Text(
-            text = "Cashback ($CASHBACK_RATE_PERCENT%): ${formatInr(order.cashback)}",
+            text = "${t("Cashback", "कैशबैक")} ($CASHBACK_RATE_PERCENT%): ${formatInr(order.cashback)}",
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
             color = PayCashbackGreen,
           )
@@ -482,7 +487,7 @@ private fun PaymentSectionOrderCard(
 
       Spacer(modifier = Modifier.width(8.dp))
 
-      // Orange divider
+      // Blue divider
       Box(
         modifier =
           Modifier
@@ -504,7 +509,7 @@ private fun PaymentSectionOrderCard(
           modifier =
             Modifier
               .fillMaxWidth()
-              .heightIn(min = 42.dp)
+              .heightIn(min = 48.dp)
               .clip(RoundedCornerShape(30.dp))
               .background(Brush.horizontalGradient(listOf(Color(0xFF1565D8), Color(0xFF1D6CF6))))
               .clickable(onClick = onReceive)
@@ -516,7 +521,7 @@ private fun PaymentSectionOrderCard(
             horizontalArrangement = Arrangement.Center,
           ) {
             Text(
-              text = if (isSelected) "Received" else "Receive",
+              text = if (isSelected) t("Received", "प्राप्त") else t("Receive", "प्राप्त करें"),
               style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
               color = Color.White,
             )
@@ -535,7 +540,7 @@ private fun PaymentSectionOrderCard(
           modifier = Modifier.fillMaxWidth(),
         ) {
           Text(
-            text = "Final: ${formatInr(order.finalAmount)} INR",
+            text = "${t("Final", "अंतिम")}: ${formatInr(order.finalAmount)} INR",
             style =
               MaterialTheme.typography.labelSmall.copy(
                 fontFamily = JetBrainsMono,

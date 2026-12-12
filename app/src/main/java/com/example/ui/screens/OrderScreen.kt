@@ -27,14 +27,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -55,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,14 +81,18 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.model.IndianBankEntry
 import com.example.model.OrderStatus
 import com.example.model.PnpUiState
 import com.example.model.resolveOrderPayoutDisplay
+import com.example.model.searchIndianBanks
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpConfirmDialog
 import com.example.ui.components.YourMoneyIsSafeAlertDialog
 import com.example.ui.components.formatCountdown
 import com.example.ui.components.formatInr
+import com.example.ui.i18n.localizedLabel
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpCardWhite
 import com.example.ui.theme.PnpTextPrimary
@@ -139,6 +149,13 @@ fun OrderScreen(
   var showEditWalletDialog by remember { mutableStateOf(false) }
   var draftWalletName by remember { mutableStateOf("") }
   var showMoneySafeAlert by remember { mutableStateOf(initialShowMoneySafeDialog) }
+  var bankSearchQuery by rememberSaveable { mutableStateOf("") }
+  var selectedIndianBank by remember { mutableStateOf<IndianBankEntry?>(null) }
+  val matchingBanks =
+    remember(bankSearchQuery, state.customBankNames) {
+      if (bankSearchQuery.isBlank()) emptyList()
+      else searchIndianBanks(bankSearchQuery, state.customBankNames)
+    }
 
   val photoPickerLauncher =
     rememberLauncherForActivityResult(
@@ -187,7 +204,7 @@ fun OrderScreen(
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-              contentDescription = "Back",
+              contentDescription = t("Back", "वापस"),
               tint = OrderEmerald,
             )
           }
@@ -196,7 +213,7 @@ fun OrderScreen(
         }
 
         Text(
-          text = "Order",
+          text = t("Order", "ऑर्डर"),
           style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
           color = OrderEmerald,
           textAlign = TextAlign.Center,
@@ -209,7 +226,7 @@ fun OrderScreen(
         ) {
           Icon(
             imageVector = Icons.Default.VerifiedUser,
-            contentDescription = "Your Money Is Safe",
+            contentDescription = t("Your Money Is Safe", "आपका पैसा सुरक्षित है"),
             tint = OrderEmerald,
           )
         }
@@ -253,18 +270,36 @@ fun OrderScreen(
         }
       }
 
+      // Indian Bank Search Card right above Mint Amount & Countdown Header Box
+      item {
+        OrderBankSearchCard(
+          query = bankSearchQuery,
+          onQueryChange = { bankSearchQuery = it },
+          matchingBanks = matchingBanks,
+          selectedBank = selectedIndianBank,
+          onSelectBank = { bank ->
+            selectedIndianBank = bank
+            bankSearchQuery = ""
+          },
+          onClearSelection = { selectedIndianBank = null },
+        )
+      }
+
       if (order == null) {
         item {
           Box(modifier = Modifier.padding(16.dp)) {
             PnpCard {
               Text(
-                "No active orders available.",
+                t("No active orders available.", "कोई सक्रिय ऑर्डर उपलब्ध नहीं है।"),
                 style = MaterialTheme.typography.titleMedium,
                 color = PnpTextPrimary,
               )
               Spacer(modifier = Modifier.height(6.dp))
               Text(
-                "Select an order from Payment Section or Orders to view order details.",
+                t(
+                  "Select an order from Payment Section or Orders to view order details.",
+                  "ऑर्डर विवरण देखने के लिए भुगतान अनुभाग या ऑर्डर से कोई ऑर्डर चुनें।",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = PnpTextSecondary,
               )
@@ -310,7 +345,7 @@ fun OrderScreen(
               ) {
                 Text(
                   text =
-                    "Expire: " +
+                    t("Expire: ", "समाप्ति: ") +
                       if (order.status == OrderStatus.AWAITING_PAYMENT) {
                         formatCountdown(order.expirySecondsRemaining)
                       } else {
@@ -327,7 +362,10 @@ fun OrderScreen(
 
               Text(
                 text =
-                  "Notice: If you have already paid, please wait patiently for the transaction review, please do not cancel the order.",
+                  t(
+                    "Notice: If you have already paid, please wait patiently for the transaction review, please do not cancel the order.",
+                    "सूचना: यदि आप पहले ही भुगतान कर चुके हैं, तो कृपया लेनदेन समीक्षा की प्रतीक्षा करें और ऑर्डर रद्द न करें।",
+                  ),
                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                 color = OrderNoticeOrange,
                 textAlign = TextAlign.Center,
@@ -346,33 +384,33 @@ fun OrderScreen(
           ) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
               OrderKeyValueCopyRow(
-                label = "PayeeAccount:",
+                label = t("PayeeAccount:", "प्राप्तकर्ता खाता:"),
                 value = order.payeeAccount,
                 testTag = "copy_payee_account",
                 onCopy = {
                   clipboard.setText(AnnotatedString(order.payeeAccount))
-                  onShowMessage("PayeeAccount copied")
+                  onShowMessage("Payee account copied")
                 },
               )
 
               OrderKeyValueCopyRow(
-                label = "PayeeName:",
+                label = t("PayeeName:", "प्राप्तकर्ता नाम:"),
                 value = order.payeeName,
                 testTag = "copy_payee_name",
                 onCopy = {
                   clipboard.setText(AnnotatedString(order.payeeName))
-                  onShowMessage("PayeeName copied")
+                  onShowMessage("Payee name copied")
                 },
               )
 
               OrderKeyValueCopyRow(
-                label = "IFSC:",
+                label = t("IFSC:", "IFSC कोड:"),
                 value = order.ifscCode,
                 testTag = "copy_ifsc",
                 showBottomDivider = false,
                 onCopy = {
                   clipboard.setText(AnnotatedString(order.ifscCode))
-                  onShowMessage("IFSC copied")
+                  onShowMessage("IFSC code copied")
                 },
               )
               Surface(
@@ -381,7 +419,7 @@ fun OrderScreen(
                 modifier = Modifier.align(Alignment.End).padding(bottom = 10.dp),
               ) {
                 Text(
-                  text = "Note : IF IFSC Mismatched , Do Not Pay",
+                  text = t("Note : IF IFSC Mismatched , Do Not Pay", "नोट: यदि IFSC मेल न खाए तो भुगतान न करें"),
                   style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                   color = OrderIfscText,
                   modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -390,7 +428,7 @@ fun OrderScreen(
               HorizontalDivider(color = OrderDivider)
 
               OrderKeyValueCopyRow(
-                label = "Type:",
+                label = t("Type:", "प्रकार:"),
                 value = order.paymentType,
                 testTag = "copy_payment_type",
                 showBottomDivider = false,
@@ -400,7 +438,10 @@ fun OrderScreen(
                 },
               )
               Text(
-                text = "If the payment fails, please do not attempt to pay again.",
+                text = t(
+                  "If the payment fails, please do not attempt to pay again.",
+                  "यदि भुगतान विफल हो जाता है, तो कृपया दोबारा भुगतान करने का प्रयास न करें।",
+                ),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                 color = OrderRedNote,
                 textAlign = TextAlign.Center,
@@ -415,7 +456,7 @@ fun OrderScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
                 Text(
-                  text = "Payout Wallet:",
+                  text = t("Payout Wallet:", "भुगतान वॉलेट:"),
                   style = MaterialTheme.typography.bodyMedium,
                   color = Color(0xFF738091),
                 )
@@ -444,7 +485,7 @@ fun OrderScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                   }
                   Text(
-                    text = walletLabel.ifBlank { "Not Configured" },
+                    text = walletLabel.ifBlank { t("Not Configured", "सेट नहीं") },
                     style =
                       MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = if (walletLabel.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
@@ -466,7 +507,7 @@ fun OrderScreen(
                     ) {
                       Icon(
                         imageVector = Icons.Default.Edit,
-                        contentDescription = "Edit UPI application name",
+                        contentDescription = t("Edit UPI application name", "UPI ऐप नाम संपादित करें"),
                         tint = OrderEmerald,
                         modifier = Modifier.size(18.dp),
                       )
@@ -485,12 +526,12 @@ fun OrderScreen(
                       ) {
                         Icon(
                           imageVector = Icons.Default.Lock,
-                          contentDescription = "Payout wallet locked",
+                          contentDescription = t("Payout wallet locked", "भुगतान वॉलेट लॉक"),
                           tint = Color(0xFF64748B),
                           modifier = Modifier.size(12.dp),
                         )
                         Text(
-                          text = "Locked",
+                          text = t("Locked", "लॉक"),
                           style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                           color = Color(0xFF64748B),
                         )
@@ -502,24 +543,24 @@ fun OrderScreen(
               HorizontalDivider(color = OrderDivider)
 
               OrderKeyValueCopyRow(
-                label = "Order ID:",
+                label = t("Order ID:", "ऑर्डर आईडी:"),
                 value = order.orderCode,
                 testTag = "copy_order_id",
                 onCopy = {
                   clipboard.setText(AnnotatedString(order.orderCode))
-                  onShowMessage("Order ID copied")
+                  onShowMessage("Order ID ${order.orderCode} copied")
                 },
               )
 
               // Read-only Payout UPI: strictly mirrors withdrawal-enabled wallet's UPI ID from Firebase (never editable)
               OrderKeyValueCopyRow(
-                label = "Payout UPI:",
+                label = t("Payout UPI:", "भुगतान UPI:"),
                 value = payoutDisplay.payoutUpi,
                 testTag = "copy_payout_upi",
                 onCopy = {
                   if (payoutDisplay.payoutUpi.isNotBlank()) {
                     clipboard.setText(AnnotatedString(payoutDisplay.payoutUpi))
-                    onShowMessage("Payout UPI copied")
+                    onShowMessage("Payee UPI ID copied")
                   } else {
                     onShowMessage("No withdrawal wallet enabled. Enable a wallet in My Wallet.")
                   }
@@ -539,7 +580,7 @@ fun OrderScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
                 Text(
-                  text = "Status:",
+                  text = t("Status:", "स्थिति:"),
                   style = MaterialTheme.typography.bodyMedium,
                   color = Color(0xFF738091),
                 )
@@ -550,10 +591,11 @@ fun OrderScreen(
                   Text(
                     text =
                       when (order.status) {
-                        OrderStatus.AWAITING_PAYMENT -> if (isClosedOrExpired) "Expired" else "Pending"
-                        OrderStatus.PENDING_REVIEW -> "Under Review"
-                        OrderStatus.COMPLETED -> "Completed"
-                        OrderStatus.CANCELLED -> "Cancelled"
+                        OrderStatus.AWAITING_PAYMENT ->
+                          if (isClosedOrExpired) t("Expired", "समाप्त") else t("Pending", "लंबित")
+                        OrderStatus.PENDING_REVIEW -> t("Under Review", "समीक्षाधीन")
+                        OrderStatus.COMPLETED -> t("Completed", "पूर्ण")
+                        OrderStatus.CANCELLED -> t("Cancelled", "रद्द")
                       },
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     color =
@@ -574,7 +616,7 @@ fun OrderScreen(
                         .testTag("order_cancel_button"),
                   ) {
                     Text(
-                      text = "Cancel",
+                      text = t("Cancel", "रद्द करें"),
                       style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                       color = if (isClosedOrExpired) Color(0xFF9CA3AF) else OrderEmerald,
                       modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
@@ -585,13 +627,13 @@ fun OrderScreen(
               HorizontalDivider(color = OrderDivider)
 
               OrderKeyValueCopyRow(
-                label = "NO:",
+                label = t("NO:", "क्रम संख्या:"),
                 value = order.orderCode,
                 testTag = "copy_order_reference",
                 showBottomDivider = false,
                 onCopy = {
                   clipboard.setText(AnnotatedString(order.orderCode))
-                  onShowMessage("Order NO copied")
+                  onShowMessage("Order ID ${order.orderCode} copied")
                 },
               )
 
@@ -600,7 +642,7 @@ fun OrderScreen(
               if (order.voucherUri != null) {
                 AsyncImage(
                   model = order.voucherUri,
-                  contentDescription = "Uploaded voucher preview",
+                  contentDescription = t("Uploaded voucher preview", "अपलोड वाउचर पूर्वावलोकन"),
                   contentScale = ContentScale.Crop,
                   modifier =
                     Modifier
@@ -628,7 +670,7 @@ fun OrderScreen(
                   )
                   Spacer(modifier = Modifier.width(8.dp))
                   Text(
-                    text = "Voucher attached for ${order.orderCode}",
+                    text = t("Voucher attached for ${order.orderCode}", "${order.orderCode} के लिए वाउचर संलग्न"),
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                     color = OrderEmerald,
                   )
@@ -667,7 +709,9 @@ fun OrderScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                  text = if (screenshotLocked) "Screenshot Uploaded (Locked)" else "Upload Voucher",
+                  text =
+                    if (screenshotLocked) t("Screenshot Uploaded (Locked)", "स्क्रीनशॉट अपलोड (लॉक)")
+                    else t("Upload Voucher", "वाउचर अपलोड करें"),
                   style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 )
                 if (!screenshotLocked) {
@@ -684,9 +728,15 @@ fun OrderScreen(
               Text(
                 text =
                   if (screenshotLocked) {
-                    "Payment screenshot locked for order ${order.orderCode}. Awaiting verification."
+                    t(
+                      "Payment screenshot locked for order ${order.orderCode}. Awaiting verification.",
+                      "ऑर्डर ${order.orderCode} के लिए भुगतान स्क्रीनशॉट लॉक है। सत्यापन की प्रतीक्षा है।",
+                    )
                   } else {
-                    "Please upload the correct Transaction Proof immediately after payment, otherwise the recharge may fail."
+                    t(
+                      "Please upload the correct Transaction Proof immediately after payment, otherwise the recharge may fail.",
+                      "कृपया भुगतान के तुरंत बाद सही लेनदेन प्रमाण अपलोड करें, अन्यथा रिचार्ज विफल हो सकता है।",
+                    )
                   },
                 style = MaterialTheme.typography.labelSmall.copy(lineHeight = 17.sp),
                 color = if (screenshotLocked) OrderEmeraldLabel else OrderRedNote,
@@ -742,7 +792,7 @@ fun OrderScreen(
                 modifier = Modifier.fillMaxWidth().height(54.dp).testTag("order_go_pay_button"),
               ) {
                 Text(
-                  text = "go pay",
+                  text = t("go pay", "भुगतान करें"),
                   style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                   color = Color.White,
                 )
@@ -762,7 +812,7 @@ fun OrderScreen(
                 modifier = Modifier.fillMaxWidth().height(46.dp).testTag("order_continue_button"),
               ) {
                 Text(
-                  text = "Submit Order for Verification",
+                  text = t("Submit Order for Verification", "सत्यापन के लिए ऑर्डर सबमिट करें"),
                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 )
               }
@@ -779,14 +829,17 @@ fun OrderScreen(
       containerColor = PnpCardWhite,
       titleContentColor = PnpTextPrimary,
       textContentColor = PnpTextSecondary,
-      title = { Text("Edit UPI App Name") },
+      title = { Text(t("Edit UPI App Name", "UPI ऐप नाम संपादित करें")) },
       text = {
         Column(
           verticalArrangement = Arrangement.spacedBy(10.dp),
           modifier = Modifier.testTag("order_edit_payout_wallet_dialog"),
         ) {
           Text(
-            "Update your UPI application name for order ${order.orderCode}. This cannot be changed after uploading a screenshot.",
+            t(
+              "Update your UPI application name for order ${order.orderCode}. This cannot be changed after uploading a screenshot.",
+              "ऑर्डर ${order.orderCode} के लिए अपना UPI ऐप नाम अपडेट करें। स्क्रीनशॉट अपलोड करने के बाद इसे बदला नहीं जा सकता।",
+            ),
             style = MaterialTheme.typography.bodySmall,
           )
           FlowRow(
@@ -813,8 +866,8 @@ fun OrderScreen(
             value = draftWalletName,
             onValueChange = { draftWalletName = it.take(128) },
             singleLine = true,
-            label = { Text("UPI Application Name") },
-            placeholder = { Text("e.g., PhonePe, Paytm Business, Google Pay Business") },
+            label = { Text(t("UPI Application Name", "UPI एप्लिकेशन का नाम")) },
+            placeholder = { Text("PhonePe, Paytm Business, Google Pay") },
             colors =
               OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = OrderEmerald,
@@ -840,7 +893,7 @@ fun OrderScreen(
           colors = ButtonDefaults.buttonColors(containerColor = OrderEmerald, contentColor = Color.White),
           modifier = Modifier.testTag("order_save_payout_wallet_button"),
         ) {
-          Text("Save")
+          Text(t("Save", "सहेजें"))
         }
       },
       dismissButton = {
@@ -849,7 +902,7 @@ fun OrderScreen(
           border = BorderStroke(1.dp, OrderEmerald),
           colors = ButtonDefaults.outlinedButtonColors(contentColor = OrderEmerald),
         ) {
-          Text("Cancel")
+          Text(t("Cancel", "रद्द करें"))
         }
       },
     )
@@ -861,10 +914,13 @@ fun OrderScreen(
       containerColor = PnpCardWhite,
       titleContentColor = PnpTextPrimary,
       textContentColor = PnpTextSecondary,
-      title = { Text("Upload Payment Screenshot") },
+      title = { Text(t("Upload Payment Screenshot", "भुगतान स्क्रीनशॉट अपलोड करें")) },
       text = {
         Text(
-          "Select your payment screenshot for order ${order.orderCode}. Only one successful screenshot upload is permitted per Order ID.",
+          t(
+            "Select your payment screenshot for order ${order.orderCode}. Only one successful screenshot upload is permitted per Order ID.",
+            "ऑर्डर ${order.orderCode} के लिए अपना भुगतान स्क्रीनशॉट चुनें। प्रति ऑर्डर केवल एक सफल स्क्रीनशॉट अपलोड की अनुमति है।",
+          ),
           style = MaterialTheme.typography.bodySmall,
         )
       },
@@ -879,7 +935,7 @@ fun OrderScreen(
           colors = ButtonDefaults.buttonColors(containerColor = OrderEmerald, contentColor = Color.White),
           modifier = Modifier.testTag("order_choose_photo_button"),
         ) {
-          Text("Choose Photo")
+          Text(t("Choose Photo", "फ़ोटो चुनें"))
         }
       },
       dismissButton = {
@@ -888,7 +944,7 @@ fun OrderScreen(
           border = BorderStroke(1.dp, OrderEmerald),
           colors = ButtonDefaults.outlinedButtonColors(contentColor = OrderEmerald),
         ) {
-          Text("Cancel")
+          Text(t("Cancel", "रद्द करें"))
         }
       },
     )
@@ -896,9 +952,12 @@ fun OrderScreen(
 
   if (showCancelDialog && order != null) {
     PnpConfirmDialog(
-      title = "Cancel Order?",
-      message = "Cancel order ${order.orderCode} for ${formatInr(order.inrAmount)}?",
-      confirmLabel = "Cancel Order",
+      title = t("Cancel Order?", "ऑर्डर रद्द करें?"),
+      message = t(
+        "Cancel order ${order.orderCode} for ${formatInr(order.inrAmount)}?",
+        "${formatInr(order.inrAmount)} का ऑर्डर ${order.orderCode} रद्द करें?",
+      ),
+      confirmLabel = t("Cancel Order", "ऑर्डर रद्द करें"),
       isDestructive = true,
       onConfirm = {
         showCancelDialog = false
@@ -910,10 +969,13 @@ fun OrderScreen(
 
   if (showContinueDialog && order != null) {
     PnpConfirmDialog(
-      title = "Continue to Verification",
+      title = t("Continue to Verification", "सत्यापन के लिए आगे बढ़ें"),
       message =
-        "Move order ${order.orderCode} (${formatInr(order.inrAmount)}) to Pending Verification. Actual payment verification requires an authorized payment provider.",
-      confirmLabel = "Continue",
+        t(
+          "Move order ${order.orderCode} (${formatInr(order.inrAmount)}) to Pending Verification. Actual payment verification requires an authorized payment provider.",
+          "ऑर्डर ${order.orderCode} (${formatInr(order.inrAmount)}) को सत्यापन लंबित में ले जाएं। वास्तविक भुगतान सत्यापन के लिए अधिकृत प्रदाता आवश्यक है।",
+        ),
+      confirmLabel = t("Continue", "जारी रखें"),
       onConfirm = {
         showContinueDialog = false
         onContinueOrder(order.orderCode)
@@ -929,6 +991,237 @@ fun OrderScreen(
         onMoneySafeAlertShown()
       },
     )
+  }
+}
+
+@Composable
+private fun OrderBankSearchCard(
+  query: String,
+  onQueryChange: (String) -> Unit,
+  matchingBanks: List<IndianBankEntry>,
+  selectedBank: IndianBankEntry?,
+  onSelectBank: (IndianBankEntry) -> Unit,
+  onClearSelection: () -> Unit,
+) {
+  Surface(
+    shape = RoundedCornerShape(18.dp),
+    color = Color.White,
+    shadowElevation = 3.dp,
+    border = BorderStroke(1.dp, OrderDivider),
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 14.dp)
+        .testTag("order_bank_search_card"),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Default.AccountBalance,
+          contentDescription = t("Bank Search", "बैंक खोज"),
+          tint = OrderEmerald,
+          modifier = Modifier.size(20.dp),
+        )
+        Text(
+          text = t("Select Your Bank", "अपना बैंक चुनें"),
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          color = PnpTextPrimary,
+        )
+      }
+
+      OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = {
+          Text(
+            text = t("Search Your Bank", "अपना बैंक खोजें"),
+            color = PnpTextSecondary,
+          )
+        },
+        leadingIcon = {
+          Icon(
+            imageVector = Icons.Default.Search,
+            contentDescription = null,
+            tint = OrderEmerald,
+          )
+        },
+        trailingIcon = {
+          if (query.isNotEmpty()) {
+            IconButton(
+              onClick = { onQueryChange("") },
+              modifier = Modifier.size(48.dp).testTag("order_bank_search_clear"),
+            ) {
+              Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = t("Clear search", "खोज साफ़ करें"),
+                tint = PnpTextSecondary,
+              )
+            }
+          }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        colors =
+          OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = OrderEmerald,
+            unfocusedBorderColor = OrderDivider,
+            focusedContainerColor = OrderMintBg.copy(alpha = 0.45f),
+            unfocusedContainerColor = OrderMintBg.copy(alpha = 0.25f),
+            focusedTextColor = PnpTextPrimary,
+            unfocusedTextColor = PnpTextPrimary,
+          ),
+        modifier = Modifier.fillMaxWidth().testTag("order_bank_search_input"),
+      )
+
+      if (selectedBank != null) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = OrderMintBg,
+          border = BorderStroke(1.dp, OrderEmerald.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth().testTag("order_selected_bank_chip"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Row(
+              modifier = Modifier.weight(1f),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = null,
+                tint = OrderEmerald,
+                modifier = Modifier.size(18.dp),
+              )
+              Column {
+                val primaryAlias =
+                  selectedBank.aliases.firstOrNull()
+                    ?: selectedBank.ifscPrefixes.firstOrNull()
+                Text(
+                  text = selectedBank.name,
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                  color = OrderEmeraldLabel,
+                )
+                Text(
+                  text =
+                    if (!primaryAlias.isNullOrBlank()) {
+                      "$primaryAlias • ${selectedBank.category.localizedLabel()}"
+                    } else {
+                      selectedBank.category.localizedLabel()
+                    },
+                  style = MaterialTheme.typography.labelSmall,
+                  color = PnpTextSecondary,
+                )
+              }
+            }
+            IconButton(
+              onClick = onClearSelection,
+              modifier = Modifier.size(48.dp).testTag("order_selected_bank_clear"),
+            ) {
+              Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = t("Clear selected bank", "चयनित बैंक हटाएं"),
+                tint = PnpTextSecondary,
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
+        }
+      }
+
+      if (query.isNotBlank()) {
+        if (matchingBanks.isEmpty()) {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFFF8FAFC),
+            border = BorderStroke(1.dp, OrderDivider),
+            modifier = Modifier.fillMaxWidth().testTag("order_bank_search_empty"),
+          ) {
+            Text(
+              text = t("No Banks Found", "कोई बैंक नहीं मिला"),
+              style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+              color = PnpTextSecondary,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth().padding(14.dp),
+            )
+          }
+        } else {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color.White,
+            border = BorderStroke(1.dp, OrderDivider),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .heightIn(max = 200.dp)
+                  .verticalScroll(rememberScrollState())
+                  .testTag("order_bank_search_results"),
+            ) {
+              matchingBanks.forEachIndexed { idx, bank ->
+                val isSelected = selectedBank?.name == bank.name
+                val bankShortCode =
+                  bank.aliases.firstOrNull()
+                    ?: bank.ifscPrefixes.firstOrNull()
+                val bankTagKey = (bankShortCode ?: bank.name).replace(" ", "_")
+                Row(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .heightIn(min = 48.dp)
+                      .background(if (isSelected) OrderMintBg else Color.White)
+                      .clickable { onSelectBank(bank) }
+                      .padding(horizontal = 12.dp, vertical = 10.dp)
+                      .testTag("order_bank_option_$bankTagKey"),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = bank.name,
+                      style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                      color = PnpTextPrimary,
+                    )
+                    Text(
+                      text =
+                        if (!bankShortCode.isNullOrBlank()) {
+                          "$bankShortCode • ${bank.category.localizedLabel()}"
+                        } else {
+                          bank.category.localizedLabel()
+                        },
+                      style = MaterialTheme.typography.labelSmall,
+                      color = PnpTextSecondary,
+                    )
+                  }
+                  if (isSelected) {
+                    Icon(
+                      imageVector = Icons.Default.CheckCircle,
+                      contentDescription = t("Selected", "चयनित"),
+                      tint = OrderEmerald,
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
+                }
+                if (idx < matchingBanks.lastIndex) {
+                  HorizontalDivider(color = OrderDivider.copy(alpha = 0.6f))
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }
 
@@ -958,7 +1251,7 @@ private fun OrderKeyValueCopyRow(
         horizontalArrangement = Arrangement.End,
       ) {
         Text(
-          text = if (value.isBlank()) "Not Configured" else value,
+          text = if (value.isBlank()) t("Not Configured", "सेट नहीं") else value,
           style =
             MaterialTheme.typography.bodyMedium.copy(
               fontFamily = if (value.isBlank()) MaterialTheme.typography.bodyMedium.fontFamily else JetBrainsMono,
@@ -974,11 +1267,11 @@ private fun OrderKeyValueCopyRow(
         Spacer(modifier = Modifier.width(6.dp))
         IconButton(
           onClick = onCopy,
-          modifier = Modifier.size(36.dp).testTag(testTag),
+          modifier = Modifier.size(48.dp).testTag(testTag),
         ) {
           Icon(
             imageVector = Icons.Default.ContentCopy,
-            contentDescription = "Copy $label",
+            contentDescription = "${t("Copy", "कॉपी करें")} $label",
             tint = OrderEmeraldLabel,
             modifier = Modifier.size(18.dp),
           )

@@ -69,6 +69,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.model.MathPuzzle
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpBackgroundSecondary
@@ -363,7 +364,7 @@ fun CountryCodeMobileField(
           )
           Icon(
             imageVector = Icons.Default.ArrowDropDown,
-            contentDescription = "Select country code",
+            contentDescription = t("Select country code", "देश कोड चुनें"),
             tint = codeTint,
             modifier = Modifier.size(18.dp),
           )
@@ -399,8 +400,8 @@ fun CountryCodeMobileField(
         val filtered = input.filter { it.isDigit() }.take(12)
         onMobileNumberChange(filtered)
       },
-      label = { Text("Mobile Number") },
-      placeholder = { Text("Enter mobile number", color = textSecondary) },
+      label = { Text(t("Mobile Number", "मोबाइल नंबर")) },
+      placeholder = { Text(t("Enter mobile number", "मोबाइल नंबर दर्ज करें"), color = textSecondary) },
       leadingIcon = {
         Icon(
           imageVector = Icons.Default.PhoneAndroid,
@@ -468,7 +469,7 @@ fun FintechPasswordField(
       ) {
         Icon(
           imageVector = if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-          contentDescription = if (visible) "Hide password" else "Show password",
+          contentDescription = if (visible) t("Hide password", "पासवर्ड छुपाएं") else t("Show password", "पासवर्ड दिखाएं"),
           tint = toggleTint,
         )
       }
@@ -555,12 +556,12 @@ fun MathPuzzleCard(
           Spacer(modifier = Modifier.width(8.dp))
           Column {
             Text(
-              text = "Math Puzzle Verification",
+              text = t("Math Puzzle Verification", "गणित पहेली सत्यापन"),
               style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
               color = textPrimary,
             )
             Text(
-              text = "Solve quick math check (+, −, ×, ÷)",
+              text = t("Solve quick math check (+, −, ×, ÷)", "त्वरित गणित जांच हल करें (+, −, ×, ÷)"),
               style = MaterialTheme.typography.labelSmall,
               color = textSecondary,
             )
@@ -582,7 +583,7 @@ fun MathPuzzleCard(
         ) {
           Icon(
             imageVector = Icons.Default.Refresh,
-            contentDescription = "Refresh math puzzle",
+            contentDescription = t("Refresh math puzzle", "गणित पहेली रीफ्रेश करें"),
             tint = iconTint,
             modifier = Modifier.rotate(rotation),
           )
@@ -619,7 +620,7 @@ fun MathPuzzleCard(
           onValueChange = { input ->
             onAnswerChange(input.filter { it.isDigit() || it == '-' }.take(6))
           },
-          label = { Text("Answer") },
+          label = { Text(t("Answer", "उत्तर")) },
           placeholder = { Text("?", color = textSecondary) },
           singleLine = true,
           shape = RoundedCornerShape(12.dp),

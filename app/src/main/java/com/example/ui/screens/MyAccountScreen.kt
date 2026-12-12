@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Stars
 import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import java.io.File
+import com.example.model.AppLanguage
 import com.example.model.CurrencyType
 import com.example.model.PnpUiState
 import com.example.model.USDT_RATE_DISPLAY_LABEL
@@ -82,6 +84,8 @@ import com.example.ui.components.PnpTopBar
 import com.example.ui.components.formatInr
 import com.example.ui.components.formatUsdt
 import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.heightIn
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpWhite
@@ -102,6 +106,7 @@ fun MyAccountScreen(
   state: PnpUiState,
   onNavigate: (String) -> Unit,
   onCurrencyPreferenceChange: (CurrencyType) -> Unit,
+  onLanguagePreferenceChange: (AppLanguage) -> Unit = {},
   onResetPreviewData: () -> Unit = {},
   onLogout: () -> Unit = {},
   onUploadProfilePhoto: (Uri, (Boolean, String) -> Unit) -> Unit = { _, cb ->
@@ -125,7 +130,7 @@ fun MyAccountScreen(
   }
 
   Column(modifier = Modifier.fillMaxSize().background(TurqBackground)) {
-    PnpTopBar(title = "My Account", useTurquoiseTheme = true)
+    PnpTopBar(title = t("My Account", "मेरा खाता"), useTurquoiseTheme = true)
 
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
@@ -204,7 +209,7 @@ fun MyAccountScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                  text = "UPI: ${state.profile.payoutUpi.ifBlank { "Not configured" }}",
+                  text = "UPI: ${state.profile.payoutUpi.ifBlank { t("Not configured", "सेट नहीं") }}",
                   style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
                   color = Color.White.copy(alpha = 0.90f),
                 )
@@ -220,7 +225,7 @@ fun MyAccountScreen(
               ) {
                 Icon(
                   imageVector = Icons.Default.ContentCopy,
-                  contentDescription = "Copy User ID",
+                  contentDescription = t("Copy User ID", "यूज़र आईडी कॉपी करें"),
                   tint = Color.White,
                   modifier = Modifier.padding(8.dp).size(18.dp),
                 )
@@ -242,7 +247,7 @@ fun MyAccountScreen(
             onClick = { onNavigate(PnpRoutes.WALLET) },
           ) {
             Text(
-              text = "Wallet Balance",
+              text = t("Wallet Balance", "वॉलेट बैलेंस"),
               style = MaterialTheme.typography.labelSmall,
               color = TurqTextSecondary,
             )
@@ -263,7 +268,7 @@ fun MyAccountScreen(
               color = TurqTextPrimary,
             )
             Text(
-              text = "$USDT_RATE_DISPLAY_LABEL (App Rate)",
+              text = "$USDT_RATE_DISPLAY_LABEL (${t("App Rate", "ऐप दर")})",
               style = MaterialTheme.typography.labelSmall,
               color = TurqTextSecondary,
             )
@@ -274,13 +279,13 @@ fun MyAccountScreen(
             onClick = { onNavigate(PnpRoutes.SCORE) },
           ) {
             Text(
-              text = "Score",
+              text = t("Score", "स्कोर"),
               style = MaterialTheme.typography.labelSmall,
               color = TurqTextSecondary,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-              text = "${String.format("%,.0f", state.currentScore)} pts",
+              text = "${String.format("%,.0f", state.currentScore)} ${t("pts", "अंक")}",
               style =
                 MaterialTheme.typography.titleMedium.copy(
                   fontFamily = JetBrainsMono,
@@ -290,7 +295,7 @@ fun MyAccountScreen(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-              text = "Tap to manage",
+              text = t("Tap to manage", "प्रबंधित करने के लिए टैप करें"),
               style = MaterialTheme.typography.labelSmall,
               color = TurqPrimary,
             )
@@ -302,33 +307,34 @@ fun MyAccountScreen(
       item {
         PnpCard(useTurquoiseTheme = true) {
           Text(
-            text = "PNP Pay Services",
+            text = t("PNP Pay Services", "PNP Pay सेवाएं"),
             style = MaterialTheme.typography.titleMedium,
             color = TurqTextPrimary,
           )
           Spacer(modifier = Modifier.height(8.dp))
           AccountMenuRow(
             icon = Icons.Default.AccountBalanceWallet,
-            title = "My Wallet",
-            subtitle = "Add UPI IDs, Pay In & Payout requests",
+            title = t("My Wallet", "मेरा वॉलेट"),
+            subtitle = t("Add UPI IDs, Pay In & Payout requests", "UPI आईडी जोड़ें, भुगतान और निकासी अनुरोध"),
             tag = "account_menu_wallet",
             onClick = { onNavigate(PnpRoutes.WALLET) },
           )
           HorizontalDivider(color = TurqBorder)
           AccountMenuRow(
             icon = Icons.Default.Stars,
-            title = "Score",
-            subtitle = "Score history, Change tier & Roll Out",
+            title = t("Score", "स्कोर"),
+            subtitle = t("Score history, Change tier & Roll Out", "स्कोर इतिहास, स्तर बदलें और रोल आउट"),
             tag = "account_menu_score",
             onClick = { onNavigate(PnpRoutes.SCORE) },
           )
           HorizontalDivider(color = TurqBorder)
           AccountMenuRow(
             icon = Icons.Default.Notifications,
-            title = "Messages",
+            title = t("Messages", "संदेश"),
             subtitle =
-              if (state.unreadMessageCount > 0) "${state.unreadMessageCount} unread notifications"
-              else "All notifications read",
+              if (state.unreadMessageCount > 0)
+                t("${state.unreadMessageCount} unread notifications", "${state.unreadMessageCount} अपठित सूचनाएं")
+              else t("All notifications read", "सभी सूचनाएं पढ़ी गईं"),
             badgeCount = state.unreadMessageCount,
             tag = "account_menu_messages",
             onClick = { onNavigate(PnpRoutes.MESSAGES) },
@@ -336,64 +342,64 @@ fun MyAccountScreen(
           HorizontalDivider(color = TurqBorder)
           AccountMenuRow(
             icon = Icons.Default.MenuBook,
-            title = "Tutorials",
-            subtitle = "Sell Tutorial, Buy Payout Order & UPI Link",
+            title = t("Tutorials", "ट्यूटोरियल"),
+            subtitle = t("Sell Tutorial, Buy Payout Order & UPI Link", "बिक्री ट्यूटोरियल, बाय पेआउट ऑर्डर और UPI लिंक"),
             tag = "account_menu_tutorials",
             onClick = { onNavigate(PnpRoutes.TUTORIALS) },
           )
           HorizontalDivider(color = TurqBorder)
           AccountMenuRow(
             icon = Icons.Default.Groups,
-            title = "Team",
-            subtitle = "Invite & Earn ₹400, Level B & C commission details",
+            title = t("Team", "टीम"),
+            subtitle = t("Invite & Earn ₹400, Level B & C commission details", "आमंत्रित करें और ₹400 कमाएं, लेवल B व C कमीशन"),
             tag = "account_menu_team",
             onClick = { onNavigate(PnpRoutes.TEAM) },
           )
           HorizontalDivider(color = TurqBorder)
           AccountMenuRow(
             icon = Icons.Default.TaskAlt,
-            title = "Task & Reward",
-            subtitle = "Daily ₹300, Lifetime milestones & ₹1,500 Special",
+            title = t("Task & Reward", "कार्य और इनाम"),
+            subtitle = t("Daily ₹300, Lifetime milestones & ₹1,500 Special", "दैनिक ₹300, आजीवन लक्ष्य और ₹1,500 विशेष"),
             tag = "account_menu_task_reward",
             onClick = { onNavigate(PnpRoutes.TASK_REWARD) },
           )
           HorizontalDivider(color = TurqBorder)
           AccountMenuRow(
             icon = Icons.Default.LocalOffer,
-            title = "Cashback",
-            subtitle = "5.2% Cashback rate & reward summary",
+            title = t("Cashback", "कैशबैक"),
+            subtitle = t("5.2% Cashback rate & reward summary", "5.2% कैशबैक दर और इनाम सारांश"),
             tag = "account_menu_cashback",
             onClick = { onNavigate(PnpRoutes.CASHBACK) },
           )
           HorizontalDivider(color = TurqBorder)
           AccountMenuRow(
             icon = Icons.Default.ReceiptLong,
-            title = "Order History",
-            subtitle = "Received & Purchase order statuses",
+            title = t("Order History", "ऑर्डर इतिहास"),
+            subtitle = t("Received & Purchase order statuses", "प्राप्त और खरीद ऑर्डर स्थितियां"),
             tag = "account_menu_order",
             onClick = { onNavigate(PnpRoutes.ORDER) },
           )
           HorizontalDivider(color = TurqBorder)
           AccountMenuRow(
             icon = Icons.Default.ShoppingBag,
-            title = "Buy Orders",
-            subtitle = "30-day Buy Orders, cashback & payment codes",
+            title = t("Buy Orders", "बाय ऑर्डर"),
+            subtitle = t("30-day Buy Orders, cashback & payment codes", "30-दिन के बाय ऑर्डर, कैशबैक और भुगतान कोड"),
             tag = "account_menu_buy_orders",
             onClick = { onNavigate(PnpRoutes.BUY_ORDERS) },
           )
           HorizontalDivider(color = TurqBorder)
           AccountMenuRow(
             icon = Icons.Default.CurrencyExchange,
-            title = "USDT Deposit",
-            subtitle = "BSC (BEP20) & TRON (TRC20) • Min 10 USDT",
+            title = t("USDT Deposit", "USDT जमा"),
+            subtitle = t("BSC (BEP20) & TRON (TRC20) • Min 10 USDT", "BSC (BEP20) और TRON (TRC20) • न्यूनतम 10 USDT"),
             tag = "account_menu_usdt_deposit",
             onClick = { onNavigate(PnpRoutes.USDT_DEPOSIT) },
           )
           HorizontalDivider(color = TurqBorder)
           AccountMenuRow(
             icon = Icons.Default.AccountBalanceWallet,
-            title = "Payment History",
-            subtitle = "Receive & Purchase tabs • INR & USDT",
+            title = t("Payment History", "भुगतान इतिहास"),
+            subtitle = t("Receive & Purchase tabs • INR & USDT", "प्राप्त और खरीद टैब • INR व USDT"),
             tag = "account_menu_payment",
             onClick = { onNavigate(PnpRoutes.PAYMENT) },
           )
@@ -401,8 +407,8 @@ fun MyAccountScreen(
             HorizontalDivider(color = TurqBorder)
             AccountMenuRow(
               icon = Icons.Default.AdminPanelSettings,
-              title = "Admin Panel",
-              subtitle = "Order ID Search, Rewards, Withdrawals & Approvals",
+              title = t("Admin Panel", "एडमिन पैनल"),
+              subtitle = t("Order ID Search, Rewards, Withdrawals & Approvals", "ऑर्डर खोज, इनाम, निकासी और स्वीकृतियां"),
               tag = "account_menu_admin_panel",
               onClick = { onNavigate(PnpRoutes.ADMIN_PANEL) },
             )
@@ -420,12 +426,12 @@ fun MyAccountScreen(
           ) {
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "Default Display Currency",
+                text = t("Default Display Currency", "डिफ़ॉल्ट डिस्प्ले मुद्रा"),
                 style = MaterialTheme.typography.titleSmall,
                 color = TurqTextPrimary,
               )
               Text(
-                text = "Saved locally on device",
+                text = t("Saved locally on device", "डिवाइस पर स्थानीय रूप से सहेजा गया"),
                 style = MaterialTheme.typography.bodySmall,
                 color = TurqTextSecondary,
               )
@@ -436,7 +442,13 @@ fun MyAccountScreen(
                   selected = state.preferredCurrency == currency,
                   onClick = {
                     onCurrencyPreferenceChange(currency)
-                    onShowMessage("Saved default currency: ${currency.label}")
+                    onShowMessage(
+                      if (state.preferredLanguage == AppLanguage.HINDI) {
+                        "डिफ़ॉल्ट मुद्रा सहेजी गई: ${currency.label}"
+                      } else {
+                        "Saved default currency: ${currency.label}"
+                      }
+                    )
                   },
                   label = { Text(currency.label) },
                   border =
@@ -460,6 +472,123 @@ fun MyAccountScreen(
         }
       }
 
+      // Language / भाषा Switch Card (Strictly below Default Display Currency and above Sign Out)
+      item {
+        PnpCard(
+          useTurquoiseTheme = true,
+          modifier = Modifier.testTag("account_language_card"),
+        ) {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Box(
+                modifier =
+                  Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(TurqSoft)
+                    .border(1.dp, TurqBorder, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Translate,
+                  contentDescription = "Language / भाषा",
+                  tint = TurqIcon,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Language / भाषा",
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  color = TurqTextPrimary,
+                )
+                Text(
+                  text = t("Choose your preferred app language.", "अपनी पसंदीदा ऐप भाषा चुनें।"),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = TurqTextSecondary,
+                )
+              }
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              val isEnglishSelected = state.preferredLanguage == AppLanguage.ENGLISH
+              val isHindiSelected = state.preferredLanguage == AppLanguage.HINDI
+              FilterChip(
+                selected = isEnglishSelected,
+                onClick = {
+                  onLanguagePreferenceChange(AppLanguage.ENGLISH)
+                  onShowMessage("Language switched to English")
+                },
+                label = {
+                  Text(
+                    text = "1. English",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                  )
+                },
+                border =
+                  FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = isEnglishSelected,
+                    borderColor = TurqBorder,
+                    selectedBorderColor = TurqPrimary,
+                  ),
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    containerColor = TurqCardWhite,
+                    labelColor = TurqTextSecondary,
+                    selectedContainerColor = TurqPrimary,
+                    selectedLabelColor = PnpWhite,
+                  ),
+                modifier =
+                  Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("language_option_english"),
+              )
+              FilterChip(
+                selected = isHindiSelected,
+                onClick = {
+                  onLanguagePreferenceChange(AppLanguage.HINDI)
+                  onShowMessage("भाषा हिन्दी में बदल दी गई है")
+                },
+                label = {
+                  Text(
+                    text = "2. हिन्दी",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                  )
+                },
+                border =
+                  FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = isHindiSelected,
+                    borderColor = TurqBorder,
+                    selectedBorderColor = TurqPrimary,
+                  ),
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    containerColor = TurqCardWhite,
+                    labelColor = TurqTextSecondary,
+                    selectedContainerColor = TurqPrimary,
+                    selectedLabelColor = PnpWhite,
+                  ),
+                modifier =
+                  Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("language_option_hindi"),
+              )
+            }
+          }
+        }
+      }
+
       item {
         OutlinedButton(
           onClick = onLogout,
@@ -474,7 +603,7 @@ fun MyAccountScreen(
         ) {
           Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
           Spacer(modifier = Modifier.width(8.dp))
-          Text("Sign Out")
+          Text(t("Sign Out", "साइन आउट"))
         }
       }
 
@@ -488,7 +617,7 @@ fun MyAccountScreen(
       containerColor = TurqCardWhite,
       titleContentColor = TurqTextPrimary,
       textContentColor = TurqTextSecondary,
-      title = { Text("Profile Picture") },
+      title = { Text(t("Profile Picture", "प्रोफ़ाइल चित्र")) },
       text = {
         Column(
           horizontalAlignment = Alignment.CenterHorizontally,
@@ -498,7 +627,7 @@ fun MyAccountScreen(
           if (avatarFile != null) {
             AsyncImage(
               model = avatarFile,
-              contentDescription = "Current account avatar",
+              contentDescription = t("Current account avatar", "वर्तमान खाता फ़ोटो"),
               contentScale = ContentScale.Crop,
               placeholder = painterResource(id = R.drawable.img_user_avatar),
               error = painterResource(id = R.drawable.img_user_avatar),
@@ -511,7 +640,7 @@ fun MyAccountScreen(
           } else {
             Image(
               painter = painterResource(id = R.drawable.img_user_avatar),
-              contentDescription = "Default account avatar",
+              contentDescription = t("Default account avatar", "डिफ़ॉल्ट खाता फ़ोटो"),
               contentScale = ContentScale.Crop,
               modifier =
                 Modifier
@@ -521,7 +650,10 @@ fun MyAccountScreen(
             )
           }
           Text(
-            text = "Choose a profile picture from your device for ${state.profile.displayName}.",
+            text = t(
+              "Choose a profile picture from your device for ${state.profile.displayName}.",
+              "${state.profile.displayName} के लिए अपने डिवाइस से प्रोफ़ाइल चित्र चुनें।",
+            ),
             style = MaterialTheme.typography.bodySmall,
           )
           if (avatarFile != null) {
@@ -532,7 +664,7 @@ fun MyAccountScreen(
               },
               modifier = Modifier.testTag("account_remove_photo_button"),
             ) {
-              Text("Remove Photo", color = PnpError)
+              Text(t("Remove Photo", "फ़ोटो हटाएं"), color = PnpError)
             }
           }
         }
@@ -548,7 +680,7 @@ fun MyAccountScreen(
           colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = PnpWhite),
           modifier = Modifier.testTag("account_choose_photo_button"),
         ) {
-          Text("Upload Photo")
+          Text(t("Upload Photo", "फ़ोटो अपलोड करें"))
         }
       },
       dismissButton = {
@@ -557,7 +689,7 @@ fun MyAccountScreen(
           border = BorderStroke(1.dp, TurqPrimary),
           colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
         ) {
-          Text("Cancel")
+          Text(t("Cancel", "रद्द करें"))
         }
       },
     )

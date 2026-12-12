@@ -62,6 +62,9 @@ import com.example.ui.components.FintechAuthBackground
 import com.example.ui.components.FintechPasswordField
 import com.example.ui.components.MathPuzzleCard
 import com.example.ui.components.UsdtAbstractLogo
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.localizeRuntimeMessage
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpCardWhite
 import com.example.ui.theme.PnpError
@@ -184,24 +187,27 @@ fun ForgotPasswordScreen(
               ) {
                 Icon(
                   imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                  contentDescription = "Back to Login",
+                  contentDescription = t("Back to Login", "लॉग इन पर वापस जाएँ"),
                   tint = Color.White,
                 )
               }
             }
-            DemoBadge(text = "ACCOUNT RECOVERY", darkBackdrop = true)
+            DemoBadge(text = t("ACCOUNT RECOVERY", "खाता पुनर्प्राप्ति"), darkBackdrop = true)
           }
 
           UsdtAbstractLogo(size = 64.dp, modifier = Modifier.testTag("forgot_usdt_logo"))
 
           Text(
-            text = "Forgot Password",
+            text = t("Forgot Password", "पासवर्ड भूल गए"),
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
             color = Color.White,
             modifier = Modifier.testTag("forgot_heading"),
           )
           Text(
-            text = "Recover your existing PNP Pay account securely via OTP",
+            text = t(
+              "Recover your existing PNP Pay account securely via OTP",
+              "OTP के माध्यम से अपना मौजूदा PNP Pay खाता सुरक्षित रूप से पुनर्प्राप्त करें",
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = Color.White.copy(alpha = 0.92f),
           )
@@ -213,9 +219,9 @@ fun ForgotPasswordScreen(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        RecoveryStepPill("1. Mobile", active = step == 1, done = step > 1, Modifier.weight(1f))
-        RecoveryStepPill("2. Verify OTP", active = step == 2, done = step > 2, Modifier.weight(1f))
-        RecoveryStepPill("3. New Password", active = step == 3, done = false, Modifier.weight(1f))
+        RecoveryStepPill(t("1. Mobile", "1. मोबाइल"), active = step == 1, done = step > 1, Modifier.weight(1f))
+        RecoveryStepPill(t("2. Verify OTP", "2. OTP सत्यापन"), active = step == 2, done = step > 2, Modifier.weight(1f))
+        RecoveryStepPill(t("3. New Password", "3. नया पासवर्ड"), active = step == 3, done = false, Modifier.weight(1f))
       }
 
       Surface(
@@ -254,26 +260,34 @@ fun ForgotPasswordScreen(
                   tint = PnpPending,
                   modifier = Modifier.size(18.dp),
                 )
-                Text(
-                  text =
-                    state.otpStatusMessage
-                      ?: "SMS OTP provider is not configured. Configure a server-side SMS provider (Twilio Verify, MSG91, or Firebase Phone Auth) behind AUTH_API_BASE_URL.",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = PnpTextPrimary,
-                )
+                  Text(
+                    text =
+                      state.otpStatusMessage?.let {
+                        localizeRuntimeMessage(it, LocalAppLanguage.current)
+                      }
+                        ?: t(
+                          "SMS OTP provider is not configured. Configure a server-side SMS provider (Twilio Verify, MSG91, or Firebase Phone Auth) behind AUTH_API_BASE_URL.",
+                          "SMS OTP प्रदाता कॉन्फ़िगर नहीं है। AUTH_API_BASE_URL के पीछे एक सर्वर-साइड SMS प्रदाता कॉन्फ़िगर करें।",
+                        ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PnpTextPrimary,
+                  )
+                }
               }
             }
-          }
 
           when (step) {
             1 -> {
               Text(
-                text = "Enter your registered mobile number",
+                text = t("Enter your registered mobile number", "अपना पंजीकृत मोबाइल नंबर दर्ज करें"),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = PnpTextPrimary,
               )
               Text(
-                text = "We will send a 6-digit verification code to reset your password without changing your account ID or saved data.",
+                text = t(
+                  "We will send a 6-digit verification code to reset your password without changing your account ID or saved data.",
+                  "हम आपकी खाता आईडी या सहेजे गए डेटा को बदले बिना पासवर्ड रीसेट करने के लिए 6-अंकीय सत्यापन कोड भेजेंगे।",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = PnpTextSecondary,
               )
@@ -307,11 +321,16 @@ fun ForgotPasswordScreen(
               )
 
               if (errorMessage != null) {
-                RecoveryErrorBanner(errorMessage!!, "forgot_error_banner")
+                RecoveryErrorBanner(
+                  localizeRuntimeMessage(errorMessage!!, LocalAppLanguage.current),
+                  "forgot_error_banner",
+                )
               }
 
               AnimatedGreenButton(
-                text = if (state.otpSendingInProgress) "Sending OTP..." else "Send Recovery OTP",
+                text =
+                  if (state.otpSendingInProgress) t("Sending OTP...", "OTP भेजा जा रहा है...")
+                  else t("Send Recovery OTP", "रिकवरी OTP भेजें"),
                 testTag = "forgot_send_otp_button",
                 enabled = !state.otpSendingInProgress,
                 onClick = {
@@ -336,12 +355,15 @@ fun ForgotPasswordScreen(
 
             2 -> {
               Text(
-                text = "Verify SMS OTP",
+                text = t("Verify SMS OTP", "SMS OTP सत्यापित करें"),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = PnpTextPrimary,
               )
               Text(
-                text = "Enter the 6-digit code sent to ${normalizedMobile ?: "$countryCode${mobileNumber.trim()}"}.",
+                text = t(
+                  "Enter the 6-digit code sent to ${normalizedMobile ?: "$countryCode${mobileNumber.trim()}"}.",
+                  "${normalizedMobile ?: "$countryCode${mobileNumber.trim()}"} पर भेजा गया 6-अंकीय कोड दर्ज करें।",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = PnpTextSecondary,
               )
@@ -354,7 +376,7 @@ fun ForgotPasswordScreen(
                   modifier = Modifier.fillMaxWidth().testTag("forgot_otp_status_banner"),
                 ) {
                   Text(
-                    text = infoMessage!!,
+                    text = localizeRuntimeMessage(infoMessage!!, LocalAppLanguage.current),
                     style = MaterialTheme.typography.bodySmall,
                     color = PnpGreenDark,
                     modifier = Modifier.padding(12.dp),
@@ -373,8 +395,8 @@ fun ForgotPasswordScreen(
                     otpCode = input.filter { it.isDigit() }.take(6)
                     errorMessage = null
                   },
-                  label = { Text("6-Digit OTP") },
-                  placeholder = { Text("Enter OTP", color = PnpTextSecondary) },
+                  label = { Text(t("6-Digit OTP", "6-अंकीय OTP")) },
+                  placeholder = { Text(t("Enter OTP", "OTP दर्ज करें"), color = PnpTextSecondary) },
                   leadingIcon = {
                     Icon(Icons.Default.Sms, contentDescription = null, tint = PnpGreen)
                   },
@@ -419,20 +441,27 @@ fun ForgotPasswordScreen(
                 ) {
                   val resendLabel =
                     when {
-                      state.otpSendingInProgress -> "Sending..."
-                      isRecoveryOtpCooldownActive -> "Resend (${state.otpResendCooldownSeconds}s)"
-                      else -> "Resend OTP"
+                      state.otpSendingInProgress -> t("Sending...", "भेजा जा रहा है...")
+                      isRecoveryOtpCooldownActive ->
+                        t(
+                          "Resend (${state.otpResendCooldownSeconds}s)",
+                          "पुनः भेजें (${state.otpResendCooldownSeconds}s)",
+                        )
+                      else -> t("Resend OTP", "OTP पुनः भेजें")
                     }
                   Text(resendLabel, style = MaterialTheme.typography.labelLarge)
                 }
               }
 
               if (errorMessage != null) {
-                RecoveryErrorBanner(errorMessage!!, "forgot_error_banner")
+                RecoveryErrorBanner(
+                  localizeRuntimeMessage(errorMessage!!, LocalAppLanguage.current),
+                  "forgot_error_banner",
+                )
               }
 
               AnimatedGreenButton(
-                text = "Verify OTP",
+                text = t("Verify OTP", "OTP सत्यापित करें"),
                 testTag = "forgot_verify_otp_button",
                 onClick = {
                   val fullMobile =
@@ -458,7 +487,7 @@ fun ForgotPasswordScreen(
                 },
                 modifier = Modifier.align(Alignment.CenterHorizontally),
               ) {
-                Text("Change Mobile Number", color = PnpGreenDark)
+                Text(t("Change Mobile Number", "मोबाइल नंबर बदलें"), color = PnpGreenDark)
               }
             }
 
@@ -474,7 +503,7 @@ fun ForgotPasswordScreen(
                   modifier = Modifier.size(22.dp),
                 )
                 Text(
-                  text = "Create New Password",
+                  text = t("Create New Password", "नया पासवर्ड बनाएँ"),
                   style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                   color = PnpTextPrimary,
                 )
@@ -498,7 +527,10 @@ fun ForgotPasswordScreen(
                     modifier = Modifier.size(18.dp),
                   )
                   Text(
-                    text = "OTP verified for ${normalizedMobile ?: "$countryCode${mobileNumber.trim()}"}",
+                    text = t(
+                      "OTP verified for ${normalizedMobile ?: "$countryCode${mobileNumber.trim()}"}",
+                      "${normalizedMobile ?: "$countryCode${mobileNumber.trim()}"} के लिए OTP सत्यापित",
+                    ),
                     style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
                     color = PnpGreenDark,
                   )
@@ -511,8 +543,8 @@ fun ForgotPasswordScreen(
                   newPassword = it
                   errorMessage = null
                 },
-                label = "New Password",
-                placeholder = "Min 8 chars (letter + number)",
+                label = t("New Password", "नया पासवर्ड"),
+                placeholder = t("Min 8 chars (letter + number)", "न्यूनतम 8 अक्षर (अक्षर + अंक)"),
                 testTag = "forgot_new_password_input",
               )
 
@@ -522,23 +554,29 @@ fun ForgotPasswordScreen(
                   confirmPassword = it
                   errorMessage = null
                 },
-                label = "Confirm New Password",
-                placeholder = "Re-enter new password",
+                label = t("Confirm New Password", "नए पासवर्ड की पुष्टि करें"),
+                placeholder = t("Re-enter new password", "नया पासवर्ड फिर से दर्ज करें"),
                 testTag = "forgot_confirm_password_input",
               )
 
               Text(
-                text = "Password must be at least 8 characters with both letters and numbers.",
+                text = t(
+                  "Password must be at least 8 characters with both letters and numbers.",
+                  "पासवर्ड कम से कम 8 अक्षरों का होना चाहिए जिसमें अक्षर और अंक दोनों हों।",
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = PnpTextSecondary,
               )
 
               if (errorMessage != null) {
-                RecoveryErrorBanner(errorMessage!!, "forgot_error_banner")
+                RecoveryErrorBanner(
+                  localizeRuntimeMessage(errorMessage!!, LocalAppLanguage.current),
+                  "forgot_error_banner",
+                )
               }
 
               AnimatedGreenButton(
-                text = "Reset Password",
+                text = t("Reset Password", "पासवर्ड रीसेट करें"),
                 testTag = "forgot_submit_button",
                 onClick = {
                   val fullMobile =
@@ -566,7 +604,7 @@ fun ForgotPasswordScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
-              text = "Remembered your password?",
+              text = t("Remembered your password?", "क्या आपको पासवर्ड याद आ गया?"),
               style = MaterialTheme.typography.bodyMedium,
               color = PnpTextSecondary,
             )
@@ -576,7 +614,7 @@ fun ForgotPasswordScreen(
               modifier = Modifier.testTag("forgot_back_to_login_link"),
             ) {
               Text(
-                text = "Back to Login",
+                text = t("Back to Login", "लॉग इन पर वापस जाएँ"),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = PnpGreen,
               )

@@ -78,6 +78,7 @@ import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpConfirmDialog
 import com.example.ui.components.PnpTopBar
 import com.example.ui.components.formatInr
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpBackgroundSecondary
@@ -138,7 +139,7 @@ fun TeamScreen(
   }
 
   Column(modifier = Modifier.fillMaxSize().background(PnpBackground)) {
-    PnpTopBar(title = "Team", onBack = onBack)
+    PnpTopBar(title = t("Team", "टीम"), onBack = onBack)
 
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
@@ -167,7 +168,7 @@ fun TeamScreen(
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 Text(
-                  text = "My Total Commissions",
+                  text = t("My Total Commissions", "मेरा कुल कमीशन"),
                   style = MaterialTheme.typography.titleSmall,
                   color = Color.White,
                 )
@@ -186,12 +187,12 @@ fun TeamScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
               ) {
                 TeamHeroStatBox(
-                  label = "Commission Yesterday",
+                  label = t("Commission Yesterday", "कल का कमीशन"),
                   value = formatInr(state.teamStats.commissionYesterday),
                   modifier = Modifier.weight(1f),
                 )
                 TeamHeroStatBox(
-                  label = "Commission Today",
+                  label = t("Commission Today", "आज का कमीशन"),
                   value = formatInr(state.teamStats.commissionToday),
                   modifier = Modifier.weight(1f),
                 )
@@ -201,12 +202,12 @@ fun TeamScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
               ) {
                 TeamHeroStatBox(
-                  label = "Total Team Members",
-                  value = "${state.teamStats.totalTeamMembers} Members",
+                  label = t("Total Team Members", "कुल टीम सदस्य"),
+                  value = t("${state.teamStats.totalTeamMembers} Members", "${state.teamStats.totalTeamMembers} सदस्य"),
                   modifier = Modifier.weight(1f),
                 )
                 TeamHeroStatBox(
-                  label = "Total Team Deposit",
+                  label = t("Total Team Deposit", "कुल टीम जमा"),
                   value = formatInr(state.teamStats.totalTeamDeposit),
                   modifier = Modifier.weight(1f),
                 )
@@ -220,7 +221,7 @@ fun TeamScreen(
       item {
         PnpCard {
           Text(
-            text = "Invitation Link",
+            text = t("Invitation Link", "आमंत्रण लिंक"),
             style = MaterialTheme.typography.titleMedium,
             color = PnpTextPrimary,
           )
@@ -260,13 +261,13 @@ fun TeamScreen(
                 modifier = Modifier.size(14.dp),
               )
               Spacer(modifier = Modifier.width(4.dp))
-              Text("Copy Link", style = MaterialTheme.typography.labelSmall)
+              Text(t("Copy Link", "लिंक कॉपी करें"), style = MaterialTheme.typography.labelSmall)
             }
           }
 
           Spacer(modifier = Modifier.height(10.dp))
           Text(
-            text = "My Invite Code",
+            text = t("My Invite Code", "मेरा आमंत्रण कोड"),
             style = MaterialTheme.typography.titleSmall,
             color = PnpTextSecondary,
           )
@@ -302,17 +303,17 @@ fun TeamScreen(
             ) {
               Icon(
                 imageVector = Icons.Default.ContentCopy,
-                contentDescription = "Copy invite code",
+                contentDescription = t("Copy invite code", "आमंत्रण कोड कॉपी करें"),
                 modifier = Modifier.size(14.dp),
               )
               Spacer(modifier = Modifier.width(4.dp))
-              Text("Copy Code", style = MaterialTheme.typography.labelSmall)
+              Text(t("Copy Code", "कोड कॉपी करें"), style = MaterialTheme.typography.labelSmall)
             }
           }
 
           Spacer(modifier = Modifier.height(14.dp))
           Text(
-            text = "Share App",
+            text = t("Share App", "ऐप साझा करें"),
             style = MaterialTheme.typography.titleSmall,
             color = PnpTextSecondary,
           )
@@ -343,7 +344,7 @@ fun TeamScreen(
               onClick = { shareInviteVia("Facebook") },
             )
             ShareChannelButton(
-              label = "Copy Link",
+              label = t("Copy Link", "लिंक कॉपी"),
               icon = Icons.Default.ContentCopy,
               tag = "share_copy_link",
               modifier = Modifier.weight(1f),
@@ -377,14 +378,14 @@ fun TeamScreen(
           ) {
             Icon(
               imageVector = Icons.Default.Download,
-              contentDescription = "Download APK",
+              contentDescription = t("Download APK", "APK डाउनलोड करें"),
               modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
               text =
-                if (ReferralAttributionHelper.isApkDownloadConfigured()) "Download PNP Pay APK"
-                else "APK Download (Set Release URL)",
+                if (ReferralAttributionHelper.isApkDownloadConfigured()) t("Download PNP Pay APK", "PNP Pay APK डाउनलोड करें")
+                else t("APK Download (Set Release URL)", "APK डाउनलोड (रिलीज़ URL सेट करें)"),
               style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             )
           }
@@ -399,35 +400,44 @@ fun TeamScreen(
             .sumOf { it.bonusAmountInr }
         PnpCard(modifier = Modifier.testTag("team_referral_bonus_card")) {
           Text(
-            text = "Invite & Earn ₹${REFERRAL_BONUS_INR.toInt()}",
+            text = t(
+              "Invite & Earn ₹${REFERRAL_BONUS_INR.toInt()}",
+              "आमंत्रित करें और ₹${REFERRAL_BONUS_INR.toInt()} कमाएं",
+            ),
             style = MaterialTheme.typography.titleMedium,
             color = PnpTextPrimary,
           )
           Spacer(modifier = Modifier.height(4.dp))
           Text(
-            text = "Earn ₹${REFERRAL_BONUS_INR.toInt()} when your invited friend reaches ₹${String.format("%,.0f", REFERRAL_DEPOSIT_TARGET_INR)} in verified deposits.",
+            text = t(
+              "Earn ₹${REFERRAL_BONUS_INR.toInt()} when your invited friend reaches ₹${String.format("%,.0f", REFERRAL_DEPOSIT_TARGET_INR)} in verified deposits.",
+              "जब आपका आमंत्रित मित्र ₹${String.format("%,.0f", REFERRAL_DEPOSIT_TARGET_INR)} सत्यापित जमा तक पहुँचता है, तो ₹${REFERRAL_BONUS_INR.toInt()} कमाएं।",
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = PnpTextSecondary,
           )
           Spacer(modifier = Modifier.height(10.dp))
           DetailMetricRow(
-            label = "Referral Bonus",
+            label = t("Referral Bonus", "रेफरल बोनस"),
             value = "₹${REFERRAL_BONUS_INR.toInt()}",
           )
           Spacer(modifier = Modifier.height(4.dp))
           DetailMetricRow(
-            label = "Required Deposit",
+            label = t("Required Deposit", "आवश्यक जमा"),
             value = "₹${String.format("%,.0f", REFERRAL_DEPOSIT_TARGET_INR)}",
           )
           Spacer(modifier = Modifier.height(4.dp))
           DetailMetricRow(
-            label = "Credited Referral Rewards",
+            label = t("Credited Referral Rewards", "क्रेडिट रेफरल इनाम"),
             value = formatInr(totalReferralBonusCredited),
           )
           Spacer(modifier = Modifier.height(10.dp))
           if (state.referralRecords.isEmpty()) {
             Text(
-              text = "No invited referrals recorded yet. Share your link to start earning ₹${REFERRAL_BONUS_INR.toInt()} per qualified referral.",
+              text = t(
+                "No invited referrals recorded yet. Share your link to start earning ₹${REFERRAL_BONUS_INR.toInt()} per qualified referral.",
+                "अभी तक कोई आमंत्रित रेफरल दर्ज नहीं है। प्रति योग्य रेफरल ₹${REFERRAL_BONUS_INR.toInt()} कमाने के लिए अपना लिंक साझा करें।",
+              ),
               style = MaterialTheme.typography.bodySmall,
               color = PnpTextSecondary,
             )
@@ -450,7 +460,7 @@ fun TeamScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
-              text = "Commission Details",
+              text = t("Commission Details", "कमीशन विवरण"),
               style = MaterialTheme.typography.titleMedium,
               color = PnpTextPrimary,
             )
@@ -458,22 +468,22 @@ fun TeamScreen(
               onClick = { showCommissionDetailsDialog = true },
               modifier = Modifier.testTag("team_commission_breakdown_btn"),
             ) {
-              Text("View Rules", color = PnpGreen)
+              Text(t("View Rules", "नियम देखें"), color = PnpGreen)
             }
           }
           HorizontalDivider(color = PnpGreenBorder, modifier = Modifier.padding(vertical = 8.dp))
           DetailMetricRow(
-            label = "Total Team Deposit",
+            label = t("Total Team Deposit", "कुल टीम जमा"),
             value = formatInr(state.teamStats.totalTeamDeposit),
           )
           Spacer(modifier = Modifier.height(6.dp))
           DetailMetricRow(
-            label = "My Total Commissions",
+            label = t("My Total Commissions", "मेरा कुल कमीशन"),
             value = formatInr(state.teamStats.myTotalCommissions),
           )
           Spacer(modifier = Modifier.height(6.dp))
           DetailMetricRow(
-            label = "Invitation Code",
+            label = t("Invitation Code", "आमंत्रण कोड"),
             value = state.profile.invitationCode,
           )
         }
@@ -482,7 +492,7 @@ fun TeamScreen(
       // Level B Section
       item {
         TeamLevelCard(
-          levelTitle = "Level B",
+          levelTitle = t("Level B", "लेवल B"),
           membersCount = state.teamStats.levelBCount,
           depositInr = state.teamStats.levelBDeposit,
           commissionInr = state.teamStats.levelBCommission,
@@ -498,7 +508,7 @@ fun TeamScreen(
       // Level C Section
       item {
         TeamLevelCard(
-          levelTitle = "Level C",
+          levelTitle = t("Level C", "लेवल C"),
           membersCount = state.teamStats.levelCCount,
           depositInr = state.teamStats.levelCDeposit,
           commissionInr = state.teamStats.levelCCommission,
@@ -516,13 +526,16 @@ fun TeamScreen(
         item {
           PnpCard {
             Text(
-              text = "Owner Team Controls",
+              text = t("Owner Team Controls", "ओनर टीम नियंत्रण"),
               style = MaterialTheme.typography.titleMedium,
               color = PnpTextPrimary,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-              text = "Reset Team commissions and member roster. Restricted to Owner role only.",
+              text = t(
+                "Reset Team commissions and member roster. Restricted to Owner role only.",
+                "टीम कमीशन और सदस्य सूची रीसेट करें। केवल ओनर भूमिका तक सीमित।",
+              ),
               style = MaterialTheme.typography.bodySmall,
               color = PnpTextSecondary,
             )
@@ -538,7 +551,7 @@ fun TeamScreen(
                 ),
               modifier = Modifier.fillMaxWidth().testTag("team_reset_button"),
             ) {
-              Text("Reset Team Data")
+              Text(t("Reset Team Data", "टीम डेटा रीसेट करें"))
             }
           }
         }
@@ -550,6 +563,7 @@ fun TeamScreen(
 
   if (selectedLevelSheet != null) {
     val levelName = selectedLevelSheet!!
+    val displayLevelName = if (levelName == "Level B") t("Level B", "लेवल B") else t("Level C", "लेवल C")
     val filteredMembers =
       state.teamMembers.filter {
         it.level == levelName &&
@@ -570,7 +584,7 @@ fun TeamScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-            text = "$levelName Members",
+            text = t("$levelName Members", "$displayLevelName सदस्य"),
             style = MaterialTheme.typography.titleLarge,
             color = PnpTextPrimary,
           )
@@ -579,7 +593,7 @@ fun TeamScreen(
           value = memberSearch,
           onValueChange = { memberSearch = it },
           leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = PnpGreen) },
-          placeholder = { Text("Search $levelName member...", color = PnpTextSecondary) },
+          placeholder = { Text(t("Search $levelName member...", "$displayLevelName सदस्य खोजें..."), color = PnpTextSecondary) },
           singleLine = true,
           shape = RoundedCornerShape(12.dp),
           colors =
@@ -610,14 +624,19 @@ fun TeamScreen(
       containerColor = PnpCardWhite,
       titleContentColor = PnpTextPrimary,
       textContentColor = PnpTextSecondary,
-      title = { Text("Commission Tier Rules") },
+      title = { Text(t("Commission Tier Rules", "कमीशन स्तर नियम")) },
       text = {
         val levelBLabel = formatRatePercent(state.teamStats.levelBRatePercent)
         val levelCLabel = formatRatePercent(state.teamStats.levelCRatePercent)
         Text(
-          "• Level B (Direct Referrals): $levelBLabel rate (Eligible Amount × 2 / 100).\n" +
-            "• Level C (Secondary Referrals): $levelCLabel rate.\n\n" +
-            "Actual commission payouts require backend verification and settlement.",
+          t(
+            "• Level B (Direct Referrals): $levelBLabel rate (Eligible Amount × 2 / 100).\n" +
+              "• Level C (Secondary Referrals): $levelCLabel rate.\n\n" +
+              "Actual commission payouts require backend verification and settlement.",
+            "• लेवल B (सीधे रेफरल): $levelBLabel दर (पात्र राशि × 2 / 100)।\n" +
+              "• लेवल C (द्वितीयक रेफरल): $levelCLabel दर।\n\n" +
+              "वास्तविक कमीशन भुगतान के लिए बैकएंड सत्यापन और निपटान आवश्यक है।",
+          ),
           style = MaterialTheme.typography.bodyMedium,
         )
       },
@@ -626,7 +645,7 @@ fun TeamScreen(
           onClick = { showCommissionDetailsDialog = false },
           colors = ButtonDefaults.buttonColors(containerColor = PnpGreen, contentColor = Color.White),
         ) {
-          Text("Got It")
+          Text(t("Got It", "समझ गया"))
         }
       },
     )
@@ -634,9 +653,12 @@ fun TeamScreen(
 
   if (showResetTeamDialog) {
     PnpConfirmDialog(
-      title = "Reset Team Data?",
-      message = "Clear team commissions and member counts to ₹0.00 / 0 Members? Only Owner accounts can execute this action.",
-      confirmLabel = "Reset Team",
+      title = t("Reset Team Data?", "टीम डेटा रीसेट करें?"),
+      message = t(
+        "Clear team commissions and member counts to ₹0.00 / 0 Members? Only Owner accounts can execute this action.",
+        "टीम कमीशन और सदस्य संख्या ₹0.00 / 0 सदस्य पर रीसेट करें? केवल ओनर खाता ही यह क्रिया कर सकता है।",
+      ),
+      confirmLabel = t("Reset Team", "टीम रीसेट करें"),
       isDestructive = true,
       onConfirm = {
         showResetTeamDialog = false
@@ -784,12 +806,12 @@ private fun TeamLevelCard(
         Spacer(modifier = Modifier.width(10.dp))
         Column {
           Text(
-            text = "$levelTitle • ${formatRatePercent(ratePercent)} Rate",
+            text = t("$levelTitle • ${formatRatePercent(ratePercent)} Rate", "$levelTitle • ${formatRatePercent(ratePercent)} दर"),
             style = MaterialTheme.typography.titleMedium,
             color = PnpTextPrimary,
           )
           Text(
-            text = "$membersCount Members",
+            text = t("$membersCount Members", "$membersCount सदस्य"),
             style = MaterialTheme.typography.bodySmall,
             color = PnpTextSecondary,
           )
@@ -813,7 +835,7 @@ private fun TeamLevelCard(
           modifier = Modifier.size(14.dp),
         )
         Spacer(modifier = Modifier.width(4.dp))
-        Text("View Details", style = MaterialTheme.typography.labelSmall)
+        Text(t("View Details", "विवरण देखें"), style = MaterialTheme.typography.labelSmall)
       }
     }
     Spacer(modifier = Modifier.height(12.dp))
@@ -831,7 +853,7 @@ private fun TeamLevelCard(
             .padding(10.dp)
       ) {
         Text(
-          text = "Team Deposit",
+          text = t("Team Deposit", "टीम जमा"),
           style = MaterialTheme.typography.labelSmall,
           color = PnpTextSecondary,
         )
@@ -851,7 +873,7 @@ private fun TeamLevelCard(
             .padding(10.dp)
       ) {
         Text(
-          text = "Commission",
+          text = t("Commission", "कमीशन"),
           style = MaterialTheme.typography.labelSmall,
           color = PnpGreenDark,
         )
@@ -888,7 +910,7 @@ private fun TeamMemberRow(member: TeamMember) {
           if (member.isActive) {
             Icon(
               imageVector = Icons.Default.CheckCircle,
-              contentDescription = "Active",
+              contentDescription = t("Active", "सक्रिय"),
               tint = PnpSuccess,
               modifier = Modifier.size(14.dp),
             )
@@ -896,7 +918,10 @@ private fun TeamMemberRow(member: TeamMember) {
         }
         Text(
           text =
-            "Joined ${member.joinedDate} • ${if (member.level == "Level B") "2%" else "1.5%"} Rate",
+            t(
+              "Joined ${member.joinedDate} • ${if (member.level == "Level B") "2%" else "1.5%"} Rate",
+              "शामिल हुए ${member.joinedDate} • ${if (member.level == "Level B") "2%" else "1.5%"} दर",
+            ),
           style = MaterialTheme.typography.bodySmall,
           color = PnpTextSecondary,
         )
@@ -926,21 +951,28 @@ private fun ReferralProgressCardRow(record: ReferralRecord) {
     if (record.targetDepositInr > 0.0) record.targetDepositInr else REFERRAL_DEPOSIT_TARGET_INR
   val progress =
     (record.verifiedCumulativeDepositInr / targetInr).toFloat().coerceIn(0f, 1f)
-  val statusLabel =
+  val statusKey =
     when {
       record.status == ReferralStatus.BONUS_CREDITED || record.bonusCredited -> "Credited"
       record.status == ReferralStatus.QUALIFIED -> "Qualified"
       record.suspiciousFlag || record.status == ReferralStatus.REJECTED -> "Flagged"
       else -> "Locked"
     }
+  val statusLabel =
+    when (statusKey) {
+      "Credited" -> t("Credited", "क्रेडिट")
+      "Qualified" -> t("Qualified", "योग्य")
+      "Flagged" -> t("Flagged", "फ्लैग्ड")
+      else -> t("Locked", "लॉक")
+    }
   val statusBg =
-    when (statusLabel) {
+    when (statusKey) {
       "Credited", "Qualified" -> PnpSuccessBg
       "Flagged" -> Color(0xFFFEE2E2)
       else -> PnpBackgroundSecondary
     }
   val statusFg =
-    when (statusLabel) {
+    when (statusKey) {
       "Credited", "Qualified" -> PnpGreenDark
       "Flagged" -> PnpError
       else -> PnpTextSecondary
@@ -961,13 +993,13 @@ private fun ReferralProgressCardRow(record: ReferralRecord) {
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = record.referredDisplayName.ifBlank { record.referredUserId.ifBlank { "Member" } },
+          text = record.referredDisplayName.ifBlank { record.referredUserId.ifBlank { t("Member", "सदस्य") } },
           style = MaterialTheme.typography.titleSmall,
           color = PnpTextPrimary,
         )
         Surface(shape = RoundedCornerShape(50), color = statusBg) {
           Text(
-            text = "Status: $statusLabel",
+            text = t("Status: $statusLabel", "स्थिति: $statusLabel"),
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
             color = statusFg,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -975,7 +1007,10 @@ private fun ReferralProgressCardRow(record: ReferralRecord) {
         }
       }
       Text(
-        text = "Current Verified Deposit: ${formatInr(record.verifiedCumulativeDepositInr)}",
+        text = t(
+          "Current Verified Deposit: ${formatInr(record.verifiedCumulativeDepositInr)}",
+          "वर्तमान सत्यापित जमा: ${formatInr(record.verifiedCumulativeDepositInr)}",
+        ),
         style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
         color = PnpTextPrimary,
       )
@@ -986,7 +1021,10 @@ private fun ReferralProgressCardRow(record: ReferralRecord) {
         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
       )
       Text(
-        text = "Referral Bonus: ₹${record.bonusAmountInr.toInt()} • Required Deposit: ₹${String.format("%,.0f", targetInr)}",
+        text = t(
+          "Referral Bonus: ₹${record.bonusAmountInr.toInt()} • Required Deposit: ₹${String.format("%,.0f", targetInr)}",
+          "रेफरल बोनस: ₹${record.bonusAmountInr.toInt()} • आवश्यक जमा: ₹${String.format("%,.0f", targetInr)}",
+        ),
         style = MaterialTheme.typography.labelSmall,
         color = PnpTextSecondary,
       )

@@ -128,7 +128,7 @@ val OFFICIAL_INDIAN_BANKS: List<IndianBankEntry> =
     IndianBankEntry(
       name = "Kotak Mahindra Bank",
       category = IndianBankCategory.PRIVATE_SECTOR,
-      aliases = listOf("Kotak", "Kotak Bank", "811", "KKBK"),
+      aliases = listOf("Kotak", "Kotak Bank", "KMB", "811", "KKBK"),
       ifscPrefixes = listOf("KKBK"),
     ),
     IndianBankEntry(
@@ -502,7 +502,7 @@ val OFFICIAL_INDIAN_BANKS: List<IndianBankEntry> =
     IndianBankEntry(
       name = "AU Small Finance Bank",
       category = IndianBankCategory.SMALL_FINANCE,
-      aliases = listOf("AU Bank", "AU SFB", "AUBL", "AU Financiers"),
+      aliases = listOf("AU", "AU Bank", "AU SFB", "AUBL", "AU Financiers"),
       ifscPrefixes = listOf("AUBL"),
     ),
     IndianBankEntry(

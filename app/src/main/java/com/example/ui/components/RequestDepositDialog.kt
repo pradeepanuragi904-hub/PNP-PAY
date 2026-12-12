@@ -66,6 +66,7 @@ import com.example.model.MINIMUM_USDT_DEPOSIT
 import com.example.model.MINIMUM_USDT_DEPOSIT_ERROR
 import com.example.model.convertInrToUsdt
 import com.example.model.convertUsdtToInr
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.TurqBorder
@@ -142,12 +143,12 @@ fun RequestDepositDialog(
         // Header
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text(
-            text = "Request Deposit",
+            text = t("Request Deposit", "जमा अनुरोध करें"),
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontSize = 22.sp),
             color = TurqTextPrimary,
           )
           Text(
-            text = "Select your preferred deposit payment method.",
+            text = t("Select your preferred deposit payment method.", "अपनी पसंदीदा जमा भुगतान विधि चुनें।"),
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
             color = TurqTextSecondary,
           )
@@ -178,7 +179,7 @@ fun RequestDepositDialog(
             DepositTealWalletIcon(modifier = Modifier.size(30.dp))
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-              text = "Deposit USDT (BEP20 / ERC20 / TON / TRC20) • $10–$1,000",
+              text = t("Deposit USDT (BEP20 / ERC20 / TON / TRC20) • $10–$1,000", "USDT जमा करें (BEP20 / ERC20 / TON / TRC20) • $10–$1,000"),
               style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp),
               color = TurqTextPrimary,
               modifier = Modifier.weight(1f),
@@ -186,7 +187,7 @@ fun RequestDepositDialog(
             Spacer(modifier = Modifier.width(6.dp))
             Icon(
               imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-              contentDescription = "Select USDT network",
+              contentDescription = t("Select USDT network", "USDT नेटवर्क चुनें"),
               tint = TurqTextPrimary,
               modifier = Modifier.size(22.dp),
             )
@@ -198,7 +199,7 @@ fun RequestDepositDialog(
           DepositTealWalletIcon(modifier = Modifier.size(20.dp))
           Spacer(modifier = Modifier.width(8.dp))
           Text(
-            text = "Deposit Amount (INR / USDT)",
+            text = t("Deposit Amount (INR / USDT)", "जमा राशि (INR / USDT)"),
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 13.5.sp),
             color = TurqTextPrimary,
           )
@@ -239,12 +240,12 @@ fun RequestDepositDialog(
               Spacer(modifier = Modifier.width(8.dp))
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "INR Amount",
+                  text = t("INR Amount", "INR राशि"),
                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 12.5.sp),
                   color = TurqTextPrimary,
                 )
                 Text(
-                  text = "Tap for INR payment",
+                  text = t("Tap for INR payment", "INR भुगतान के लिए टैप करें"),
                   style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                   color = TurqIcon,
                   maxLines = 1,
@@ -284,12 +285,12 @@ fun RequestDepositDialog(
               Spacer(modifier = Modifier.width(8.dp))
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "USDT Amount",
+                  text = t("USDT Amount", "USDT राशि"),
                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 12.5.sp),
                   color = TurqTextPrimary,
                 )
                 Text(
-                  text = "Tap for USDT deposit",
+                  text = t("Tap for USDT deposit", "USDT जमा के लिए टैप करें"),
                   style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                   color = TurqIcon,
                   maxLines = 1,
@@ -308,7 +309,7 @@ fun RequestDepositDialog(
         ) {
           HorizontalDivider(modifier = Modifier.weight(1f), color = TurqBorder)
           Text(
-            text = "Preferred Method",
+            text = t("Preferred Method", "पसंदीदा विधि"),
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 13.5.sp),
             color = TurqTextPrimary,
           )
@@ -318,7 +319,7 @@ fun RequestDepositDialog(
         // INR Apps Row
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "INR Apps:",
+            text = t("INR Apps:", "INR ऐप्स:"),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
             color = TurqTextPrimary,
           )
@@ -343,7 +344,7 @@ fun RequestDepositDialog(
         // USDT Apps Row
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "USDT Apps:",
+            text = t("USDT Apps:", "USDT ऐप्स:"),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
             color = TurqTextPrimary,
           )
@@ -378,7 +379,7 @@ fun RequestDepositDialog(
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
           ) {
             Text(
-              text = "Cancel",
+              text = t("Cancel", "रद्द करें"),
               style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             )
           }
@@ -406,7 +407,7 @@ fun RequestDepositDialog(
               contentAlignment = Alignment.Center,
             ) {
               Text(
-                text = "Submit Request",
+                text = t("Submit Request", "अनुरोध सबमिट करें"),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = Color.White,
               )

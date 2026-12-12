@@ -97,6 +97,10 @@ import com.example.ui.components.PnpConfirmDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatInr
 import com.example.ui.components.formatUsdt
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.localizeRuntimeMessage
+import com.example.ui.i18n.localizedLabel
+import com.example.ui.i18n.t
 import androidx.compose.ui.draw.shadow
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpError
@@ -155,6 +159,7 @@ fun WalletScreen(
   onBack: () -> Unit,
 ) {
   val clipboard = LocalClipboardManager.current
+  val activeLanguage = LocalAppLanguage.current
   var activeModal by remember { mutableStateOf<WalletModalType?>(null) }
   var selectedProvider by remember { mutableStateOf(UpiProvider.PHONEPE) }
   var upiInput by remember { mutableStateOf("") }
@@ -232,7 +237,7 @@ fun WalletScreen(
         ) {
           Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = "Back",
+            contentDescription = t("Back", "वापस"),
             tint = Color.White,
           )
         }
@@ -258,7 +263,7 @@ fun WalletScreen(
           Spacer(modifier = Modifier.width(8.dp))
           Column {
             Text(
-              text = "My Wallet",
+              text = t("My Wallet", "मेरा वॉलेट"),
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
               color = Color.White,
               maxLines = 1,
@@ -291,7 +296,7 @@ fun WalletScreen(
           ) {
             Icon(
               imageVector = Icons.Default.Notifications,
-              contentDescription = "Notifications",
+              contentDescription = t("Notifications", "सूचनाएं"),
               tint = Color.White,
             )
           }
@@ -358,7 +363,7 @@ fun WalletScreen(
 
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "Available Balance",
+                  text = t("Available Balance", "उपलब्ध शेष"),
                   style = MaterialTheme.typography.labelMedium,
                   color = Color.White.copy(alpha = 0.9f),
                 )
@@ -379,7 +384,7 @@ fun WalletScreen(
                     if (state.isOnline) {
                       "≈ ${formatUsdt(state.previewBalanceUsdt)}"
                     } else {
-                      "Internet connection required for live balance"
+                      t("Internet connection required for live balance", "लाइव शेष के लिए इंटरनेट कनेक्शन आवश्यक है")
                     },
                   style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
                   color = Color.White.copy(alpha = 0.85f),
@@ -406,11 +411,11 @@ fun WalletScreen(
               ) {
                 Icon(
                   imageVector = Icons.Default.Refresh,
-                  contentDescription = "Refresh wallet",
+                  contentDescription = t("Refresh wallet", "वॉलेट रीफ्रेश करें"),
                   modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Refresh", style = MaterialTheme.typography.labelMedium)
+                Text(t("Refresh", "रीफ्रेश"), style = MaterialTheme.typography.labelMedium)
               }
             }
           }
@@ -442,7 +447,7 @@ fun WalletScreen(
                 modifier = Modifier.size(18.dp),
               )
               Text(
-                text = statusMessage!!,
+                text = localizeRuntimeMessage(statusMessage!!, activeLanguage),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (statusIsError) PnpError else TurqSuccess,
               )
@@ -455,13 +460,13 @@ fun WalletScreen(
       item {
         PnpCard(useTurquoiseTheme = true, modifier = Modifier.testTag("wallet_upi_section")) {
           Text(
-            text = "Add UPI Account",
+            text = t("Add UPI Account", "UPI खाता जोड़ें"),
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = TurqTextPrimary,
           )
           Spacer(modifier = Modifier.height(2.dp))
           Text(
-            text = "Select your UPI app and click Add UPI",
+            text = t("Select your UPI app and click Add UPI", "अपना UPI ऐप चुनें और UPI जोड़ें पर क्लिक करें"),
             style = MaterialTheme.typography.bodySmall,
             color = TurqTextSecondary,
           )
@@ -520,12 +525,12 @@ fun WalletScreen(
             }
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "USDT Wallet",
+                text = t("USDT Wallet", "USDT वॉलेट"),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = TurqTextPrimary,
               )
               Text(
-                text = "Add your USDT wallet address",
+                text = t("Add your USDT wallet address", "अपना USDT वॉलेट पता जोड़ें"),
                 style = MaterialTheme.typography.bodySmall,
                 color = TurqTextSecondary,
               )
@@ -542,7 +547,10 @@ fun WalletScreen(
               modifier = Modifier.fillMaxWidth(),
             ) {
               Text(
-                text = "No USDT wallet saved yet. Add a BEP20, ERC20, TON, or TRC20 address.",
+                text = t(
+                  "No USDT wallet saved yet. Add a BEP20, ERC20, TON, or TRC20 address.",
+                  "अभी तक कोई USDT वॉलेट सहेजा नहीं गया है। BEP20, ERC20, TON या TRC20 पता जोड़ें।",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = TurqTextSecondary,
                 modifier = Modifier.padding(10.dp),
@@ -605,7 +613,7 @@ fun WalletScreen(
                     ) {
                       Icon(
                         imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "Copy USDT wallet address",
+                        contentDescription = t("Copy USDT wallet address", "USDT वॉलेट पता कॉपी करें"),
                         tint = TurqIcon,
                         modifier = Modifier.size(16.dp),
                       )
@@ -616,7 +624,7 @@ fun WalletScreen(
                     ) {
                       Icon(
                         imageVector = Icons.Default.Edit,
-                        contentDescription = "Edit USDT wallet",
+                        contentDescription = t("Edit USDT wallet", "USDT वॉलेट संपादित करें"),
                         tint = TurqIcon,
                         modifier = Modifier.size(16.dp),
                       )
@@ -627,7 +635,7 @@ fun WalletScreen(
                     ) {
                       Icon(
                         imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = "Delete USDT wallet",
+                        contentDescription = t("Delete USDT wallet", "USDT वॉलेट हटाएं"),
                         tint = PnpError,
                         modifier = Modifier.size(16.dp),
                       )
@@ -657,7 +665,7 @@ fun WalletScreen(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "Add USDT Wallet",
+              text = t("Add USDT Wallet", "USDT वॉलेट जोड़ें"),
               style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
             )
           }
@@ -702,12 +710,15 @@ fun WalletScreen(
               Spacer(modifier = Modifier.width(10.dp))
               Column {
                 Text(
-                  text = "USDT Deposit (BEP20 / TRC20)",
+                  text = t("USDT Deposit (BEP20 / TRC20)", "USDT जमा (BEP20 / TRC20)"),
                   style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                   color = TurqTextPrimary,
                 )
                 Text(
-                  text = "Minimum deposit 10 USDT • 1 USDT = ₹114 INR",
+                  text = t(
+                    "Minimum deposit 10 USDT • 1 USDT = ₹114 INR",
+                    "न्यूनतम जमा 10 USDT • 1 USDT = ₹114 INR",
+                  ),
                   style = MaterialTheme.typography.bodySmall,
                   color = TurqTextSecondary,
                 )
@@ -715,7 +726,7 @@ fun WalletScreen(
             }
             Icon(
               imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-              contentDescription = "Open USDT Deposit",
+              contentDescription = t("Open USDT Deposit", "USDT जमा खोलें"),
               tint = TurqIcon,
             )
           }
@@ -739,7 +750,7 @@ fun WalletScreen(
               )
               Spacer(modifier = Modifier.width(8.dp))
               Text(
-                text = "Transaction History",
+                text = t("Transaction History", "लेनदेन इतिहास"),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = TurqTextPrimary,
               )
@@ -748,10 +759,10 @@ fun WalletScreen(
               onClick = onOpenFullHistory,
               modifier = Modifier.testTag("wallet_see_all_history"),
             ) {
-              Text("Full Ledger", color = TurqPrimary, style = MaterialTheme.typography.labelLarge)
+              Text(t("Full Ledger", "पूर्ण खाता"), color = TurqPrimary, style = MaterialTheme.typography.labelLarge)
               Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "Open full payment history",
+                contentDescription = t("Open full payment history", "पूर्ण भुगतान इतिहास खोलें"),
                 tint = TurqIcon,
               )
             }
@@ -760,7 +771,7 @@ fun WalletScreen(
           if (state.walletTransactions.isEmpty()) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-              text = "No transactions yet.",
+              text = t("No transactions yet.", "अभी तक कोई लेनदेन नहीं है।"),
               style = MaterialTheme.typography.bodyMedium,
               color = TurqTextSecondary,
               modifier = Modifier.testTag("wallet_empty_history"),
@@ -787,7 +798,7 @@ fun WalletScreen(
         containerColor = TurqCardWhite,
         title = {
           Text(
-            text = "Add ${selectedProvider.displayName} UPI",
+            text = t("Add ${selectedProvider.displayName} UPI", "${selectedProvider.displayName} UPI जोड़ें"),
             style = MaterialTheme.typography.titleLarge,
             color = TurqTextPrimary,
           )
@@ -795,7 +806,7 @@ fun WalletScreen(
         text = {
           Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-              text = "Enter your ${selectedProvider.displayName} UPI ID",
+              text = t("Enter your ${selectedProvider.displayName} UPI ID", "अपनी ${selectedProvider.displayName} UPI आईडी दर्ज करें"),
               style = MaterialTheme.typography.bodySmall,
               color = TurqTextSecondary,
             )
@@ -805,7 +816,7 @@ fun WalletScreen(
                 upiInput = it
                 modalError = null
               },
-              label = { Text("UPI ID") },
+              label = { Text(t("UPI ID", "UPI आईडी")) },
               placeholder = { Text("example@upi") },
               singleLine = true,
               isError = modalError != null,
@@ -824,7 +835,7 @@ fun WalletScreen(
             )
             if (modalError != null) {
               Text(
-                text = modalError!!,
+                text = localizeRuntimeMessage(modalError!!, activeLanguage),
                 color = PnpError,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("wallet_modal_error"),
@@ -857,7 +868,7 @@ fun WalletScreen(
             colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = Color.White),
             modifier = Modifier.heightIn(min = 48.dp).testTag("wallet_save_upi_button"),
           ) {
-            Text(if (modalLoading) "Saving..." else "Save UPI")
+            Text(if (modalLoading) t("Saving...", "सहेजा जा रहा है...") else t("Save UPI", "UPI सहेजें"))
           }
         },
         dismissButton = {
@@ -868,7 +879,7 @@ fun WalletScreen(
             colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
             modifier = Modifier.heightIn(min = 48.dp),
           ) {
-            Text("Cancel")
+            Text(t("Cancel", "रद्द करें"))
           }
         },
       )
@@ -883,7 +894,7 @@ fun WalletScreen(
         containerColor = TurqCardWhite,
         title = {
           Text(
-            text = "Withdraw Money",
+            text = t("Withdraw Money", "पैसे निकालें"),
             style = MaterialTheme.typography.titleLarge,
             color = TurqTextPrimary,
           )
@@ -891,7 +902,10 @@ fun WalletScreen(
         text = {
           Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-              text = "Minimum withdrawal: more than ₹500 (e.g. ₹501 or higher). Choose a saved UPI ID.",
+              text = t(
+                "Minimum withdrawal: more than ₹500 (e.g. ₹501 or higher). Choose a saved UPI ID.",
+                "न्यूनतम निकासी: ₹500 से अधिक (जैसे ₹501 या अधिक)। सहेजी गई UPI आईडी चुनें।",
+              ),
               style = MaterialTheme.typography.bodySmall,
               color = TurqTextSecondary,
             )
@@ -901,8 +915,8 @@ fun WalletScreen(
                 amountInput = it
                 modalError = null
               },
-              label = { Text("Amount (₹)") },
-              placeholder = { Text("Enter amount in ₹") },
+              label = { Text(t("Amount (₹)", "राशि (₹)")) },
+              placeholder = { Text(t("Enter amount in ₹", "₹ में राशि दर्ज करें")) },
               singleLine = true,
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
               isError = modalError != null,
@@ -933,13 +947,13 @@ fun WalletScreen(
                   horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                   Text(
-                    text = "No saved UPI ID found.",
+                    text = t("No saved UPI ID found.", "कोई सहेजी गई UPI आईडी नहीं मिली।"),
                     style = MaterialTheme.typography.bodySmall,
                     color = TurqTextPrimary,
                     modifier = Modifier.weight(1f),
                   )
                   TextButton(onClick = { openModal(WalletModalType.UPI, UpiProvider.PHONEPE) }) {
-                    Text("Add UPI", color = TurqIcon)
+                    Text(t("Add UPI", "UPI जोड़ें"), color = TurqIcon)
                   }
                 }
               }
@@ -964,7 +978,7 @@ fun WalletScreen(
                     Text(
                       text =
                         selectedAccount?.let { "${it.provider.displayName} - ${it.upiId}" }
-                          ?: "Select saved UPI ID",
+                          ?: t("Select saved UPI ID", "सहेजी गई UPI आईडी चुनें"),
                       style = MaterialTheme.typography.bodyMedium,
                       color = if (selectedAccount != null) TurqTextPrimary else TurqTextSecondary,
                       maxLines = 1,
@@ -973,7 +987,7 @@ fun WalletScreen(
                     )
                     Icon(
                       imageVector = Icons.Default.ArrowDropDown,
-                      contentDescription = "Choose saved UPI ID",
+                      contentDescription = t("Choose saved UPI ID", "सहेजी गई UPI आईडी चुनें"),
                       tint = TurqTextSecondary,
                     )
                   }
@@ -1000,7 +1014,7 @@ fun WalletScreen(
 
             if (modalError != null) {
               Text(
-                text = modalError!!,
+                text = localizeRuntimeMessage(modalError!!, activeLanguage),
                 color = PnpError,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("wallet_modal_error"),
@@ -1058,7 +1072,7 @@ fun WalletScreen(
               ),
             modifier = Modifier.heightIn(min = 48.dp).testTag("wallet_submit_payout_button"),
           ) {
-            Text(if (modalLoading) "Please wait..." else "Submit Payout")
+            Text(if (modalLoading) t("Please wait...", "कृपया प्रतीक्षा करें...") else t("Submit Payout", "भुगतान सबमिट करें"))
           }
         },
         dismissButton = {
@@ -1069,7 +1083,7 @@ fun WalletScreen(
             colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
             modifier = Modifier.heightIn(min = 48.dp),
           ) {
-            Text("Cancel")
+            Text(t("Cancel", "रद्द करें"))
           }
         },
       )
@@ -1081,7 +1095,7 @@ fun WalletScreen(
         containerColor = TurqCardWhite,
         title = {
           Text(
-            text = if (editingUsdtWalletId != null) "Edit USDT Wallet" else "Add USDT Wallet",
+            text = if (editingUsdtWalletId != null) t("Edit USDT Wallet", "USDT वॉलेट संपादित करें") else t("Add USDT Wallet", "USDT वॉलेट जोड़ें"),
             style = MaterialTheme.typography.titleLarge,
             color = TurqTextPrimary,
           )
@@ -1089,7 +1103,7 @@ fun WalletScreen(
         text = {
           Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-              text = "Select network and enter your USDT wallet address",
+              text = t("Select network and enter your USDT wallet address", "नेटवर्क चुनें और अपना USDT वॉलेट पता दर्ज करें"),
               style = MaterialTheme.typography.bodySmall,
               color = TurqTextSecondary,
             )
@@ -1128,8 +1142,8 @@ fun WalletScreen(
             OutlinedTextField(
               value = usdtLabelInput,
               onValueChange = { usdtLabelInput = it },
-              label = { Text("Wallet Label (Optional)") },
-              placeholder = { Text("e.g. Binance Main") },
+              label = { Text(t("Wallet Label (Optional)", "वॉलेट लेबल (वैकल्पिक)")) },
+              placeholder = { Text(t("e.g. Binance Main", "जैसे Binance Main")) },
               singleLine = true,
               colors =
                 OutlinedTextFieldDefaults.colors(
@@ -1151,7 +1165,7 @@ fun WalletScreen(
                 usdtAddressInput = it
                 modalError = null
               },
-              label = { Text("${selectedUsdtNetwork.shortName} Wallet Address") },
+              label = { Text(t("${selectedUsdtNetwork.shortName} Wallet Address", "${selectedUsdtNetwork.shortName} वॉलेट पता")) },
               placeholder = {
                 Text(
                   when (selectedUsdtNetwork) {
@@ -1179,7 +1193,7 @@ fun WalletScreen(
 
             if (modalError != null) {
               Text(
-                text = modalError!!,
+                text = localizeRuntimeMessage(modalError!!, activeLanguage),
                 color = PnpError,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("wallet_modal_error"),
@@ -1217,7 +1231,7 @@ fun WalletScreen(
             colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = Color.White),
             modifier = Modifier.heightIn(min = 48.dp).testTag("wallet_save_usdt_button"),
           ) {
-            Text(if (modalLoading) "Saving..." else "Save Wallet")
+            Text(if (modalLoading) t("Saving...", "सहेजा जा रहा है...") else t("Save Wallet", "वॉलेट सहेजें"))
           }
         },
         dismissButton = {
@@ -1228,7 +1242,7 @@ fun WalletScreen(
             colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
             modifier = Modifier.heightIn(min = 48.dp),
           ) {
-            Text("Cancel")
+            Text(t("Cancel", "रद्द करें"))
           }
         },
       )
@@ -1239,9 +1253,13 @@ fun WalletScreen(
 
   pendingDeleteUpi?.let { target ->
     PnpConfirmDialog(
-      title = "Remove UPI ID?",
-      message = "Delete ${target.upiId} (${target.provider.displayName}) from your saved UPI accounts?",
-      confirmLabel = "Delete",
+      title = t("Remove UPI ID?", "UPI आईडी हटाएं?"),
+      message = t(
+        "Delete ${target.upiId} (${target.provider.displayName}) from your saved UPI accounts?",
+        "क्या आप अपने सहेजे गए UPI खातों से ${target.upiId} (${target.provider.displayName}) को हटाना चाहते हैं?",
+      ),
+      confirmLabel = t("Delete", "हटाएं"),
+      dismissLabel = t("Cancel", "रद्द करें"),
       isDestructive = true,
       useTurquoiseTheme = true,
       onConfirm = {
@@ -1258,9 +1276,13 @@ fun WalletScreen(
 
   pendingDeleteUsdtWallet?.let { target ->
     PnpConfirmDialog(
-      title = "Delete USDT Wallet?",
-      message = "Remove ${target.network.shortName} address ${target.walletAddress} from your wallet?",
-      confirmLabel = "Delete",
+      title = t("Delete USDT Wallet?", "USDT वॉलेट हटाएं?"),
+      message = t(
+        "Remove ${target.network.shortName} address ${target.walletAddress} from your wallet?",
+        "क्या आप अपने वॉलेट से ${target.network.shortName} पता ${target.walletAddress} हटाना चाहते हैं?",
+      ),
+      confirmLabel = t("Delete", "हटाएं"),
+      dismissLabel = t("Cancel", "रद्द करें"),
       isDestructive = true,
       useTurquoiseTheme = true,
       onConfirm = {
@@ -1308,9 +1330,9 @@ private fun UpiProviderRow(
         val verifiedAndActive = account.isActiveAndVerified()
         val statusLabel =
           if (!account.isEnabled) {
-            "Disabled"
+            t("Disabled", "अक्षम")
           } else {
-            verStatus.label
+            verStatus.localizedLabel()
           }
         val statusColor =
           when {
@@ -1369,7 +1391,7 @@ private fun UpiProviderRow(
             ) {
               Icon(
                 imageVector = Icons.Default.DeleteOutline,
-                contentDescription = "Delete ${account.upiId}",
+                contentDescription = t("Delete ${account.upiId}", "${account.upiId} हटाएं"),
                 tint = PnpError,
                 modifier = Modifier.size(18.dp),
               )
@@ -1383,7 +1405,7 @@ private fun UpiProviderRow(
           ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Text(
-                text = if (account.isEnabled) "Enabled" else "Disabled",
+                text = if (account.isEnabled) t("Enabled", "सक्षम") else t("Disabled", "अक्षम"),
                 style = MaterialTheme.typography.labelSmall,
                 color = TurqTextSecondary,
               )
@@ -1408,7 +1430,7 @@ private fun UpiProviderRow(
                 modifier = Modifier.heightIn(min = 34.dp).testTag("wallet_verify_upi_${account.id}"),
               ) {
                 Text(
-                  text = if (expired) "Re-verify" else "Verify",
+                  text = if (expired) t("Re-verify", "पुनः सत्यापित करें") else t("Verify", "सत्यापित करें"),
                   style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 )
               }
@@ -1417,7 +1439,7 @@ private fun UpiProviderRow(
 
           if (account.verificationMessage.isNotBlank() && (!account.isVerified || expired)) {
             Text(
-              text = account.verificationMessage,
+              text = localizeRuntimeMessage(account.verificationMessage, LocalAppLanguage.current),
               style = MaterialTheme.typography.labelSmall,
               color = if (expired) PnpError else TurqTextSecondary,
               maxLines = 2,
@@ -1445,7 +1467,7 @@ private fun UpiProviderRow(
         modifier = Modifier.size(16.dp),
       )
       Spacer(modifier = Modifier.width(4.dp))
-      Text("Add UPI", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+      Text(t("Add UPI", "UPI जोड़ें"), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
     }
   }
 }
@@ -1554,14 +1576,14 @@ private fun PayoutActionCard(
       }
 
       Text(
-        text = "Payout / Withdraw",
+        text = t("Payout / Withdraw", "पेआउट / निकासी"),
         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
         color = TurqTextPrimary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
       Text(
-        text = "Transfer money to your UPI",
+        text = t("Transfer money to your UPI", "अपने UPI में पैसे ट्रांसफर करें"),
         style = MaterialTheme.typography.bodySmall,
         color = TurqTextSecondary,
         maxLines = 1,
@@ -1578,7 +1600,7 @@ private fun PayoutActionCard(
           ),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("wallet_payout_button"),
       ) {
-        Text("Withdraw Money", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+        Text(t("Withdraw Money", "पैसे निकालें"), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
       }
     }
   }
@@ -1594,7 +1616,7 @@ private fun WalletTransactionRowCard(tx: WalletTransactionRecord) {
     ) {
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
-          text = tx.type.label,
+          text = tx.type.localizedLabel(),
           style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
           color = TurqTextPrimary,
         )

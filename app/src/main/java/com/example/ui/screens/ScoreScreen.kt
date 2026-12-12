@@ -58,6 +58,9 @@ import com.example.ui.components.DemoBadge
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpTopBar
 import com.example.ui.components.formatInr
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.localizeRuntimeMessage
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpCardInset
@@ -105,7 +108,7 @@ fun ScoreScreen(
     }
 
   Column(modifier = Modifier.fillMaxSize().background(PnpBackground)) {
-    PnpTopBar(title = "Score", onBack = onBack)
+    PnpTopBar(title = t("Score", "स्कोर"), onBack = onBack)
 
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
@@ -143,7 +146,7 @@ fun ScoreScreen(
                   )
                   Spacer(modifier = Modifier.width(6.dp))
                   Text(
-                    text = "Current Score",
+                    text = t("Current Score", "वर्तमान स्कोर"),
                     style = MaterialTheme.typography.titleSmall,
                     color = PnpWhite,
                   )
@@ -151,7 +154,7 @@ fun ScoreScreen(
               }
 
               Text(
-                text = "${String.format("%,.2f", state.currentScore)} pts",
+                text = "${String.format("%,.2f", state.currentScore)} ${t("pts", "अंक")}",
                 style =
                   MaterialTheme.typography.headlineLarge.copy(
                     fontFamily = JetBrainsMono,
@@ -160,7 +163,7 @@ fun ScoreScreen(
                 color = PnpWhite,
               )
               Text(
-                text = "Active Mode: ${state.scoreTier}",
+                text = "${t("Active Mode", "सक्रिय मोड")}: ${state.scoreTier}",
                 style = MaterialTheme.typography.bodySmall,
                 color = PnpWhite.copy(alpha = 0.88f),
               )
@@ -179,7 +182,7 @@ fun ScoreScreen(
                 ) {
                   Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(15.dp))
                   Spacer(modifier = Modifier.width(4.dp))
-                  Text("Change", style = MaterialTheme.typography.labelMedium)
+                  Text(t("Change", "बदलें"), style = MaterialTheme.typography.labelMedium)
                 }
 
                 OutlinedButton(
@@ -192,7 +195,7 @@ fun ScoreScreen(
                 ) {
                   Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(15.dp))
                   Spacer(modifier = Modifier.width(4.dp))
-                  Text("Intro", style = MaterialTheme.typography.labelMedium)
+                  Text(t("Intro", "परिचय"), style = MaterialTheme.typography.labelMedium)
                 }
 
                 Button(
@@ -208,7 +211,7 @@ fun ScoreScreen(
                 ) {
                   Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
                   Spacer(modifier = Modifier.width(4.dp))
-                  Text("Roll Out", style = MaterialTheme.typography.labelMedium)
+                  Text(t("Roll Out", "रोल आउट"), style = MaterialTheme.typography.labelMedium)
                 }
               }
             }
@@ -220,7 +223,7 @@ fun ScoreScreen(
       item {
         PnpCard {
           Text(
-            text = "Monthly Records",
+            text = t("Monthly Records", "मासिक रिकॉर्ड"),
             style = MaterialTheme.typography.titleMedium,
             color = PnpTextPrimary,
           )
@@ -230,7 +233,7 @@ fun ScoreScreen(
               FilterChip(
                 selected = selectedMonth == month,
                 onClick = { selectedMonth = month },
-                label = { Text(month) },
+                label = { Text(if (month == "All") t("All", "सभी") else month) },
                 border =
                   FilterChipDefaults.filterChipBorder(
                     enabled = true,
@@ -260,9 +263,9 @@ fun ScoreScreen(
               border = BorderStroke(1.dp, PnpGreenBorder),
             ) {
               Column(modifier = Modifier.padding(12.dp)) {
-                Text("Earned", style = MaterialTheme.typography.labelSmall, color = PnpGreenDark)
+                Text(t("Earned", "अर्जित"), style = MaterialTheme.typography.labelSmall, color = PnpGreenDark)
                 Text(
-                  text = "+${String.format("%,.2f", monthlyEarned)} pts",
+                  text = "+${String.format("%,.2f", monthlyEarned)} ${t("pts", "अंक")}",
                   style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMono),
                   color = PnpGreenDark,
                 )
@@ -276,12 +279,12 @@ fun ScoreScreen(
             ) {
               Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                  "Rolled Out",
+                  t("Rolled Out", "रोल आउट"),
                   style = MaterialTheme.typography.labelSmall,
                   color = PnpTextSecondary,
                 )
                 Text(
-                  text = "${String.format("%,.2f", monthlyRolledOut)} pts",
+                  text = "${String.format("%,.2f", monthlyRolledOut)} ${t("pts", "अंक")}",
                   style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMono),
                   color = PnpTextPrimary,
                 )
@@ -294,7 +297,7 @@ fun ScoreScreen(
       // Score History List
       item {
         Text(
-          text = "Score History",
+          text = t("Score History", "स्कोर इतिहास"),
           style = MaterialTheme.typography.titleMedium,
           color = PnpTextPrimary,
         )
@@ -314,12 +317,17 @@ fun ScoreScreen(
       containerColor = PnpCardWhite,
       titleContentColor = PnpTextPrimary,
       textContentColor = PnpTextSecondary,
-      title = { Text("Score Program Intro") },
+      title = { Text(t("Score Program Intro", "स्कोर प्रोग्राम परिचय")) },
       text = {
         Text(
-          "• Track score points and monthly activity records.\n" +
-            "• Use 'Change' to switch your preferred conversion tier.\n" +
-            "• Use 'Roll Out' to log a roll out request. Actual payouts require an authorized backend.",
+          t(
+            "• Track score points and monthly activity records.\n" +
+              "• Use 'Change' to switch your preferred conversion tier.\n" +
+              "• Use 'Roll Out' to log a roll out request. Actual payouts require an authorized backend.",
+            "• स्कोर अंक और मासिक गतिविधि रिकॉर्ड ट्रैक करें।\n" +
+              "• अपना पसंदीदा रूपांतरण स्तर बदलने के लिए 'बदलें' का उपयोग करें।\n" +
+              "• रोल आउट अनुरोध लॉग करने के लिए 'रोल आउट' का उपयोग करें। वास्तविक पेआउट के लिए अधिकृत बैकएंड आवश्यक है।",
+          ),
           style = MaterialTheme.typography.bodyMedium,
         )
       },
@@ -328,7 +336,7 @@ fun ScoreScreen(
           onClick = { showIntroDialog = false },
           colors = ButtonDefaults.buttonColors(containerColor = PnpGreen, contentColor = PnpWhite),
         ) {
-          Text("Close")
+          Text(t("Close", "बंद करें"))
         }
       },
     )
@@ -348,7 +356,7 @@ fun ScoreScreen(
       containerColor = PnpCardWhite,
       titleContentColor = PnpTextPrimary,
       textContentColor = PnpTextSecondary,
-      title = { Text("Change Score Tier") },
+      title = { Text(t("Change Score Tier", "स्कोर स्तर बदलें")) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
           options.forEach { option ->
@@ -382,12 +390,12 @@ fun ScoreScreen(
           },
           colors = ButtonDefaults.buttonColors(containerColor = PnpGreen, contentColor = PnpWhite),
         ) {
-          Text("Apply")
+          Text(t("Apply", "लागू करें"))
         }
       },
       dismissButton = {
         TextButton(onClick = { showChangeDialog = false }) {
-          Text("Cancel", color = PnpGreenDark)
+          Text(t("Cancel", "रद्द करें"), color = PnpGreenDark)
         }
       },
     )
@@ -402,11 +410,14 @@ fun ScoreScreen(
       containerColor = PnpCardWhite,
       titleContentColor = PnpTextPrimary,
       textContentColor = PnpTextSecondary,
-      title = { Text("Roll Out Score") },
+      title = { Text(t("Roll Out Score", "स्कोर रोल आउट करें")) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            "Available: ${String.format("%,.2f", state.currentScore)} pts (${state.scoreTier})",
+            t(
+              "Available: ${String.format("%,.2f", state.currentScore)} pts (${state.scoreTier})",
+              "उपलब्ध: ${String.format("%,.2f", state.currentScore)} अंक (${state.scoreTier})",
+            ),
             style = MaterialTheme.typography.bodySmall,
           )
           OutlinedTextField(
@@ -415,7 +426,7 @@ fun ScoreScreen(
               pointsInput = it
               errorText = null
             },
-            label = { Text("Points to Roll Out") },
+            label = { Text(t("Points to Roll Out", "रोल आउट करने के लिए अंक")) },
             singleLine = true,
             keyboardOptions =
               androidx.compose.foundation.text.KeyboardOptions(
@@ -438,13 +449,20 @@ fun ScoreScreen(
           if (previewVal != null && previewVal > 0) {
             Text(
               text =
-                "Estimated Conversion: ${formatInr(previewVal * state.scoreConversionRate)} (Backend settlement required)",
+                t(
+                  "Estimated Conversion: ${formatInr(previewVal * state.scoreConversionRate)} (Backend settlement required)",
+                  "अनुमानित रूपांतरण: ${formatInr(previewVal * state.scoreConversionRate)} (बैकएंड निपटान आवश्यक)",
+                ),
               style = MaterialTheme.typography.labelLarge,
               color = PnpGreenDark,
             )
           }
           if (errorText != null) {
-            Text(errorText!!, color = PnpError, style = MaterialTheme.typography.bodySmall)
+            Text(
+              localizeRuntimeMessage(errorText!!, LocalAppLanguage.current),
+              color = PnpError,
+              style = MaterialTheme.typography.bodySmall,
+            )
           }
         }
       },
@@ -463,12 +481,12 @@ fun ScoreScreen(
           },
           colors = ButtonDefaults.buttonColors(containerColor = PnpGreen, contentColor = PnpWhite),
         ) {
-          Text("Log Roll Out")
+          Text(t("Log Roll Out", "रोल आउट लॉग करें"))
         }
       },
       dismissButton = {
         TextButton(onClick = { showRollOutDialog = false }) {
-          Text("Cancel", color = PnpGreenDark)
+          Text(t("Cancel", "रद्द करें"), color = PnpGreenDark)
         }
       },
     )
@@ -485,26 +503,26 @@ private fun ScoreHistoryCard(record: ScoreRecord) {
     ) {
       Column(modifier = Modifier.weight(1f)) {
         Text(
-          text = record.title,
+          text = localizeRuntimeMessage(record.title, LocalAppLanguage.current),
           style = MaterialTheme.typography.titleSmall,
           color = PnpTextPrimary,
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-          text = "Date: ${record.date}",
+          text = "${t("Date", "दिनांक")}: ${record.date}",
           style = MaterialTheme.typography.bodySmall,
           color = PnpTextSecondary,
         )
         Text(
-          text = "Ref: ${record.reference}",
+          text = "${t("Ref", "संदर्भ")}: ${record.reference}",
           style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
           color = PnpTextSecondary,
         )
       }
       Text(
         text =
-          if (record.pointsDelta >= 0) "+${String.format("%,.2f", record.pointsDelta)} pts"
-          else "${String.format("%,.2f", record.pointsDelta)} pts",
+          if (record.pointsDelta >= 0) "+${String.format("%,.2f", record.pointsDelta)} ${t("pts", "अंक")}"
+          else "${String.format("%,.2f", record.pointsDelta)} ${t("pts", "अंक")}",
         style =
           MaterialTheme.typography.titleSmall.copy(
             fontFamily = JetBrainsMono,

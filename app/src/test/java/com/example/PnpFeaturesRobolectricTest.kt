@@ -197,17 +197,11 @@ class PnpFeaturesRobolectricTest {
     composeTestRule.onNodeWithTag("home_see_all_button").performClick()
     assertEquals(PnpRoutes.ORDER, navigatedRoute)
 
-    // Withdrawal dialog rejects <= ₹500 without invoking onWithdraw
-    scrollToTag("home_withdrawal_button")
-    composeTestRule.onNodeWithTag("home_withdrawal_button").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("dialog_amount_input").performTextReplacement("500")
-    composeTestRule.onNodeWithTag("dialog_submit_amount").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText(MINIMUM_WITHDRAWAL_ERROR).assertExists()
+    // Home wallet card displays only Deposit and removes Withdrawal button
+    composeTestRule.onNodeWithTag("home_withdrawal_button").assertDoesNotExist()
+    scrollToTag("home_deposit_button")
+    composeTestRule.onNodeWithTag("home_deposit_button").assertIsDisplayed()
     assertTrue(!withdrawCallbackInvoked)
-    composeTestRule.onNodeWithText("Cancel").performClick()
-    composeTestRule.waitForIdle()
 
     // Support icon opens Telegram link
     scrollToTag("home_support_button")

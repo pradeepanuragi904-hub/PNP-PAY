@@ -81,6 +81,11 @@ import com.example.model.convertUsdtToInr
 import com.example.model.isFirstDepositBonusEligible
 import com.example.model.validateWithdrawalRequest
 import com.example.ui.components.formatInr
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.localizeRuntimeMessage
+import com.example.ui.i18n.localizedLabel
+import com.example.ui.i18n.localizedTitle
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpErrorBg
@@ -188,13 +193,13 @@ fun WithdrawalScreen(
         ) {
           Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = "Back",
+            contentDescription = t("Back", "वापस"),
             tint = Color.White,
           )
         }
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
           Text(
-            text = "Withdrawal",
+            text = t("Withdrawal", "निकासी"),
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp),
             color = Color.White,
             maxLines = 1,
@@ -219,7 +224,7 @@ fun WithdrawalScreen(
           ) {
             Icon(
               imageVector = Icons.Default.Notifications,
-              contentDescription = "Notifications",
+              contentDescription = t("Notifications", "सूचनाएं"),
               tint = Color.White,
             )
           }
@@ -259,7 +264,7 @@ fun WithdrawalScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "Available Balance",
+                text = t("Available Balance", "उपलब्ध बैलेंस"),
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
                 color = TurqTextSecondary,
               )
@@ -279,7 +284,7 @@ fun WithdrawalScreen(
             }
             Icon(
               imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-              contentDescription = "Open Wallet",
+              contentDescription = t("Open Wallet", "वॉलेट खोलें"),
               tint = TurqTextSecondary,
               modifier = Modifier.size(22.dp),
             )
@@ -309,7 +314,7 @@ fun WithdrawalScreen(
                 modifier = Modifier.size(16.dp),
               )
               Text(
-                text = msg,
+                text = localizeRuntimeMessage(msg, LocalAppLanguage.current),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                 color = if (isSuccess) TurqTextPrimary else PnpError,
               )
@@ -321,7 +326,7 @@ fun WithdrawalScreen(
       // INR Withdrawal Card
       item {
         CompactSectionCard(
-          headerTitle = "INR Withdrawal",
+          headerTitle = t("INR Withdrawal", "INR निकासी"),
           headerBadgeContent = {
             Text(
               text = "₹",
@@ -334,9 +339,12 @@ fun WithdrawalScreen(
           WithdrawalOptionRow(
             icon = Icons.Default.Bolt,
             iconTint = WithdrawBoltGreen,
-            title = "Automatic Withdrawal",
-            subtitle = "Min. ₹1,000 • Auto Process",
-            extraLine = "Eligible verified cashback: ${formatInr(state.actualPayableRewardInr)}",
+            title = t("Automatic Withdrawal", "स्वचालित निकासी"),
+            subtitle = t("Min. ₹1,000 • Auto Process", "न्यूनतम ₹1,000 • स्वचालित प्रक्रिया"),
+            extraLine = t(
+              "Eligible verified cashback: ${formatInr(state.actualPayableRewardInr)}",
+              "पात्र सत्यापित कैशबैक: ${formatInr(state.actualPayableRewardInr)}",
+            ),
             selected = selectedMode == WithdrawalMethodOption.INR_AUTO,
             tag = "withdrawal_option_inr_auto",
             onClick = { selectedMode = WithdrawalMethodOption.INR_AUTO },
@@ -347,9 +355,9 @@ fun WithdrawalScreen(
           WithdrawalOptionRow(
             icon = Icons.Default.Edit,
             iconTint = WithdrawEditBlue,
-            title = "Manual Withdrawal",
-            subtitle = "Min. ₹500 • First Deposit ₹2,500",
-            extraLine = "Bonus: ₹200",
+            title = t("Manual Withdrawal", "मैनुअल निकासी"),
+            subtitle = t("Min. ₹500 • First Deposit ₹2,500", "न्यूनतम ₹500 • पहला जमा ₹2,500"),
+            extraLine = t("Bonus: ₹200", "बोनस: ₹200"),
             extraAccent = true,
             selected = selectedMode == WithdrawalMethodOption.INR_MANUAL,
             tag = "withdrawal_option_inr_manual",
@@ -375,7 +383,10 @@ fun WithdrawalScreen(
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 Text(
-                  text = "First Deposit Bonus: ₹200 (₹2,500 qualifying deposit)",
+                  text = t(
+                    "First Deposit Bonus: ₹200 (₹2,500 qualifying deposit)",
+                    "पहला जमा बोनस: ₹200 (₹2,500 योग्य जमा पर)",
+                  ),
                   style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.5.sp),
                   color = TurqTextPrimary,
                   modifier = Modifier.weight(1f),
@@ -386,7 +397,7 @@ fun WithdrawalScreen(
                   border = BorderStroke(1.dp, TurqBorder),
                 ) {
                   Text(
-                    text = if (bonusUnlocked) "Bonus Eligible" else "Optional Bonus",
+                    text = if (bonusUnlocked) t("Bonus Eligible", "बोनस पात्र") else t("Optional Bonus", "वैकल्पिक बोनस"),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
                     color = if (bonusUnlocked) TurqSuccess else TurqTextSecondary,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -394,7 +405,10 @@ fun WithdrawalScreen(
                 }
               }
               Text(
-                text = "Your own deposited funds never require an additional deposit to release or withdraw.",
+                text = t(
+                  "Your own deposited funds never require an additional deposit to release or withdraw.",
+                  "आपकी अपनी जमा की गई राशि को निकालने या रिलीज़ करने के लिए कभी किसी अतिरिक्त जमा की आवश्यकता नहीं होती।",
+                ),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
                 color = TurqTextSecondary,
               )
@@ -406,7 +420,7 @@ fun WithdrawalScreen(
       // USDT Withdrawal Card
       item {
         CompactSectionCard(
-          headerTitle = "USDT Withdrawal",
+          headerTitle = t("USDT Withdrawal", "USDT निकासी"),
           headerBadgeContent = {
             Text(
               text = "₮",
@@ -419,8 +433,8 @@ fun WithdrawalScreen(
           WithdrawalOptionRow(
             icon = Icons.Default.Bolt,
             iconTint = WithdrawBoltGreen,
-            title = "Automatic Withdrawal",
-            subtitle = "Min. $10 • Max. $1,000",
+            title = t("Automatic Withdrawal", "स्वचालित निकासी"),
+            subtitle = t("Min. $10 • Max. $1,000", "न्यूनतम $10 • अधिकतम $1,000"),
             selected = selectedMode == WithdrawalMethodOption.USDT_AUTO,
             tag = "withdrawal_option_usdt_auto",
             onClick = { selectedMode = WithdrawalMethodOption.USDT_AUTO },
@@ -431,9 +445,9 @@ fun WithdrawalScreen(
           WithdrawalOptionRow(
             icon = Icons.Default.Edit,
             iconTint = WithdrawEditBlue,
-            title = "Manual Withdrawal",
-            subtitle = "Min. $30 • Enter Amount",
-            extraLine = "Wallet Address Required",
+            title = t("Manual Withdrawal", "मैनुअल निकासी"),
+            subtitle = t("Min. $30 • Enter Amount", "न्यूनतम $30 • राशि दर्ज करें"),
+            extraLine = t("Wallet Address Required", "वॉलेट पता आवश्यक"),
             selected = selectedMode == WithdrawalMethodOption.USDT_MANUAL,
             tag = "withdrawal_option_usdt_manual",
             onClick = { selectedMode = WithdrawalMethodOption.USDT_MANUAL },
@@ -444,7 +458,7 @@ fun WithdrawalScreen(
       // USDT Network Card
       item {
         CompactSectionCard(
-          headerTitle = "USDT Network",
+          headerTitle = t("USDT Network", "USDT नेटवर्क"),
           headerBadgeContent = {
             Icon(
               imageVector = Icons.Default.Share,
@@ -533,12 +547,15 @@ fun WithdrawalScreen(
               }
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "Withdrawal Status:",
+                  text = t("Withdrawal Status:", "निकासी स्थिति:"),
                   style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp),
                   color = TurqTextPrimary,
                 )
                 Text(
-                  text = "Pending • Processing • Completed • Withdrawal Received • Failed",
+                  text = t(
+                    "Pending • Processing • Completed • Withdrawal Received • Failed",
+                    "लंबित • प्रोसेसिंग • पूर्ण • निकासी प्राप्त • विफल",
+                  ),
                   style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                   color = TurqTextSecondary,
                 )
@@ -570,9 +587,9 @@ fun WithdrawalScreen(
                     Text(
                       text =
                         if (latestWithdrawal.currency == CurrencyType.USDT) {
-                          "${latestWithdrawal.mode.title} • ${String.format("%.2f", latestWithdrawal.amount)} USDT"
+                          "${latestWithdrawal.mode.localizedTitle()} • ${String.format("%.2f", latestWithdrawal.amount)} USDT"
                         } else {
-                          "${latestWithdrawal.mode.title} • ${formatInr(latestWithdrawal.amount)}"
+                          "${latestWithdrawal.mode.localizedTitle()} • ${formatInr(latestWithdrawal.amount)}"
                         },
                       style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
                       color = TurqTextPrimary,
@@ -594,7 +611,7 @@ fun WithdrawalScreen(
                     border = BorderStroke(1.dp, pillFg.copy(alpha = 0.35f)),
                   ) {
                     Text(
-                      text = latestWithdrawal.status.label,
+                      text = latestWithdrawal.status.localizedLabel(),
                       style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
                       color = pillFg,
                       modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -640,7 +657,7 @@ fun WithdrawalScreen(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-              text = "Withdraw Request",
+              text = t("Withdraw Request", "निकासी अनुरोध"),
               style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp),
               color = Color.White,
             )
@@ -783,14 +800,14 @@ private fun WithdrawalOptionRow(
       if (selected) {
         Icon(
           imageVector = Icons.Default.CheckCircle,
-          contentDescription = "Selected",
+          contentDescription = t("Selected", "चयनित"),
           tint = WithdrawBoltGreen,
           modifier = Modifier.size(22.dp),
         )
       } else {
         Icon(
           imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-          contentDescription = "Select",
+          contentDescription = t("Select", "चुनें"),
           tint = TurqTextSecondary,
           modifier = Modifier.size(20.dp),
         )
@@ -823,6 +840,8 @@ private fun WithdrawalRequestDialog(
 
   val parsedAmt = amountInput.trim().toDoubleOrNull()
   val bonusEligible = isFirstDepositBonusEligible(state.totalDepositsInr)
+  val invalidAmountError = t("Enter a valid positive withdrawal amount.", "वैध सकारात्मक निकासी राशि दर्ज करें।")
+  val activeLanguage = LocalAppLanguage.current
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -831,7 +850,7 @@ private fun WithdrawalRequestDialog(
     textContentColor = TurqTextSecondary,
     title = {
       Text(
-        text = selectedMode.title,
+        text = selectedMode.localizedTitle(),
         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
       )
     },
@@ -840,13 +859,25 @@ private fun WithdrawalRequestDialog(
         val ruleText =
           when (selectedMode) {
             WithdrawalMethodOption.INR_AUTO ->
-              "Minimum ₹1,000 • Processes eligible verified cashback (${formatInr(state.actualPayableRewardInr)})."
+              t(
+                "Minimum ₹1,000 • Processes eligible verified cashback (${formatInr(state.actualPayableRewardInr)}).",
+                "न्यूनतम ₹1,000 • पात्र सत्यापित कैशबैक (${formatInr(state.actualPayableRewardInr)}) प्रोसेस करता है।",
+              )
             WithdrawalMethodOption.INR_MANUAL ->
-              "Minimum ₹500 • First Deposit Bonus ₹${FIRST_DEPOSIT_BONUS_INR.toInt()} on ₹${FIRST_DEPOSIT_BONUS_THRESHOLD_INR.toInt()} qualifying deposit. Your own deposited funds never require another deposit to withdraw."
+              t(
+                "Minimum ₹500 • First Deposit Bonus ₹${FIRST_DEPOSIT_BONUS_INR.toInt()} on ₹${FIRST_DEPOSIT_BONUS_THRESHOLD_INR.toInt()} qualifying deposit. Your own deposited funds never require another deposit to withdraw.",
+                "न्यूनतम ₹500 • ₹${FIRST_DEPOSIT_BONUS_THRESHOLD_INR.toInt()} योग्य जमा पर ₹${FIRST_DEPOSIT_BONUS_INR.toInt()} पहला जमा बोनस। आपकी अपनी जमा राशि निकालने के लिए कभी और जमा आवश्यक नहीं है।",
+              )
             WithdrawalMethodOption.USDT_AUTO ->
-              "Min. $10 • Max. $1,000 • Network: ${selectedUsdtNetwork.displayName}."
+              t(
+                "Min. $10 • Max. $1,000 • Network: ${selectedUsdtNetwork.displayName}.",
+                "न्यूनतम $10 • अधिकतम $1,000 • नेटवर्क: ${selectedUsdtNetwork.displayName}।",
+              )
             WithdrawalMethodOption.USDT_MANUAL ->
-              "Min. $30 • Enter Amount & Wallet Address Required • Network: ${selectedUsdtNetwork.displayName}."
+              t(
+                "Min. $30 • Enter Amount & Wallet Address Required • Network: ${selectedUsdtNetwork.displayName}.",
+                "न्यूनतम $30 • राशि दर्ज करें और वॉलेट पता आवश्यक • नेटवर्क: ${selectedUsdtNetwork.displayName}।",
+              )
           }
         Surface(
           shape = RoundedCornerShape(10.dp),
@@ -863,8 +894,11 @@ private fun WithdrawalRequestDialog(
             if (selectedMode == WithdrawalMethodOption.INR_MANUAL) {
               Text(
                 text =
-                  if (bonusEligible) "First Deposit Bonus Status: ₹200 Eligible"
-                  else "Qualifying first deposit progress: ${formatInr(state.totalDepositsInr)} / ₹2,500",
+                  if (bonusEligible) t("First Deposit Bonus Status: ₹200 Eligible", "पहला जमा बोनस स्थिति: ₹200 पात्र")
+                  else t(
+                    "Qualifying first deposit progress: ${formatInr(state.totalDepositsInr)} / ₹2,500",
+                    "योग्य प्रथम जमा प्रगति: ${formatInr(state.totalDepositsInr)} / ₹2,500",
+                  ),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
                 color = if (bonusEligible) TurqSuccess else TurqIcon,
               )
@@ -878,7 +912,7 @@ private fun WithdrawalRequestDialog(
             amountInput = it
             errorText = null
           },
-          label = { Text(if (selectedMode.isUsdt) "Amount (USDT)" else "Amount (₹)") },
+          label = { Text(if (selectedMode.isUsdt) t("Amount (USDT)", "राशि (USDT)") else t("Amount (₹)", "राशि (₹)")) },
           placeholder = { Text(defaultAmount) },
           singleLine = true,
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -913,16 +947,16 @@ private fun WithdrawalRequestDialog(
           },
           label = {
             Text(
-              if (selectedMode.isUsdt) "${selectedUsdtNetwork.shortName} Wallet Address"
-              else "UPI Handle"
+              if (selectedMode.isUsdt) t("${selectedUsdtNetwork.shortName} Wallet Address", "${selectedUsdtNetwork.shortName} वॉलेट पता")
+              else t("UPI Handle", "UPI हैंडल")
             )
           },
           placeholder = {
             Text(
               when {
                 !selectedMode.isUsdt -> "example@upi"
-                selectedUsdtNetwork == UsdtNetwork.TRON_TRC20 -> "T... TRC20 wallet address"
-                else -> "0x... ${selectedUsdtNetwork.shortName} wallet address"
+                selectedUsdtNetwork == UsdtNetwork.TRON_TRC20 -> t("T... TRC20 wallet address", "T... TRC20 वॉलेट पता")
+                else -> t("0x... ${selectedUsdtNetwork.shortName} wallet address", "0x... ${selectedUsdtNetwork.shortName} वॉलेट पता")
               }
             )
           },
@@ -956,7 +990,7 @@ private fun WithdrawalRequestDialog(
         onClick = {
           val amt = amountInput.trim().toDoubleOrNull()
           if (amt == null) {
-            errorText = "Enter a valid positive withdrawal amount."
+            errorText = invalidAmountError
             return@Button
           }
           when (
@@ -970,14 +1004,15 @@ private fun WithdrawalRequestDialog(
                 eligibleVerifiedCashbackInr = state.actualPayableRewardInr,
               )
           ) {
-            is WithdrawalValidationResult.Invalid -> errorText = check.reason
+            is WithdrawalValidationResult.Invalid ->
+              errorText = localizeRuntimeMessage(check.reason, activeLanguage)
             is WithdrawalValidationResult.Valid -> onSubmit(amt, destinationInput.trim())
           }
         },
         colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = Color.White),
         modifier = Modifier.heightIn(min = 48.dp).testTag("withdrawal_dialog_confirm"),
       ) {
-        Text("Submit Request")
+        Text(t("Submit Request", "अनुरोध सबमिट करें"))
       }
     },
     dismissButton = {
@@ -987,7 +1022,7 @@ private fun WithdrawalRequestDialog(
         colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
         modifier = Modifier.heightIn(min = 48.dp),
       ) {
-        Text("Cancel")
+        Text(t("Cancel", "रद्द करें"))
       }
     },
   )

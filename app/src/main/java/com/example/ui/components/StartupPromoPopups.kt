@@ -73,6 +73,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.model.CASHBACK_RATE_PERCENT
 import com.example.model.PnpUiState
 import com.example.model.USDT_TO_INR_RATE
+import com.example.ui.i18n.t
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
@@ -203,7 +204,7 @@ fun AccountSecurityPopupDialog(
               Box(contentAlignment = Alignment.Center) {
                 Icon(
                   imageVector = Icons.Default.Close,
-                  contentDescription = "Close security popup",
+                  contentDescription = t("Close security popup", "सुरक्षा पॉपअप बंद करें"),
                   tint = RoyalPurpleDeep,
                   modifier = Modifier.size(20.dp),
                 )
@@ -250,14 +251,16 @@ fun AccountSecurityPopupDialog(
               )
             }
             Spacer(modifier = Modifier.width(8.dp))
+            val moneyPrefix = t("YOUR MONEY IS ", "आपका पैसा ")
+            val moneyAccent = t("100% SECURE!", "100% सुरक्षित है!")
             Text(
               text =
                 buildAnnotatedString {
                   withStyle(SpanStyle(color = Color.White)) {
-                    append("YOUR MONEY IS ")
+                    append(moneyPrefix)
                   }
                   withStyle(SpanStyle(color = GoldBright)) {
-                    append("100% SECURE!")
+                    append(moneyAccent)
                   }
                 },
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
@@ -304,7 +307,7 @@ fun AccountSecurityPopupDialog(
               horizontalAlignment = Alignment.CenterHorizontally,
             ) {
               Text(
-                text = "NO BANK ACCOUNT",
+                text = t("NO BANK ACCOUNT", "कोई बैंक खाता"),
                 style =
                   MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.ExtraBold,
@@ -314,7 +317,7 @@ fun AccountSecurityPopupDialog(
                 textAlign = TextAlign.Center,
               )
               Text(
-                text = "FREEZE!",
+                text = t("FREEZE!", "फ्रीज़ नहीं!"),
                 style =
                   MaterialTheme.typography.headlineMedium.copy(
                     fontWeight = FontWeight.Black,
@@ -330,14 +333,17 @@ fun AccountSecurityPopupDialog(
         Spacer(modifier = Modifier.height(12.dp))
 
         // Verified & Accurate Account Security Summary Copy
+        val secPart1 = t("Protected with ", "सत्यापित पेआउट नियंत्रण, खाता सुरक्षा नियमों और ")
+        val secPart2 = t("encrypted sign-in", "एन्क्रिप्टेड साइन-इन")
+        val secPart3 = t(", verified payout controls, and account security rules in ", " के साथ सुरक्षित — ")
         Text(
           text =
             buildAnnotatedString {
-              append("Protected with ")
+              append(secPart1)
               withStyle(SpanStyle(color = SecurityPurpleText, fontWeight = FontWeight.Bold)) {
-                append("encrypted sign-in")
+                append(secPart2)
               }
-              append(", verified payout controls, and account security rules in ")
+              append(secPart3)
               withStyle(SpanStyle(color = SecurityPurpleText, fontWeight = FontWeight.ExtraBold)) {
                 append("PNP Pay")
               }
@@ -358,19 +364,19 @@ fun AccountSecurityPopupDialog(
         ) {
           SecurityMiniFeature(
             icon = Icons.Default.VerifiedUser,
-            label = "Your Account\nSafe",
+            label = t("Your Account\nSafe", "आपका खाता\nसुरक्षित"),
             modifier = Modifier.weight(1f),
           )
           Box(modifier = Modifier.width(1.dp).height(34.dp).background(Color(0xFFDDD6FE)))
           SecurityMiniFeature(
             icon = Icons.Default.Lock,
-            label = "Verified\nSecurity",
+            label = t("Verified\nSecurity", "सत्यापित\nसुरक्षा"),
             modifier = Modifier.weight(1f),
           )
           Box(modifier = Modifier.width(1.dp).height(34.dp).background(Color(0xFFDDD6FE)))
           SecurityMiniFeature(
             icon = Icons.Default.Bolt,
-            label = "Smooth\nTransactions",
+            label = t("Smooth\nTransactions", "सुगम\nलेनदेन"),
             modifier = Modifier.weight(1f),
           )
         }
@@ -402,7 +408,7 @@ fun AccountSecurityPopupDialog(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
           ) {
             Text(
-              text = "OK, GOT IT",
+              text = t("OK, GOT IT", "ठीक है, समझ गया"),
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
               color = Color.White,
             )
@@ -540,7 +546,7 @@ fun HighestCommissionPopupDialog(
                   )
                   Spacer(modifier = Modifier.width(4.dp))
                   Text(
-                    text = "SPECIAL OFFER",
+                    text = t("SPECIAL OFFER", "विशेष ऑफ़र"),
                     style =
                       MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.ExtraBold,
@@ -554,7 +560,7 @@ fun HighestCommissionPopupDialog(
 
               Spacer(modifier = Modifier.height(6.dp))
               Text(
-                text = "HIGHEST",
+                text = t("HIGHEST", "सबसे अधिक"),
                 style =
                   MaterialTheme.typography.headlineMedium.copy(
                     fontWeight = FontWeight.Black,
@@ -566,7 +572,7 @@ fun HighestCommissionPopupDialog(
                 maxLines = 1,
               )
               Text(
-                text = "COMMISSION APP",
+                text = t("COMMISSION APP", "कमीशन ऐप"),
                 style =
                   MaterialTheme.typography.titleLarge.copy(
                     fontWeight = FontWeight.Black,
@@ -593,7 +599,7 @@ fun HighestCommissionPopupDialog(
                   contentAlignment = Alignment.Center,
                 ) {
                   Text(
-                    text = "= Earn More with PNP Pay! =",
+                    text = t("= Earn More with PNP Pay! =", "= PNP Pay के साथ अधिक कमाएं! ="),
                     style =
                       MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.ExtraBold,
@@ -628,7 +634,7 @@ fun HighestCommissionPopupDialog(
               Box(contentAlignment = Alignment.Center) {
                 Icon(
                   imageVector = Icons.Default.Close,
-                  contentDescription = "Close commission popup",
+                  contentDescription = t("Close commission popup", "कमीशन पॉपअप बंद करें"),
                   tint = Color.White,
                   modifier = Modifier.size(19.dp),
                 )
@@ -648,7 +654,7 @@ fun HighestCommissionPopupDialog(
               horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
               NeonRateCard(
-                title = "USDT PRICE",
+                title = t("USDT PRICE", "USDT मूल्य"),
                 value = "₹$configuredUsdtRate",
                 borderBrush = Brush.linearGradient(listOf(Color(0xFF93C5FD), Color(0xFF3B82F6), Color(0xFF60A5FA))),
                 bgBrush = Brush.verticalGradient(listOf(Color(0xFF1E1B75), Color(0xFF0F174E))),
@@ -657,7 +663,7 @@ fun HighestCommissionPopupDialog(
                 iconContent = { TetherCoinIcon(modifier = Modifier.size(48.dp)) },
               )
               NeonRateCard(
-                title = "INR CASHBACK",
+                title = t("INR CASHBACK", "INR कैशबैक"),
                 value = cashbackText,
                 borderBrush = Brush.linearGradient(listOf(Color(0xFF86EFAC), Color(0xFF22C55E), Color(0xFF4ADE80))),
                 bgBrush = Brush.verticalGradient(listOf(Color(0xFF065F46), Color(0xFF022C22))),
@@ -669,7 +675,7 @@ fun HighestCommissionPopupDialog(
           } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
               NeonRateCard(
-                title = "USDT PRICE",
+                title = t("USDT PRICE", "USDT मूल्य"),
                 value = "₹$configuredUsdtRate",
                 borderBrush = Brush.linearGradient(listOf(Color(0xFF93C5FD), Color(0xFF3B82F6))),
                 bgBrush = Brush.verticalGradient(listOf(Color(0xFF1E1B75), Color(0xFF0F174E))),
@@ -678,7 +684,7 @@ fun HighestCommissionPopupDialog(
                 iconContent = { TetherCoinIcon(modifier = Modifier.size(44.dp)) },
               )
               NeonRateCard(
-                title = "INR CASHBACK",
+                title = t("INR CASHBACK", "INR कैशबैक"),
                 value = cashbackText,
                 borderBrush = Brush.linearGradient(listOf(Color(0xFF86EFAC), Color(0xFF22C55E))),
                 bgBrush = Brush.verticalGradient(listOf(Color(0xFF065F46), Color(0xFF022C22))),
@@ -718,8 +724,8 @@ fun HighestCommissionPopupDialog(
           ) {
             UsdtServiceHighlight(
               titleTop = "USDT",
-              titleBottom = "DEPOSIT",
-              subtitle = "Fast  •  Secure  •  Easy",
+              titleBottom = t("DEPOSIT", "जमा"),
+              subtitle = t("Fast  •  Secure  •  Easy", "तेज़  •  सुरक्षित  •  आसान"),
               accentRingColor = Color(0xFFC084FC),
               modifier = Modifier.weight(1f),
             )
@@ -732,8 +738,8 @@ fun HighestCommissionPopupDialog(
             )
             UsdtServiceHighlight(
               titleTop = "USDT",
-              titleBottom = "WITHDRAW",
-              subtitle = "Quick  •  Safe  •  Reliable",
+              titleBottom = t("WITHDRAW", "निकासी"),
+              subtitle = t("Quick  •  Safe  •  Reliable", "त्वरित  •  सुरक्षित  •  विश्वसनीय"),
               accentRingColor = Color(0xFF4ADE80),
               modifier = Modifier.weight(1f),
             )
@@ -750,22 +756,22 @@ fun HighestCommissionPopupDialog(
         ) {
           CommissionBadgeItem(
             icon = Icons.Default.Security,
-            label = "FAST &\nSECURE",
+            label = t("FAST &\nSECURE", "तेज़ और\nसुरक्षित"),
             modifier = Modifier.weight(1f),
           )
           CommissionBadgeItem(
             icon = Icons.Default.Bolt,
-            label = "INSTANT\nPROCESSING",
+            label = t("INSTANT\nPROCESSING", "त्वरित\nप्रोसेसिंग"),
             modifier = Modifier.weight(1f),
           )
           CommissionBadgeItem(
             icon = Icons.Default.Star,
-            label = "BEST\nCOMMISSION",
+            label = t("BEST\nCOMMISSION", "सर्वश्रेष्ठ\nकमीशन"),
             modifier = Modifier.weight(1f),
           )
           CommissionBadgeItem(
             icon = Icons.Default.SupportAgent,
-            label = "24/7\nSUPPORT",
+            label = t("24/7\nSUPPORT", "24/7\nसहायता"),
             modifier = Modifier.weight(1f),
           )
         }
@@ -800,7 +806,7 @@ fun HighestCommissionPopupDialog(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "More Rewards. More Benefits.",
+              text = t("More Rewards. More Benefits.", "अधिक इनाम। अधिक लाभ।"),
               style =
                 MaterialTheme.typography.labelLarge.copy(
                   fontWeight = FontWeight.ExtraBold,
@@ -859,7 +865,7 @@ fun HighestCommissionPopupDialog(
               modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
             ) {
               Text(
-                text = "OK, GOT IT",
+                text = t("OK, GOT IT", "ठीक है, समझ गया"),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
                 color = Color(0xFF1A053A),
               )
@@ -1031,7 +1037,7 @@ private fun SecurityHundredBadge(modifier: Modifier = Modifier) {
         lineHeight = 19.sp,
       )
       Text(
-        text = "SECURE",
+        text = t("SECURE", "सुरक्षित"),
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = 10.sp),
         color = Color.White,
         lineHeight = 11.sp,
@@ -1536,14 +1542,14 @@ fun YourMoneyIsSafeAlertDialog(
         ) {
           Icon(
             imageVector = Icons.Default.VerifiedUser,
-            contentDescription = "Your Money Is Safe",
+            contentDescription = t("Your Money Is Safe", "आपका पैसा सुरक्षित है"),
             tint = Color(0xFF1565D8),
             modifier = Modifier.size(32.dp),
           )
         }
 
         Text(
-          text = "Your Money Is Safe",
+          text = t("Your Money Is Safe", "आपका पैसा सुरक्षित है"),
           style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
           color = Color(0xFF0D47A1),
           textAlign = TextAlign.Center,
@@ -1551,7 +1557,10 @@ fun YourMoneyIsSafeAlertDialog(
 
         Text(
           text =
-            "Your funds and transaction records are protected. Please verify your payment details and keep your transaction receipt safe.",
+            t(
+              "Your funds and transaction records are protected. Please verify your payment details and keep your transaction receipt safe.",
+              "आपकी धनराशि और लेनदेन रिकॉर्ड सुरक्षित हैं। कृपया अपने भुगतान विवरण सत्यापित करें और अपनी लेनदेन रसीद सुरक्षित रखें।",
+            ),
           style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
           color = Color(0xFF334155),
           textAlign = TextAlign.Center,
@@ -1574,7 +1583,7 @@ fun YourMoneyIsSafeAlertDialog(
               .testTag("popup_money_safe_ok_button"),
         ) {
           Text(
-            text = "OK",
+            text = t("OK", "ठीक है"),
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
           )
         }

@@ -76,6 +76,11 @@ import com.example.model.OrderHistoryTab
 import com.example.model.PnpUiState
 import com.example.model.buildOrderHistoryEntries
 import com.example.ui.components.PnpCard
+import com.example.ui.i18n.isHindi
+import com.example.ui.i18n.localizedLabel
+import com.example.ui.i18n.localizedPillLabel
+import com.example.ui.i18n.localizedSubLabel
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.TurqBackground
@@ -157,7 +162,7 @@ fun OrderHistoryScreen(
         if (avatarFile != null) {
           AsyncImage(
             model = avatarFile,
-            contentDescription = "Profile",
+            contentDescription = t("Profile", "प्रोफ़ाइल"),
             contentScale = ContentScale.Crop,
             placeholder = painterResource(id = R.drawable.img_user_avatar),
             error = painterResource(id = R.drawable.img_user_avatar),
@@ -166,7 +171,7 @@ fun OrderHistoryScreen(
         } else {
           Image(
             painter = painterResource(id = R.drawable.img_user_avatar),
-            contentDescription = "Profile",
+            contentDescription = t("Profile", "प्रोफ़ाइल"),
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize().clip(CircleShape),
           )
@@ -222,7 +227,7 @@ fun OrderHistoryScreen(
         ) {
           Icon(
             imageVector = Icons.Default.Notifications,
-            contentDescription = "Notifications",
+            contentDescription = t("Notifications", "सूचनाएँ"),
             tint = TurqTextPrimary,
           )
         }
@@ -284,13 +289,13 @@ fun OrderHistoryScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Column {
               Text(
-                text = "Order History",
+                text = t("Order History", "ऑर्डर इतिहास"),
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                 color = Color.White,
                 modifier = Modifier.testTag("order_history_banner_title"),
               )
               Text(
-                text = "Your orders details here",
+                text = t("Your orders details here", "आपके ऑर्डर का विवरण यहाँ है"),
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.92f),
               )
@@ -333,7 +338,7 @@ fun OrderHistoryScreen(
                 color = NoticeBluePill,
               ) {
                 Text(
-                  text = "IMPORTANT NOTICE",
+                  text = t("IMPORTANT NOTICE", "महत्वपूर्ण सूचना"),
                   style =
                     MaterialTheme.typography.labelSmall.copy(
                       fontWeight = FontWeight.ExtraBold,
@@ -346,7 +351,10 @@ fun OrderHistoryScreen(
               Spacer(modifier = Modifier.height(6.dp))
               Text(
                 text =
-                  "Failed orders will not be charged. Any deducted amount will be refunded automatically.",
+                  t(
+                    "Failed orders will not be charged. Any deducted amount will be refunded automatically.",
+                    "विफल ऑर्डर पर कोई शुल्क नहीं लगेगा। कोई भी कटी हुई राशि स्वतः वापस कर दी जाएगी।",
+                  ),
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 color = TurqTextPrimary,
               )
@@ -354,7 +362,7 @@ fun OrderHistoryScreen(
             Spacer(modifier = Modifier.width(8.dp))
             Icon(
               imageVector = Icons.Default.VerifiedUser,
-              contentDescription = "Protected Refund Policy",
+              contentDescription = t("Protected Refund Policy", "सुरक्षित रिफंड नीति"),
               tint = StatusSuccessGreen,
               modifier = Modifier.size(30.dp),
             )
@@ -369,7 +377,7 @@ fun OrderHistoryScreen(
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           OrderHistoryTabButton(
-            label = OrderHistoryTab.RECEIVED.label,
+            label = OrderHistoryTab.RECEIVED.localizedLabel(),
             icon = Icons.Default.SouthEast,
             selected = selectedTab == OrderHistoryTab.RECEIVED,
             tag = "order_history_tab_received",
@@ -377,7 +385,7 @@ fun OrderHistoryScreen(
             onClick = { selectedTab = OrderHistoryTab.RECEIVED },
           )
           OrderHistoryTabButton(
-            label = OrderHistoryTab.PURCHASE.label,
+            label = OrderHistoryTab.PURCHASE.localizedLabel(),
             icon = Icons.Default.ShoppingCart,
             selected = selectedTab == OrderHistoryTab.PURCHASE,
             tag = "order_history_tab_purchase",
@@ -400,7 +408,7 @@ fun OrderHistoryScreen(
               onClick = { selectedFilter = filter },
               label = {
                 Text(
-                  text = filter.label,
+                  text = filter.localizedLabel(),
                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 )
               },
@@ -432,7 +440,9 @@ fun OrderHistoryScreen(
         item {
           PnpCard(useTurquoiseTheme = true) {
             Text(
-              text = "No ${selectedTab.label.lowercase()} orders found",
+              text =
+                if (isHindi()) "कोई ${selectedTab.localizedLabel()} ऑर्डर नहीं मिला"
+                else "No ${selectedTab.label.lowercase()} orders found",
               style = MaterialTheme.typography.titleMedium,
               color = TurqTextPrimary,
               modifier = Modifier.testTag("order_history_empty"),
@@ -440,7 +450,10 @@ fun OrderHistoryScreen(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
               text =
-                "Try another filter or switch between Received and Purchase tabs to inspect your orders.",
+                t(
+                  "Try another filter or switch between Received and Purchase tabs to inspect your orders.",
+                  "अपने ऑर्डर देखने के लिए कोई अन्य फ़िल्टर आज़माएँ या प्राप्त और खरीद टैब के बीच स्विच करें।",
+                ),
               style = MaterialTheme.typography.bodySmall,
               color = TurqTextSecondary,
             )
@@ -574,7 +587,7 @@ private fun OrderHistoryEntryCard(
           horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           Text(
-            text = "Order ID: #${entry.orderCode}",
+            text = "${t("Order ID", "ऑर्डर आईडी")}: #${entry.orderCode}",
             style =
               MaterialTheme.typography.labelLarge.copy(
                 fontFamily = JetBrainsMono,
@@ -594,7 +607,10 @@ private fun OrderHistoryEntryCard(
           ) {
             Icon(
               imageVector = Icons.Default.ContentCopy,
-              contentDescription = "Copy Order ID ${entry.orderCode}",
+              contentDescription = t(
+                "Copy Order ID ${entry.orderCode}",
+                "ऑर्डर आईडी ${entry.orderCode} कॉपी करें",
+              ),
               tint = TurqIcon,
               modifier = Modifier.size(14.dp),
             )
@@ -602,7 +618,7 @@ private fun OrderHistoryEntryCard(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
-            text = "Amount: ",
+            text = "${t("Amount", "राशि")}: ",
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
             color = TurqTextPrimary,
           )
@@ -713,7 +729,7 @@ private fun OrderHistoryStatusColumn(badgeStatus: OrderHistoryBadgeStatus) {
         }
         Spacer(modifier = Modifier.width(5.dp))
         Text(
-          text = badgeStatus.pillLabel,
+          text = badgeStatus.localizedPillLabel(),
           color = pillFg,
           style =
             MaterialTheme.typography.labelSmall.copy(
@@ -726,7 +742,7 @@ private fun OrderHistoryStatusColumn(badgeStatus: OrderHistoryBadgeStatus) {
     }
 
     Text(
-      text = badgeStatus.subLabel,
+      text = badgeStatus.localizedSubLabel(),
       style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
       color = subColor,
       textAlign = TextAlign.Center,

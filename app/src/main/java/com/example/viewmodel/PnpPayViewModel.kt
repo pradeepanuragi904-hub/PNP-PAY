@@ -68,6 +68,7 @@ import com.example.model.AccountRole
 import com.example.model.AdminOrderSearchResult
 import com.example.model.AdminReferralFilter
 import com.example.model.AppConfiguration
+import com.example.model.AppLanguage
 import com.example.model.BankAccountVerificationStatus
 import com.example.model.BuyOrderRecord
 import com.example.model.BuyOrderStatus
@@ -1093,7 +1094,16 @@ class PnpPayViewModel(
   private fun observePreferences() {
     val repo = prefsRepository ?: return
     viewModelScope.launch {
+      var hasSyncedLanguage = false
+      var lastObservedLanguage: AppLanguage? = null
       repo.preferencesFlow.collect { prefs ->
+        if (!hasSyncedLanguage || prefs.preferredLanguage != lastObservedLanguage) {
+          hasSyncedLanguage = true
+          lastObservedLanguage = prefs.preferredLanguage
+          if (_uiState.value.preferredLanguage != prefs.preferredLanguage) {
+            _uiState.update { it.copy(preferredLanguage = prefs.preferredLanguage) }
+          }
+        }
         val pendingAttr = prefs.pendingReferralAttribution
         if (pendingAttr != null && pendingAttr != _uiState.value.pendingReferralAttribution) {
           _uiState.update {
@@ -1131,6 +1141,7 @@ class PnpPayViewModel(
               isWalletBackendConfigured = walletService.isBackendConfigured,
               otpStatusMessage = defaultOtpGuidanceMessage(),
               preferredCurrency = prefs.preferredCurrency,
+              preferredLanguage = prefs.preferredLanguage,
               scoreTier = prefs.preferredScoreTier,
             )
           }
@@ -2242,10 +2253,18 @@ class PnpPayViewModel(
         isSmsOtpConfigured = effectiveSmsOtpConfigured(),
         isWalletBackendConfigured = walletService.isBackendConfigured,
         otpStatusMessage = defaultOtpGuidanceMessage(),
+        preferredLanguage = state.preferredLanguage,
         loginPuzzle = generateEasyMathPuzzle(excludeQuestion = state.loginPuzzle.question),
       )
     }
     viewModelScope.launch { prefsRepository?.saveActiveSession(null, false) }
+  }
+
+  fun setPreferredLanguage(language: AppLanguage) {
+    _uiState.update { it.copy(preferredLanguage = language) }
+    viewModelScope.launch {
+      prefsRepository?.savePreferredLanguage(language)
+    }
   }
 
   fun setPreferredCurrency(currency: CurrencyType) {
@@ -2271,6 +2290,7 @@ class PnpPayViewModel(
       setLoading(true, "Resetting account state...")
       delay(400L)
       val currentCurrency = _uiState.value.preferredCurrency
+      val currentLanguage = _uiState.value.preferredLanguage
       val currentAuth = _uiState.value.isAuthenticated
       val currentUserId = _uiState.value.activeUserId
       val currentRole = _uiState.value.accountRole
@@ -2284,6 +2304,7 @@ class PnpPayViewModel(
           profile = currentProfile,
           registeredMobile = currentMobile,
           preferredCurrency = currentCurrency,
+          preferredLanguage = currentLanguage,
           isSmsOtpConfigured = effectiveSmsOtpConfigured(),
           isWalletBackendConfigured = walletService.isBackendConfigured,
           otpStatusMessage = defaultOtpGuidanceMessage(),

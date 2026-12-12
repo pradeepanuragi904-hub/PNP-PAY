@@ -514,6 +514,11 @@ enum class CurrencyType(val symbol: String, val label: String) {
   USDT("₮", "USDT"),
 }
 
+enum class AppLanguage(val code: String, val nativeLabel: String) {
+  ENGLISH("en", "English"),
+  HINDI("hi", "हिन्दी"),
+}
+
 enum class TxStatus(val label: String) {
   SUCCESS("Completed (Unverified)"),
   FAILED("Failed"),
@@ -1064,14 +1069,14 @@ data class PaymentSectionOrder(
 )
 
 const val ORDER_LIST_MIN_AMOUNT_INR = 1000.0
-const val ORDER_LIST_MAX_AMOUNT_INR = 50000.0
-const val ORDER_LIST_COUNT = 10
+const val ORDER_LIST_MAX_AMOUNT_INR = 3500.0
+const val ORDER_LIST_COUNT = 3
 
 val PAYMENT_SECTION_GROUPS: List<PaymentSectionGroup> =
   listOf(
     PaymentSectionGroup(
-      name = "1000-50000",
-      amounts = listOf(1000.0, 2000.0, 3500.0, 5000.0, 8000.0, 12000.0, 18000.0, 25000.0, 35000.0, 50000.0),
+      name = "1000-3500",
+      amounts = listOf(1000.0, 2000.0, 3500.0),
     ),
   )
 
@@ -1155,6 +1160,7 @@ data class PnpUiState(
   val scoreTier: String = "Tier A (1 pt = ₹1.00)",
   val scoreConversionRate: Double = 1.0,
   val preferredCurrency: CurrencyType = CurrencyType.INR,
+  val preferredLanguage: AppLanguage = AppLanguage.ENGLISH,
   val banners: List<PromoBanner> = emptyList(),
   val transactions: List<DemoTransaction> = emptyList(),
   val orders: List<DemoOrder> = emptyList(),

@@ -56,6 +56,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.model.IndianBankCategory
 import com.example.model.IndianBankEntry
 import com.example.model.searchIndianBanks
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.localizeRuntimeMessage
+import com.example.ui.i18n.localizedLabel
+import com.example.ui.i18n.t
 import com.example.ui.theme.PnpWhite
 import com.example.ui.theme.TurqBorder
 import com.example.ui.theme.TurqCardWhite
@@ -132,7 +136,7 @@ fun IndianBankPickerDialog(
           ) {
             Icon(
               imageVector = Icons.Default.Close,
-              contentDescription = "Close bank search",
+              contentDescription = t("Close bank search", "बैंक खोज बंद करें"),
               tint = TurqTextSecondary,
             )
           }
@@ -140,7 +144,7 @@ fun IndianBankPickerDialog(
 
         if (currentBankName.isNotBlank()) {
           Text(
-            text = "Current Bank: $currentBankName",
+            text = t("Current Bank: $currentBankName", "वर्तमान बैंक: $currentBankName"),
             style = MaterialTheme.typography.labelMedium,
             color = TurqDeep,
             modifier = Modifier.padding(bottom = 8.dp),
@@ -150,18 +154,18 @@ fun IndianBankPickerDialog(
         OutlinedTextField(
           value = searchQuery,
           onValueChange = { searchQuery = it },
-          label = { Text("Search Indian Bank (e.g. SBI, PNB, UPGB, AU, Saraswat)") },
+          label = { Text(t("Search Indian Bank (e.g. SBI, PNB, UPGB, AU, Saraswat)", "भारतीय बैंक खोजें (जैसे SBI, PNB, UPGB, AU, सारस्वत)")) },
           leadingIcon = {
             Icon(
               imageVector = Icons.Default.Search,
-              contentDescription = "Search banks",
+              contentDescription = t("Search banks", "बैंक खोजें"),
               tint = TurqPrimary,
             )
           },
           trailingIcon = {
             if (searchQuery.isNotEmpty()) {
               IconButton(onClick = { searchQuery = "" }) {
-                Icon(Icons.Default.Close, contentDescription = "Clear search", tint = TurqTextSecondary)
+                Icon(Icons.Default.Close, contentDescription = t("Clear search", "खोज साफ़ करें"), tint = TurqTextSecondary)
               }
             }
           },
@@ -186,7 +190,7 @@ fun IndianBankPickerDialog(
             FilterChip(
               selected = selectedCategory == null,
               onClick = { selectedCategory = null },
-              label = { Text("All Banks") },
+              label = { Text(t("All Banks", "सभी बैंक")) },
               colors =
                 FilterChipDefaults.filterChipColors(
                   containerColor = TurqCardWhite,
@@ -201,7 +205,7 @@ fun IndianBankPickerDialog(
             FilterChip(
               selected = selected,
               onClick = { selectedCategory = if (selected) null else cat },
-              label = { Text(cat.label) },
+              label = { Text(cat.localizedLabel()) },
               colors =
                 FilterChipDefaults.filterChipColors(
                   containerColor = TurqCardWhite,
@@ -228,9 +232,9 @@ fun IndianBankPickerDialog(
               colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqDeep),
               modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_add_new_bank_toggle"),
             ) {
-              Icon(Icons.Default.Add, contentDescription = "Add New Bank", modifier = Modifier.size(18.dp))
+              Icon(Icons.Default.Add, contentDescription = t("Add New Bank", "नया बैंक जोड़ें"), modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              Text("Add New Bank", fontWeight = FontWeight.SemiBold)
+              Text(t("Add New Bank", "नया बैंक जोड़ें"), fontWeight = FontWeight.SemiBold)
             }
           } else {
             Surface(
@@ -241,7 +245,7 @@ fun IndianBankPickerDialog(
             ) {
               Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                  text = "Authorized Admin: Add New Bank",
+                  text = t("Authorized Admin: Add New Bank", "अधिकृत एडमिन: नया बैंक जोड़ें"),
                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                   color = TurqDeep,
                 )
@@ -251,7 +255,7 @@ fun IndianBankPickerDialog(
                     newBankInput = it
                     addBankError = null
                   },
-                  label = { Text("Official Bank Name") },
+                  label = { Text(t("Official Bank Name", "आधिकारिक बैंक का नाम")) },
                   singleLine = true,
                   modifier = Modifier.fillMaxWidth().testTag("admin_new_bank_name_input"),
                   colors =
@@ -265,7 +269,7 @@ fun IndianBankPickerDialog(
                     FilterChip(
                       selected = newBankCategory == cat,
                       onClick = { newBankCategory = cat },
-                      label = { Text(cat.label) },
+                      label = { Text(cat.localizedLabel()) },
                       colors =
                         FilterChipDefaults.filterChipColors(
                           containerColor = Color.White,
@@ -277,7 +281,7 @@ fun IndianBankPickerDialog(
                   }
                 }
                 addBankError?.let { err ->
-                  Text(text = err, style = MaterialTheme.typography.bodySmall, color = Color(0xFFB91C1C))
+                  Text(text = localizeRuntimeMessage(err, LocalAppLanguage.current), style = MaterialTheme.typography.bodySmall, color = Color(0xFFB91C1C))
                 }
                 Row(
                   modifier = Modifier.fillMaxWidth(),
@@ -287,7 +291,7 @@ fun IndianBankPickerDialog(
                     onClick = { showAddBankForm = false },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                   ) {
-                    Text("Cancel")
+                    Text(t("Cancel", "रद्द करें"))
                   }
                   Button(
                     onClick = {
@@ -301,7 +305,7 @@ fun IndianBankPickerDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = TurqPrimary, contentColor = PnpWhite),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_save_new_bank_button"),
                   ) {
-                    Text("Save & Select")
+                    Text(t("Save & Select", "सहेजें और चुनें"))
                   }
                 }
               }
@@ -323,7 +327,7 @@ fun IndianBankPickerDialog(
             contentAlignment = Alignment.Center,
           ) {
             Text(
-              text = "No bank found",
+              text = t("No bank found", "कोई बैंक नहीं मिला"),
               style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
               color = TurqTextSecondary,
             )
@@ -382,7 +386,7 @@ private fun BankDirectoryRow(
           color = if (isSelected) TurqDeep else TurqTextPrimary,
         )
         Text(
-          text = entry.category.label,
+          text = entry.category.localizedLabel(),
           style = MaterialTheme.typography.labelSmall,
           color = TurqTextSecondary,
         )
@@ -390,7 +394,7 @@ private fun BankDirectoryRow(
       if (isSelected) {
         Icon(
           imageVector = Icons.Default.CheckCircle,
-          contentDescription = "Selected bank",
+          contentDescription = t("Selected bank", "चयनित बैंक"),
           tint = TurqPrimary,
           modifier = Modifier.size(20.dp),
         )

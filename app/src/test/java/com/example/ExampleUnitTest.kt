@@ -3007,12 +3007,13 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun orderList_hasExactlyTenUniqueOrdersWithRotatingRealBankAccounts() = runTest {
+  fun orderList_hasExactlyThreeUniqueOrdersWithRotatingRealBankAccounts() = runTest {
     val sectionOrders = getPaymentSectionOrders(0)
-    assertEquals(10, sectionOrders.size)
-    assertEquals(10, sectionOrders.map { it.amount }.distinct().size)
+    assertEquals(3, sectionOrders.size)
+    assertEquals(listOf(1000.0, 2000.0, 3500.0), sectionOrders.map { it.amount })
+    assertEquals(3, sectionOrders.map { it.amount }.distinct().size)
     assertEquals(1000.0, sectionOrders.minOf { it.amount }, 0.001)
-    assertEquals(50000.0, sectionOrders.maxOf { it.amount }, 0.001)
+    assertEquals(3500.0, sectionOrders.maxOf { it.amount }, 0.001)
 
     assertEquals(3, REAL_BANK_ACCOUNTS.size)
     val expectedAccounts =
@@ -3020,13 +3021,6 @@ class ExampleUnitTest {
         Triple("Pragesh Anuragi", "4797000100100506", "PUNB0479700"), // Order 1 -> A
         Triple("Mr Pradeep", "95400100000649", "BARB0BUPG8X"),        // Order 2 -> B
         Triple("Prince", "251511010000445", "BKIDOARYAGB"),           // Order 3 -> C
-        Triple("Pragesh Anuragi", "4797000100100506", "PUNB0479700"), // Order 4 -> A
-        Triple("Mr Pradeep", "95400100000649", "BARB0BUPG8X"),        // Order 5 -> B
-        Triple("Prince", "251511010000445", "BKIDOARYAGB"),           // Order 6 -> C
-        Triple("Pragesh Anuragi", "4797000100100506", "PUNB0479700"), // Order 7 -> A
-        Triple("Mr Pradeep", "95400100000649", "BARB0BUPG8X"),        // Order 8 -> B
-        Triple("Prince", "251511010000445", "BKIDOARYAGB"),           // Order 9 -> C
-        Triple("Pragesh Anuragi", "4797000100100506", "PUNB0479700"), // Order 10 -> A
       )
 
     var clockMs = 1_732_800_000_000L

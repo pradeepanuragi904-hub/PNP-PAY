@@ -70,6 +70,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.model.OrderStatus
 import com.example.model.TxStatus
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.localizeRuntimeMessage
+import com.example.ui.i18n.localizedLabel
+import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpBackgroundSecondary
 import com.example.ui.theme.PnpCardWhite
@@ -211,7 +215,7 @@ fun PnpTopBar(
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-              contentDescription = "Back",
+              contentDescription = t("Back", "वापस"),
               tint = Color.White,
             )
           }
@@ -229,7 +233,7 @@ fun PnpTopBar(
           if (showDemoBadge) {
             Spacer(modifier = Modifier.height(2.dp))
             DemoBadge(
-              text = "VERIFICATION REQUIRED",
+              text = t("VERIFICATION REQUIRED", "सत्यापन आवश्यक"),
               darkBackdrop = true,
               useTurquoiseTheme = useTurquoiseTheme,
             )
@@ -312,7 +316,7 @@ fun StatusPill(
     border = BorderStroke(1.dp, border),
   ) {
     Text(
-      text = status.label,
+      text = status.localizedLabel(),
       color = fg,
       style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
       modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -335,7 +339,7 @@ fun OrderStatusPill(status: OrderStatus) {
     border = BorderStroke(1.dp, border),
   ) {
     Text(
-      text = status.label,
+      text = status.localizedLabel(),
       color = fg,
       style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
       modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -398,18 +402,19 @@ fun CopyableFieldRow(
     ) {
       Icon(
         imageVector = Icons.Default.ContentCopy,
-        contentDescription = "Copy $label",
+        contentDescription = t("Copy $label", "$label कॉपी करें"),
         modifier = Modifier.size(14.dp),
       )
       Spacer(modifier = Modifier.width(4.dp))
-      Text(text = "Copy", style = MaterialTheme.typography.labelSmall)
+      Text(text = t("Copy", "कॉपी"), style = MaterialTheme.typography.labelSmall)
     }
   }
 }
 
 private data class BottomNavTab(
   val route: String,
-  val label: String,
+  val labelEn: String,
+  val labelHi: String,
   val activeIcon: ImageVector,
   val inactiveIcon: ImageVector,
   val tag: String,
@@ -420,6 +425,7 @@ private val mainTabs =
     BottomNavTab(
       PnpRoutes.HOME,
       "Home",
+      "होम",
       Icons.Filled.Home,
       Icons.Outlined.Home,
       "nav_home",
@@ -427,6 +433,7 @@ private val mainTabs =
     BottomNavTab(
       PnpRoutes.PAYMENT,
       "Payment",
+      "भुगतान",
       Icons.Filled.AccountBalanceWallet,
       Icons.Outlined.AccountBalanceWallet,
       "nav_payment",
@@ -434,6 +441,7 @@ private val mainTabs =
     BottomNavTab(
       PnpRoutes.ORDER,
       "Order",
+      "ऑर्डर",
       Icons.Filled.ReceiptLong,
       Icons.Filled.ReceiptLong,
       "nav_center_order",
@@ -441,6 +449,7 @@ private val mainTabs =
     BottomNavTab(
       PnpRoutes.STATISTICS,
       "Statistics",
+      "आंकड़े",
       Icons.Filled.BarChart,
       Icons.Outlined.BarChart,
       "nav_statistics",
@@ -448,6 +457,7 @@ private val mainTabs =
     BottomNavTab(
       PnpRoutes.ACCOUNT,
       "My Account",
+      "मेरा खाता",
       Icons.Filled.Person,
       Icons.Outlined.Person,
       "nav_account",
@@ -484,6 +494,7 @@ fun PnpBottomBar(
         horizontalArrangement = Arrangement.SpaceAround,
       ) {
         mainTabs.forEachIndexed { index, tab ->
+          val tabLabel = t(tab.labelEn, tab.labelHi)
           val isSelected =
             currentRoute == tab.route ||
               (tab.route == PnpRoutes.ORDER && currentRoute == PnpRoutes.ORDER_DETAIL)
@@ -522,13 +533,13 @@ fun PnpBottomBar(
               ) {
                 Icon(
                   imageVector = tab.activeIcon,
-                  contentDescription = tab.label,
+                  contentDescription = tabLabel,
                   tint = Color.White,
                   modifier = Modifier.size(26.dp),
                 )
               }
               Text(
-                text = tab.label,
+                text = tabLabel,
                 style =
                   MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
@@ -561,14 +572,14 @@ fun PnpBottomBar(
               ) {
                 Icon(
                   imageVector = if (isSelected) tab.activeIcon else tab.inactiveIcon,
-                  contentDescription = tab.label,
+                  contentDescription = tabLabel,
                   tint = if (isSelected) TurqPrimary else TurqTextPrimary,
                   modifier = Modifier.size(22.dp),
                 )
               }
               Spacer(modifier = Modifier.height(2.dp))
               Text(
-                text = tab.label,
+                text = tabLabel,
                 style =
                   MaterialTheme.typography.labelSmall.copy(
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
@@ -597,6 +608,7 @@ fun PnpNavigationRail(
   ) {
     Spacer(modifier = Modifier.height(16.dp))
     mainTabs.forEach { tab ->
+      val tabLabel = t(tab.labelEn, tab.labelHi)
       val isSelected =
         currentRoute == tab.route ||
           (tab.route == PnpRoutes.ORDER && currentRoute == PnpRoutes.ORDER_DETAIL)
@@ -606,10 +618,10 @@ fun PnpNavigationRail(
         icon = {
           Icon(
             imageVector = if (isSelected) tab.activeIcon else tab.inactiveIcon,
-            contentDescription = tab.label,
+            contentDescription = tabLabel,
           )
         },
-        label = { Text(tab.label, maxLines = 1) },
+        label = { Text(tabLabel, maxLines = 1) },
         colors =
           NavigationRailItemDefaults.colors(
             selectedIconColor = TurqPrimary,
@@ -629,6 +641,7 @@ fun PnpConfirmDialog(
   title: String,
   message: String,
   confirmLabel: String,
+  dismissLabel: String? = null,
   isDestructive: Boolean = false,
   useTurquoiseTheme: Boolean = false,
   onConfirm: () -> Unit,
@@ -669,7 +682,7 @@ fun PnpConfirmDialog(
           ),
         modifier = Modifier.testTag("dialog_cancel_button"),
       ) {
-        Text("Cancel")
+        Text(dismissLabel ?: t("Cancel", "रद्द करें"))
       }
     },
   )
@@ -678,6 +691,10 @@ fun PnpConfirmDialog(
 @Composable
 fun LoadingOverlay(isLoading: Boolean, message: String) {
   if (!isLoading) return
+  val lang = LocalAppLanguage.current
+  val resolvedMsg =
+    if (message.isBlank()) t("Processing...", "प्रोसेस हो रहा है...")
+    else localizeRuntimeMessage(message, lang)
   Dialog(onDismissRequest = {}) {
     Surface(
       shape = RoundedCornerShape(20.dp),
@@ -692,7 +709,7 @@ fun LoadingOverlay(isLoading: Boolean, message: String) {
       ) {
         CircularProgressIndicator(color = PnpGreen)
         Text(
-          text = message.ifBlank { "Processing..." },
+          text = resolvedMsg,
           style = MaterialTheme.typography.bodyMedium,
           color = PnpTextPrimary,
         )

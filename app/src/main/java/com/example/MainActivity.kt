@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -78,13 +79,14 @@ import com.example.model.CurrencyType
 import com.example.model.OFFLINE_ERROR_MESSAGE
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
-import com.example.ui.components.AccountSecurityPopupDialog
-import com.example.ui.components.HighestCommissionPopupDialog
+import com.example.ui.components.CashbackPopupDialog
 import com.example.ui.components.LaunchSplashOverlay
 import com.example.ui.components.LoadingOverlay
 import com.example.ui.components.PnpBottomBar
 import com.example.ui.components.PnpNavigationRail
 import com.example.ui.components.PnpRoutes
+import com.example.ui.components.SecurityPopupDialog
+import com.example.ui.components.SpecialOfferPopupDialog
 import com.example.ui.components.StartupPopupStage
 import com.example.ui.components.advanceStartupPopup
 import com.example.ui.screens.AdminPanelScreen
@@ -112,10 +114,12 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalizedContextWrapper
 import com.example.ui.i18n.localizeRuntimeMessage
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpErrorBg
 import com.example.ui.theme.PnpPayTheme
+import com.example.ui.theme.RedBright
 import com.example.viewmodel.PnpPayViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -134,8 +138,8 @@ class MainActivity : ComponentActivity() {
     FirebaseInitializer.ensureInitialized(applicationContext)
     latestIntentFlow.value = intent
     enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-      navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+      statusBarStyle = SystemBarStyle.dark(Color.rgb(8, 8, 8)),
+      navigationBarStyle = SystemBarStyle.dark(Color.rgb(8, 8, 8)),
     )
     setContent {
       PnpPayTheme {
@@ -218,7 +222,7 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
   var authDraftCountryCode by remember { mutableStateOf("+91") }
   var authDraftMobile by remember { mutableStateOf("") }
   var showSplash by remember { mutableStateOf(true) }
-  var startupPopupStage by rememberSaveable { mutableStateOf(StartupPopupStage.ACCOUNT_SECURITY) }
+  var startupPopupStage by rememberSaveable { mutableStateOf(StartupPopupStage.SPECIAL_OFFER) }
   var hasShownOrderMoneySafeAlert by rememberSaveable { mutableStateOf(false) }
   var hasAttemptedOneTapAutoSignIn by remember { mutableStateOf(false) }
   var autoSignInJob by remember { mutableStateOf<Job?>(null) }
@@ -378,7 +382,16 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
       modifier = Modifier.fillMaxSize(),
       containerColor = PnpBackground,
       contentWindowInsets = WindowInsets.safeDrawing,
-      snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+      snackbarHost = {
+        SnackbarHost(hostState = snackbarHostState) { data ->
+          Snackbar(
+            snackbarData = data,
+            containerColor = BlackCard,
+            contentColor = androidx.compose.ui.graphics.Color.White,
+            actionColor = RedBright,
+          )
+        }
+      },
       bottomBar = {
         if (
           showShellNav &&
@@ -935,15 +948,34 @@ fun PnpPayApp(latestIntentFlow: StateFlow<Intent?> = MutableStateFlow(null)) {
 
     if (!showSplash) {
       when (startupPopupStage) {
-        StartupPopupStage.ACCOUNT_SECURITY -> {
-          AccountSecurityPopupDialog(
+        StartupPopupStage.SPECIAL_OFFER -> {
+          SpecialOfferPopupDialog(
+            state = state,
             onDismiss = { startupPopupStage = advanceStartupPopup(startupPopupStage) },
           )
         }
-        StartupPopupStage.HIGHEST_COMMISSION -> {
-          HighestCommissionPopupDialog(
+        StartupPopupStage.SECURITY -> {
+          SecurityPopupDialog(
+            onDismiss = { startupPopupStage = advanceStartupPopup(startupPopupStage) },
+          )
+        }
+        StartupPopupStage.CASHBACK -> {
+          val signInCashbackHint =
+            t(
+              "Sign in to claim your 5.2% cashback on every deposit.",
+              "हर जमा पर अपना 5.2% कैशबैक क्लेम करने के लिए साइन इन करें।",
+            )
+          CashbackPopupDialog(
             state = state,
             onDismiss = { startupPopupStage = advanceStartupPopup(startupPopupStage) },
+            onClaimCashback = {
+              startupPopupStage = StartupPopupStage.DISMISSED
+              if (state.isAuthenticated) {
+                navigateTo(PnpRoutes.CASHBACK)
+              } else {
+                showToastMessage(signInCashbackHint)
+              }
+            },
           )
         }
         StartupPopupStage.DISMISSED -> Unit

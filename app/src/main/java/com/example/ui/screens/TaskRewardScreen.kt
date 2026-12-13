@@ -60,6 +60,7 @@ import com.example.model.formatIndianRupeesWhole
 import com.example.ui.components.PnpCard
 import com.example.ui.components.PnpTopBar
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpBackgroundSecondary
@@ -75,6 +76,8 @@ import com.example.ui.theme.PnpSuccess
 import com.example.ui.theme.PnpSuccessBg
 import com.example.ui.theme.PnpTextPrimary
 import com.example.ui.theme.PnpTextSecondary
+import com.example.ui.theme.RedBorder
+import com.example.ui.theme.WhiteText
 
 @Composable
 fun TaskRewardScreen(
@@ -440,11 +443,11 @@ fun TaskRewardScreen(
             OutlinedButton(
               onClick = onOpenCashback,
               shape = RoundedCornerShape(10.dp),
-              border = BorderStroke(1.dp, PnpGreen),
+              border = BorderStroke(1.dp, RedBorder),
               colors =
                 ButtonDefaults.outlinedButtonColors(
-                  containerColor = PnpCardWhite,
-                  contentColor = PnpGreen,
+                  containerColor = BlackCard,
+                  contentColor = WhiteText,
                 ),
               modifier = Modifier.heightIn(min = 48.dp).testTag("task_open_cashback_button"),
             ) {

@@ -82,19 +82,19 @@ import com.example.ui.theme.PnpGreenLight
 import com.example.ui.theme.PnpGreenSoft
 import com.example.ui.theme.PnpTextPrimary
 import com.example.ui.theme.PnpTextSecondary
+import com.example.ui.theme.RedGradEnd
+import com.example.ui.theme.RedGradStart
+import com.example.ui.theme.RedPremium
+import com.example.ui.theme.RedPrimary
 import com.example.ui.theme.TurqBackground
 import com.example.ui.theme.TurqBorder
-import com.example.ui.theme.TurqCardShadow
 import com.example.ui.theme.TurqCardWhite
-import com.example.ui.theme.TurqHeaderEnd
-import com.example.ui.theme.TurqHeaderStart
 import com.example.ui.theme.TurqIcon
 import com.example.ui.theme.TurqLight
 import com.example.ui.theme.TurqPrimary
 import com.example.ui.theme.TurqSoft
 import com.example.ui.theme.TurqTextPrimary
 import com.example.ui.theme.TurqTextSecondary
-import com.example.ui.theme.TurqWalletStart
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -120,11 +120,11 @@ fun FintechAuthBackground(
         .background(if (useTurquoiseTheme) TurqBackground else PnpBackground)
   ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
-      // Top soft gradient wash
+      // Top soft red gradient wash
       drawRect(
         brush =
           Brush.verticalGradient(
-            colors = listOf(Color(0xFFEBF3FF), Color(0xFFF5F9FF), Color(0xFFFFFFFF)),
+            colors = listOf(Color(0xFFFFF0F2), Color(0xFFFFF7F8), Color(0xFFFFFFFF)),
             startY = 0f,
             endY = size.height * 0.45f,
           ),
@@ -135,7 +135,7 @@ fun FintechAuthBackground(
       drawCircle(
         brush =
           Brush.radialGradient(
-            colors = listOf(Color(0x281D6CF6), Color(0x001D6CF6)),
+            colors = listOf(Color(0x28FF3333), Color(0x00FF3333)),
             center = Offset(size.width * 0.92f, size.height * 0.08f),
             radius = size.width * 0.48f,
           ),
@@ -145,12 +145,12 @@ fun FintechAuthBackground(
 
       // Top-left geometric pill & accent ring
       drawCircle(
-        color = Color(0x1E1565D8),
+        color = Color(0x1AE60026),
         radius = size.width * 0.22f,
         center = Offset(size.width * 0.08f, size.height * 0.14f),
       )
       drawCircle(
-        color = Color(0x300D47A1),
+        color = Color(0x2E99001A),
         radius = size.width * 0.09f,
         center = Offset(size.width * 0.16f, size.height * 0.06f),
         style = Stroke(width = 3.dp.toPx()),
@@ -158,13 +158,13 @@ fun FintechAuthBackground(
 
       // Small floating rounded squares on lower corners
       drawRoundRect(
-        color = Color(0x171D6CF6),
+        color = Color(0x17FF3333),
         topLeft = Offset(size.width * 0.80f, size.height * 0.86f),
         size = Size(72.dp.toPx(), 72.dp.toPx()),
         cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
       )
       drawCircle(
-        color = Color(0x140D47A1),
+        color = Color(0x1499001A),
         radius = size.width * 0.28f,
         center = Offset(size.width * 0.06f, size.height * 0.94f),
       )
@@ -188,9 +188,9 @@ fun UsdtAbstractLogo(
       val cy = this.size.height / 2f
       val outerR = this.size.minDimension * 0.47f
 
-      // Subtle halo ring
+      // Subtle red halo ring
       drawCircle(
-        color = Color(0x281D6CF6),
+        color = Color(0x28FF3333),
         radius = this.size.minDimension * 0.49f,
         center = Offset(cx, cy),
       )
@@ -209,8 +209,7 @@ fun UsdtAbstractLogo(
         path = hexPath,
         brush =
           Brush.linearGradient(
-            if (useTurquoiseTheme) listOf(TurqHeaderEnd, TurqWalletStart, TurqHeaderStart)
-            else listOf(PnpGreen, PnpGreenDark, PnpGreenDeep)
+            listOf(RedGradStart, RedPremium, RedGradEnd)
           ),
       )
       drawPath(
@@ -267,10 +266,8 @@ fun AnimatedGreenButton(
       label = "green_button_scale",
     )
 
-  val shadowColor = if (useTurquoiseTheme) TurqCardShadow.copy(alpha = 0.40f) else PnpGreen.copy(alpha = 0.35f)
-  val enabledColors =
-    if (useTurquoiseTheme) listOf(TurqPrimary, TurqPrimary)
-    else listOf(PnpGreen, PnpGreenDark)
+  val shadowColor = RedPrimary.copy(alpha = 0.35f)
+  val enabledColors = listOf(RedGradStart, RedGradEnd)
   val disabledColors =
     if (useTurquoiseTheme) listOf(TurqBorder, TurqBorder)
     else listOf(PnpGreenBorder, PnpGreenBorder)

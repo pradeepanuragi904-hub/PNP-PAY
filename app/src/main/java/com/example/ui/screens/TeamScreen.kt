@@ -79,6 +79,7 @@ import com.example.ui.components.PnpConfirmDialog
 import com.example.ui.components.PnpTopBar
 import com.example.ui.components.formatInr
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpBackgroundSecondary
@@ -93,6 +94,8 @@ import com.example.ui.theme.PnpSuccess
 import com.example.ui.theme.PnpSuccessBg
 import com.example.ui.theme.PnpTextPrimary
 import com.example.ui.theme.PnpTextSecondary
+import com.example.ui.theme.RedBorder
+import com.example.ui.theme.WhiteText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -368,11 +371,11 @@ fun TeamScreen(
               }
             },
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, PnpGreen),
+            border = BorderStroke(1.2.dp, RedBorder),
             colors =
               ButtonDefaults.outlinedButtonColors(
-                containerColor = PnpGreenSoft,
-                contentColor = PnpGreenDark,
+                containerColor = BlackCard,
+                contentColor = WhiteText,
               ),
             modifier = Modifier.fillMaxWidth().testTag("team_download_apk_button"),
           ) {
@@ -820,11 +823,11 @@ private fun TeamLevelCard(
       OutlinedButton(
         onClick = onViewDetails,
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, PnpGreen),
+        border = BorderStroke(1.dp, RedBorder),
         colors =
           ButtonDefaults.outlinedButtonColors(
-            containerColor = PnpCardWhite,
-            contentColor = PnpGreen,
+            containerColor = BlackCard,
+            contentColor = WhiteText,
           ),
         modifier = Modifier.height(38.dp).testTag(tag),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),

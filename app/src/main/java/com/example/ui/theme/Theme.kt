@@ -1,37 +1,48 @@
 package com.example.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val PnpAquaMintColorScheme =
+private val PnpRedPremiumColorScheme =
   lightColorScheme(
-    primary = PnpGreen,
+    primary = RedPremium,
     onPrimary = Color.White,
-    primaryContainer = PnpGreenLight,
-    onPrimaryContainer = PnpGreenDark,
-    secondary = PnpGreenDark,
+    primaryContainer = LightPink,
+    onPrimaryContainer = RedDark,
+    secondary = BlackPremium,
     onSecondary = Color.White,
-    secondaryContainer = PnpGreenSoft,
-    onSecondaryContainer = PnpTextPrimary,
-    tertiary = PnpGreenLight,
-    onTertiary = PnpTextPrimary,
-    background = PnpBackground,
-    onBackground = PnpTextPrimary,
-    surface = PnpCardWhite,
-    onSurface = PnpTextPrimary,
-    surfaceVariant = PnpGreenSoft,
-    onSurfaceVariant = PnpTextSecondary,
-    outline = PnpGreenBorder,
-    outlineVariant = PnpGreenBorder,
+    secondaryContainer = LightRedBackground,
+    onSecondaryContainer = PrimaryTextDark,
+    tertiary = RedBright,
+    onTertiary = Color.White,
+    tertiaryContainer = LightPink,
+    onTertiaryContainer = RedDark,
+    background = WhiteBackground,
+    onBackground = PrimaryTextDark,
+    surface = WhiteBackground,
+    onSurface = PrimaryTextDark,
+    surfaceVariant = LightRedBackground,
+    onSurfaceVariant = SecondaryTextGray,
+    outline = RedBorder,
+    outlineVariant = LightPink,
     error = PnpError,
     onError = Color.White,
     errorContainer = PnpErrorBg,
     onErrorContainer = PnpError,
+  )
+
+private val PnpRedSelectionColors =
+  TextSelectionColors(
+    handleColor = RedPrimary,
+    backgroundColor = RedPrimary.copy(alpha = 0.22f),
   )
 
 val PnpShapes =
@@ -46,10 +57,12 @@ val PnpShapes =
 fun PnpPayTheme(
   content: @Composable () -> Unit,
 ) {
-  MaterialTheme(
-    colorScheme = PnpAquaMintColorScheme,
-    typography = PnpTypography,
-    shapes = PnpShapes,
-    content = content,
-  )
+  CompositionLocalProvider(LocalTextSelectionColors provides PnpRedSelectionColors) {
+    MaterialTheme(
+      colorScheme = PnpRedPremiumColorScheme,
+      typography = PnpTypography,
+      shapes = PnpShapes,
+      content = content,
+    )
+  }
 }

@@ -121,27 +121,40 @@ import com.example.ui.components.formatUsdt
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.localizeRuntimeMessage
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
+import com.example.ui.theme.BlackPremium
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.LightPink
+import com.example.ui.theme.LightRedBackground
+import com.example.ui.theme.PrimaryTextDark
+import com.example.ui.theme.RedBorder
+import com.example.ui.theme.RedDark
+import com.example.ui.theme.RedGradEnd
+import com.example.ui.theme.RedGradStart
+import com.example.ui.theme.RedPremium
+import com.example.ui.theme.SecondaryTextGray
+import com.example.ui.theme.WhiteBackground
+import com.example.ui.theme.WhiteText
 import kotlinx.coroutines.delay
 
-// White + Royal Blue + Sky Blue Premium Palette for Deposit USDT
-private val CyberBgTop = Color(0xFFFFFFFF)
-private val CyberBgMid = Color(0xFFF6FAFF)
-private val CyberBgBottom = Color(0xFFEFF6FF)
-private val CyberCardBg = Color(0xFFFFFFFF)
-private val CyberCardInset = Color(0xFFF3F8FF)
-private val CyberCardSelected = Color(0xFFE0F2FE)
-private val CyberBorder = Color(0xFFBFDBFE)
-private val CyberBorderActive = Color(0xFF1565D8)
-private val CyberCyan = Color(0xFF0EA5E9)
-private val CyberBlueStart = Color(0xFF0D47A1)
-private val CyberBlueEnd = Color(0xFF0EA5E9)
+// Red + Black + White Premium Palette for Deposit USDT
+private val CyberBgTop = WhiteBackground
+private val CyberBgMid = Color(0xFFFFF8F9)
+private val CyberBgBottom = LightRedBackground
+private val CyberCardBg = WhiteBackground
+private val CyberCardInset = LightRedBackground
+private val CyberCardSelected = LightPink
+private val CyberBorder = LightPink
+private val CyberBorderActive = RedBorder
+private val CyberCyan = RedPremium
+private val CyberBlueStart = RedGradStart
+private val CyberBlueEnd = RedGradEnd
 private val CyberGreen = Color(0xFF16A34A)
-private val CyberGold = Color(0xFFB45309)
+private val CyberGold = RedDark
 private val CyberRed = Color(0xFFDC2626)
-private val CyberTextPrimary = Color(0xFF0F172A)
-private val CyberTextSecondary = Color(0xFF475569)
-private val CyberDarkNavyInk = Color(0xFF0F172A)
+private val CyberTextPrimary = PrimaryTextDark
+private val CyberTextSecondary = SecondaryTextGray
+private val CyberDarkNavyInk = BlackCard
 
 @Composable
 fun UsdtDepositScreen(
@@ -288,7 +301,7 @@ fun UsdtDepositScreen(
           drawCircle(
             brush =
               Brush.radialGradient(
-                colors = listOf(Color(0x2838BDF8), Color.Transparent),
+                colors = listOf(Color(0x28FF3333), Color.Transparent),
                 center = Offset(size.width * 0.5f, size.height * 0.06f),
                 radius = size.width * 0.85f,
               ),
@@ -797,8 +810,8 @@ fun UsdtDepositScreen(
 
                   Surface(
                     shape = RoundedCornerShape(50),
-                    color = Color(0xFFDBEAFE),
-                    border = BorderStroke(1.dp, CyberBorderActive),
+                    color = BlackCard,
+                    border = BorderStroke(1.dp, RedBorder),
                     modifier =
                       Modifier
                         .clip(RoundedCornerShape(50))
@@ -838,7 +851,7 @@ fun UsdtDepositScreen(
                     Text(
                       text = t("Place Order", "ऑर्डर दें"),
                       style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                      color = CyberBlueStart,
+                      color = WhiteText,
                       modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                   }
@@ -855,8 +868,8 @@ fun UsdtDepositScreen(
                   .toInt()
               Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = Color(0xFFFFFBEB),
-                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.7f)),
+                color = LightRedBackground,
+                border = BorderStroke(1.dp, RedBorder.copy(alpha = 0.7f)),
                 modifier = Modifier.fillMaxWidth().testTag("usdt_payment_timer_banner"),
               ) {
                 Row(
@@ -1311,11 +1324,11 @@ fun UsdtDepositScreen(
         OutlinedButton(
           onClick = onOpenUsdtHistory,
           shape = RoundedCornerShape(12.dp),
-          border = BorderStroke(1.2.dp, CyberBorderActive),
+          border = BorderStroke(1.2.dp, RedBorder),
           colors =
             ButtonDefaults.outlinedButtonColors(
-              containerColor = Color.White,
-              contentColor = CyberBlueStart,
+              containerColor = BlackCard,
+              contentColor = WhiteText,
             ),
           modifier = Modifier.fillMaxWidth().height(48.dp).testTag("usdt_view_history_button"),
         ) {
@@ -1415,7 +1428,7 @@ private fun ScannableUsdtQrBox(address: String, size: androidx.compose.ui.unit.D
     QrCodeCard(
       content = address,
       qrSize = size,
-      moduleColor = CyberBlueStart,
+      moduleColor = BlackPremium,
     )
     Spacer(modifier = Modifier.height(4.dp))
     Surface(

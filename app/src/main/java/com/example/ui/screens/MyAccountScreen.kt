@@ -86,9 +86,11 @@ import com.example.ui.components.formatUsdt
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.heightIn
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpWhite
+import com.example.ui.theme.RedBorder
 import com.example.ui.theme.TurqBackground
 import com.example.ui.theme.TurqBorder
 import com.example.ui.theme.TurqCardShadow
@@ -100,6 +102,7 @@ import com.example.ui.theme.TurqPrimary
 import com.example.ui.theme.TurqSoft
 import com.example.ui.theme.TurqTextPrimary
 import com.example.ui.theme.TurqTextSecondary
+import com.example.ui.theme.WhiteText
 
 @Composable
 fun MyAccountScreen(
@@ -593,11 +596,11 @@ fun MyAccountScreen(
         OutlinedButton(
           onClick = onLogout,
           shape = RoundedCornerShape(14.dp),
-          border = BorderStroke(1.dp, TurqPrimary),
+          border = BorderStroke(1.2.dp, RedBorder),
           colors =
             ButtonDefaults.outlinedButtonColors(
-              containerColor = TurqCardWhite,
-              contentColor = TurqIcon,
+              containerColor = BlackCard,
+              contentColor = WhiteText,
             ),
           modifier = Modifier.fillMaxWidth().height(48.dp).testTag("account_sign_out_button"),
         ) {
@@ -686,8 +689,8 @@ fun MyAccountScreen(
       dismissButton = {
         OutlinedButton(
           onClick = { showProfilePhotoDialog = false },
-          border = BorderStroke(1.dp, TurqPrimary),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+          border = BorderStroke(1.dp, RedBorder),
+          colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
         ) {
           Text(t("Cancel", "रद्द करें"))
         }

@@ -7,8 +7,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,8 +30,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CurrencyExchange
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Star
@@ -58,6 +62,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -65,7 +71,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -74,39 +79,86 @@ import com.example.model.CASHBACK_RATE_PERCENT
 import com.example.model.PnpUiState
 import com.example.model.USDT_TO_INR_RATE
 import com.example.ui.i18n.t
+import com.example.ui.theme.LightPink
+import com.example.ui.theme.LightRedBackground
+import com.example.ui.theme.PrimaryTextDark
+import com.example.ui.theme.RedBorder
+import com.example.ui.theme.RedGradEnd
+import com.example.ui.theme.RedGradStart
+import com.example.ui.theme.RedPremium
+import com.example.ui.theme.SecondaryTextGray
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
 
 enum class StartupPopupStage {
-  ACCOUNT_SECURITY,
-  HIGHEST_COMMISSION,
+  SPECIAL_OFFER,
+  SECURITY,
+  CASHBACK,
   DISMISSED,
 }
 
 fun advanceStartupPopup(current: StartupPopupStage): StartupPopupStage =
   when (current) {
-    StartupPopupStage.ACCOUNT_SECURITY -> StartupPopupStage.HIGHEST_COMMISSION
-    StartupPopupStage.HIGHEST_COMMISSION,
+    StartupPopupStage.SPECIAL_OFFER -> StartupPopupStage.SECURITY
+    StartupPopupStage.SECURITY -> StartupPopupStage.CASHBACK
+    StartupPopupStage.CASHBACK,
     StartupPopupStage.DISMISSED -> StartupPopupStage.DISMISSED
   }
 
-private val GoldLight = Color(0xFFFFF5B8)
-private val GoldBright = Color(0xFFFACC15)
-private val GoldDeep = Color(0xFFB45309)
-private val GoldRimBrush = Brush.linearGradient(listOf(GoldLight, GoldBright, Color(0xFFEAB308), GoldDeep))
+// Red + Royal Gold Luxury Gloss Palette for the 3 Startup Popups
+private val GlossRedTop = Color(0xFFB3001B)
+private val GlossRedBright = Color(0xFFD90429)
+private val GlossRedDeep = Color(0xFF750010)
+private val GlossRedDark = Color(0xFF3E0008)
+private val GlossRedCardTop = Color(0xFF68000F)
+private val GlossRedCardBottom = Color(0xFF3A0007)
 
-private val RoyalPurpleDeep = Color(0xFF2B0757)
-private val RoyalPurpleMid = Color(0xFF5B10A8)
-private val RoyalPurpleBright = Color(0xFF8B2CF5)
-private val SecurityInk = Color(0xFF1E1B4B)
-private val SecurityPurpleText = Color(0xFF6D28D9)
-private val TetherGreen = Color(0xFF10B981)
-private val TetherGreenDark = Color(0xFF047857)
+private val RoyalGoldLight = Color(0xFFFFF4B8)
+private val RoyalGoldBright = Color(0xFFFFD700)
+private val RoyalGoldRich = Color(0xFFE5A918)
+private val RoyalGoldDark = Color(0xFFB27500)
+private val RoyalGoldTextDark = Color(0xFF2B0004)
 
+private val RoyalGoldBorderBrush =
+  Brush.linearGradient(
+    listOf(RoyalGoldLight, RoyalGoldBright, RoyalGoldRich, RoyalGoldLight, RoyalGoldDark)
+  )
+
+private val RoyalGoldGlowBrush =
+  Brush.horizontalGradient(
+    listOf(RoyalGoldDark, RoyalGoldBright, RoyalGoldLight, RoyalGoldBright, RoyalGoldRich)
+  )
+
+private val GlossyRedSurfaceBrush =
+  Brush.verticalGradient(
+    0.0f to GlossRedBright,
+    0.26f to GlossRedTop,
+    0.66f to GlossRedDeep,
+    1.0f to GlossRedDark,
+  )
+
+private val GlossyRedInnerCardBrush =
+  Brush.verticalGradient(
+    listOf(GlossRedCardTop.copy(alpha = 0.92f), GlossRedCardBottom.copy(alpha = 0.96f))
+  )
+
+private val TetherGreen = Color(0xFF26A17B)
+private val TetherGreenDark = Color(0xFF1A7A5C)
+
+// ---------------------------------------------------------------------------
+// Shared Glossy Red + Royal Gold Popup Shell
+// ---------------------------------------------------------------------------
 @Composable
-fun AccountSecurityPopupDialog(
+private fun GlossyRedGoldPopupShell(
+  rootTestTag: String,
+  badgeIcon: ImageVector,
+  badgeLabel: String,
+  stepLabel: String,
+  closeTestTag: String,
+  closeDescription: String,
   onDismiss: () -> Unit,
+  content: @Composable ColumnScope.() -> Unit,
 ) {
   Dialog(
     onDismissRequest = onDismiss,
@@ -117,53 +169,117 @@ fun AccountSecurityPopupDialog(
       modifier =
         Modifier
           .fillMaxWidth(0.92f)
-          .widthIn(max = 420.dp)
-          .clip(cardShape)
-          .background(
-            Brush.verticalGradient(
-              0.0f to RoyalPurpleDeep,
-              0.24f to RoyalPurpleMid,
-              0.44f to Color(0xFFAD74F7),
-              0.62f to Color(0xFFF6F0FF),
-              0.88f to Color(0xFFFFFFFF),
-              1.0f to Color(0xFF3E0A7C),
-            )
+          .widthIn(max = 400.dp)
+          .heightIn(max = 660.dp)
+          .shadow(
+            elevation = 20.dp,
+            shape = cardShape,
+            ambientColor = RoyalGoldBright.copy(alpha = 0.50f),
+            spotColor = GlossRedBright.copy(alpha = 0.70f),
           )
-          .border(width = 2.5.dp, brush = GoldRimBrush, shape = cardShape)
-          .testTag("popup_account_security"),
+          .clip(cardShape)
+          .background(GlossyRedSurfaceBrush)
+          .border(width = 2.4.dp, brush = RoyalGoldBorderBrush, shape = cardShape)
+          .testTag(rootTestTag),
     ) {
-      // Decorative corner purple-gold waves at the bottom
+      // Glossy glass sheen, radial gold aura, corner sweeps & twinkling stars
       Canvas(modifier = Modifier.matchParentSize()) {
-        val leftWave = Path().apply {
-          moveTo(0f, size.height * 0.84f)
-          quadraticTo(size.width * 0.24f, size.height * 0.90f, size.width * 0.36f, size.height)
-          lineTo(0f, size.height)
-          close()
-        }
-        drawPath(
-          path = leftWave,
-          brush = Brush.linearGradient(listOf(Color(0xFF5B10A8), Color(0xFF290652))),
-        )
-        drawPath(
-          path = leftWave,
-          brush = GoldRimBrush,
-          style = Stroke(width = 3.dp.toPx()),
+        // Warm golden-crimson radial aura behind hero
+        drawCircle(
+          brush =
+            Brush.radialGradient(
+              colors =
+                listOf(
+                  RoyalGoldBright.copy(alpha = 0.28f),
+                  GlossRedBright.copy(alpha = 0.16f),
+                  Color.Transparent,
+                ),
+              center = Offset(size.width * 0.5f, size.height * 0.18f),
+              radius = size.width * 0.62f,
+            ),
+          radius = size.width * 0.62f,
+          center = Offset(size.width * 0.5f, size.height * 0.18f),
         )
 
-        val rightWave = Path().apply {
-          moveTo(size.width, size.height * 0.84f)
-          quadraticTo(size.width * 0.76f, size.height * 0.90f, size.width * 0.64f, size.height)
-          lineTo(size.width, size.height)
-          close()
-        }
+        // Glossy top specular glass curve
+        val glossPath =
+          Path().apply {
+            moveTo(0f, 0f)
+            lineTo(size.width, 0f)
+            lineTo(size.width, size.height * 0.20f)
+            quadraticTo(
+              size.width * 0.5f,
+              size.height * 0.30f,
+              0f,
+              size.height * 0.18f,
+            )
+            close()
+          }
         drawPath(
-          path = rightWave,
-          brush = Brush.linearGradient(listOf(Color(0xFF5B10A8), Color(0xFF290652))),
+          path = glossPath,
+          brush =
+            Brush.verticalGradient(
+              listOf(
+                Color.White.copy(alpha = 0.22f),
+                RoyalGoldLight.copy(alpha = 0.08f),
+                Color.Transparent,
+              )
+            ),
         )
+
+        // Diagonal glossy light streak
+        drawLine(
+          brush =
+            Brush.linearGradient(
+              listOf(Color.Transparent, RoyalGoldLight.copy(alpha = 0.22f), Color.Transparent)
+            ),
+          start = Offset(0f, size.height * 0.34f),
+          end = Offset(size.width, size.height * 0.14f),
+          strokeWidth = 18.dp.toPx(),
+        )
+
+        // Bottom royal gold accent corner arcs
+        val bottomLeft =
+          Path().apply {
+            moveTo(0f, size.height * 0.88f)
+            quadraticTo(size.width * 0.22f, size.height * 0.94f, size.width * 0.34f, size.height)
+            lineTo(0f, size.height)
+            close()
+          }
         drawPath(
-          path = rightWave,
-          brush = GoldRimBrush,
-          style = Stroke(width = 3.dp.toPx()),
+          bottomLeft,
+          brush = Brush.linearGradient(listOf(GlossRedCardBottom, GlossRedDeep)),
+        )
+        drawPath(bottomLeft, brush = RoyalGoldBorderBrush, style = Stroke(width = 1.6.dp.toPx()))
+
+        val bottomRight =
+          Path().apply {
+            moveTo(size.width, size.height * 0.88f)
+            quadraticTo(size.width * 0.78f, size.height * 0.94f, size.width * 0.66f, size.height)
+            lineTo(size.width, size.height)
+            close()
+          }
+        drawPath(
+          bottomRight,
+          brush = Brush.linearGradient(listOf(GlossRedDeep, GlossRedCardBottom)),
+        )
+        drawPath(bottomRight, brush = RoyalGoldBorderBrush, style = Stroke(width = 1.6.dp.toPx()))
+
+        // Ambient twinkling gold sparkles
+        drawFourPointStar(
+          Offset(size.width * 0.10f, size.height * 0.18f),
+          6.dp.toPx(),
+          RoyalGoldLight.copy(alpha = 0.85f),
+        )
+        drawFourPointStar(
+          Offset(size.width * 0.88f, size.height * 0.22f),
+          7.dp.toPx(),
+          RoyalGoldBright.copy(alpha = 0.90f),
+        )
+        drawFourPointStar(
+          Offset(size.width * 0.14f, size.height * 0.84f),
+          5.dp.toPx(),
+          RoyalGoldLight.copy(alpha = 0.70f),
         )
       }
 
@@ -175,467 +291,89 @@ fun AccountSecurityPopupDialog(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
-        // Top Close Row
-        Box(modifier = Modifier.fillMaxWidth()) {
-          SecurityShieldHeroArtwork(
-            modifier =
-              Modifier
-                .align(Alignment.Center)
-                .padding(top = 2.dp)
-                .size(width = 210.dp, height = 104.dp)
-          )
-
-          Box(
-            modifier =
-              Modifier
-                .align(Alignment.TopEnd)
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onDismiss)
-                .testTag("popup_security_close_button"),
-            contentAlignment = Alignment.Center,
-          ) {
-            Surface(
-              shape = CircleShape,
-              color = Color.White,
-              shadowElevation = 4.dp,
-              modifier = Modifier.size(34.dp),
-            ) {
-              Box(contentAlignment = Alignment.Center) {
-                Icon(
-                  imageVector = Icons.Default.Close,
-                  contentDescription = t("Close security popup", "सुरक्षा पॉपअप बंद करें"),
-                  tint = RoyalPurpleDeep,
-                  modifier = Modifier.size(20.dp),
-                )
-              }
-            }
-          }
-        }
-
-        // Curved Purple & Gold Banner Ribbon
-        Surface(
-          shape = RoundedCornerShape(14.dp),
-          color = Color.Transparent,
-          border = BorderStroke(2.dp, GoldRimBrush),
-          shadowElevation = 6.dp,
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .background(
-                  Brush.horizontalGradient(
-                    listOf(Color(0xFF3E0A7C), Color(0xFF7E22CE), Color(0xFF3E0A7C))
-                  )
-                )
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-          ) {
-            Box(
-              modifier =
-                Modifier
-                  .size(26.dp)
-                  .clip(CircleShape)
-                  .background(GoldBright.copy(alpha = 0.22f))
-                  .border(1.dp, GoldBright, CircleShape),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(
-                imageVector = Icons.Default.VerifiedUser,
-                contentDescription = null,
-                tint = GoldLight,
-                modifier = Modifier.size(16.dp),
-              )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            val moneyPrefix = t("YOUR MONEY IS ", "आपका पैसा ")
-            val moneyAccent = t("100% SECURE!", "100% सुरक्षित है!")
-            Text(
-              text =
-                buildAnnotatedString {
-                  withStyle(SpanStyle(color = Color.White)) {
-                    append(moneyPrefix)
-                  }
-                  withStyle(SpanStyle(color = GoldBright)) {
-                    append(moneyAccent)
-                  }
-                },
-              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-              textAlign = TextAlign.Center,
-              maxLines = 2,
-            )
-          }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Cream & Gold Center Highlight Card
-        Surface(
-          shape = RoundedCornerShape(18.dp),
-          color = Color(0xFFFFFBEB),
-          border = BorderStroke(1.8.dp, GoldBright),
-          shadowElevation = 4.dp,
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .background(
-                  Brush.horizontalGradient(listOf(Color(0xFFFEF3C7), Color(0xFFFFFBEB), Color(0xFFFEF9C3)))
-                )
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            SecurityHundredBadge(modifier = Modifier.size(width = 76.dp, height = 74.dp))
-
-            Spacer(modifier = Modifier.width(12.dp))
-            Box(
-              modifier =
-                Modifier
-                  .width(1.5.dp)
-                  .height(54.dp)
-                  .background(Color(0xFFD97706).copy(alpha = 0.45f))
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(
-              modifier = Modifier.weight(1f),
-              horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-              Text(
-                text = t("NO BANK ACCOUNT", "कोई बैंक खाता"),
-                style =
-                  MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.3.sp,
-                  ),
-                color = SecurityInk,
-                textAlign = TextAlign.Center,
-              )
-              Text(
-                text = t("FREEZE!", "फ्रीज़ नहीं!"),
-                style =
-                  MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.Black,
-                    fontSize = 28.sp,
-                  ),
-                color = SecurityPurpleText,
-                textAlign = TextAlign.Center,
-              )
-            }
-          }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Verified & Accurate Account Security Summary Copy
-        val secPart1 = t("Protected with ", "सत्यापित पेआउट नियंत्रण, खाता सुरक्षा नियमों और ")
-        val secPart2 = t("encrypted sign-in", "एन्क्रिप्टेड साइन-इन")
-        val secPart3 = t(", verified payout controls, and account security rules in ", " के साथ सुरक्षित — ")
-        Text(
-          text =
-            buildAnnotatedString {
-              append(secPart1)
-              withStyle(SpanStyle(color = SecurityPurpleText, fontWeight = FontWeight.Bold)) {
-                append(secPart2)
-              }
-              append(secPart3)
-              withStyle(SpanStyle(color = SecurityPurpleText, fontWeight = FontWeight.ExtraBold)) {
-                append("PNP Pay")
-              }
-              append(".")
-            },
-          style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = 20.sp),
-          color = SecurityInk,
-          textAlign = TextAlign.Center,
-          modifier = Modifier.padding(horizontal = 8.dp),
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Three Purple Circular Security Feature Badges
+        // Top Header Bar: Gold Badge + Step Pill + 48dp Close (X) Button
         Row(
           modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          SecurityMiniFeature(
-            icon = Icons.Default.VerifiedUser,
-            label = t("Your Account\nSafe", "आपका खाता\nसुरक्षित"),
-            modifier = Modifier.weight(1f),
-          )
-          Box(modifier = Modifier.width(1.dp).height(34.dp).background(Color(0xFFDDD6FE)))
-          SecurityMiniFeature(
-            icon = Icons.Default.Lock,
-            label = t("Verified\nSecurity", "सत्यापित\nसुरक्षा"),
-            modifier = Modifier.weight(1f),
-          )
-          Box(modifier = Modifier.width(1.dp).height(34.dp).background(Color(0xFFDDD6FE)))
-          SecurityMiniFeature(
-            icon = Icons.Default.Bolt,
-            label = t("Smooth\nTransactions", "सुगम\nलेनदेन"),
-            modifier = Modifier.weight(1f),
-          )
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Primary CTA Button: OK, GOT IT
-        Button(
-          onClick = onDismiss,
-          shape = RoundedCornerShape(50),
-          colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White),
-          contentPadding = PaddingValues(0.dp),
-          modifier =
-            Modifier
-              .fillMaxWidth(0.86f)
-              .heightIn(min = 50.dp)
-              .border(2.dp, GoldRimBrush, RoundedCornerShape(50))
-              .clip(RoundedCornerShape(50))
-              .background(
-                Brush.horizontalGradient(
-                  listOf(Color(0xFF4C1D95), Color(0xFF9333EA), Color(0xFF5B21B6))
-                )
-              )
-              .testTag("popup_security_ok_button"),
-        ) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f),
           ) {
-            Text(
-              text = t("OK, GOT IT", "ठीक है, समझ गया"),
-              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-              color = Color.White,
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Icon(
-              imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-              contentDescription = null,
-              tint = Color.White,
-              modifier = Modifier.size(24.dp),
-            )
-          }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-      }
-    }
-  }
-}
-
-@Composable
-fun HighestCommissionPopupDialog(
-  state: PnpUiState = PnpUiState(),
-  onDismiss: () -> Unit,
-  onOpenDownloadPage: (() -> Unit)? = null,
-) {
-  val configuredUsdtRate = USDT_TO_INR_RATE.toInt()
-  val configuredCashbackPercent =
-    state.cashbackOffers.firstOrNull()?.cashbackPercent ?: CASHBACK_RATE_PERCENT
-  val cashbackText = String.format(Locale.US, "%.1f%%", configuredCashbackPercent)
-
-  Dialog(
-    onDismissRequest = onDismiss,
-    properties = DialogProperties(usePlatformDefaultWidth = false),
-  ) {
-    val cardShape = RoundedCornerShape(24.dp)
-    Box(
-      modifier =
-        Modifier
-          .fillMaxWidth(0.92f)
-          .widthIn(max = 420.dp)
-          .clip(cardShape)
-          .background(
-            Brush.verticalGradient(
-              0.0f to Color(0xFF1A053A),
-              0.38f to Color(0xFF2E0B66),
-              0.72f to Color(0xFF21074C),
-              1.0f to Color(0xFF14032E),
-            )
-          )
-          .border(width = 2.5.dp, brush = GoldRimBrush, shape = cardShape)
-          .clickable(enabled = onOpenDownloadPage != null) {
-            onOpenDownloadPage?.invoke()
-          }
-          .testTag("popup_highest_commission"),
-    ) {
-      // Subtle cosmic diagonal glow & bottom golden corner swooshes
-      Canvas(modifier = Modifier.matchParentSize()) {
-        drawCircle(
-          brush =
-            Brush.radialGradient(
-              colors = listOf(Color(0xFF7E22CE).copy(alpha = 0.45f), Color.Transparent),
-              center = Offset(size.width * 0.28f, size.height * 0.16f),
-              radius = size.width * 0.48f,
-            ),
-          radius = size.width * 0.48f,
-          center = Offset(size.width * 0.28f, size.height * 0.16f),
-        )
-        drawLine(
-          brush = Brush.linearGradient(listOf(GoldBright.copy(alpha = 0.7f), Color.Transparent)),
-          start = Offset(0f, size.height * 0.24f),
-          end = Offset(size.width * 0.35f, size.height * 0.30f),
-          strokeWidth = 4.dp.toPx(),
-        )
-        drawLine(
-          brush = Brush.linearGradient(listOf(Color.Transparent, GoldBright.copy(alpha = 0.7f))),
-          start = Offset(size.width * 0.7f, size.height * 0.22f),
-          end = Offset(size.width, size.height * 0.17f),
-          strokeWidth = 4.dp.toPx(),
-        )
-        // Bottom corner gold sweeps
-        val bottomLeft = Path().apply {
-          moveTo(0f, size.height * 0.86f)
-          quadraticTo(size.width * 0.22f, size.height * 0.94f, size.width * 0.34f, size.height)
-          lineTo(0f, size.height)
-          close()
-        }
-        drawPath(bottomLeft, brush = Brush.linearGradient(listOf(GoldBright, GoldDeep)))
-        val bottomRight = Path().apply {
-          moveTo(size.width, size.height * 0.86f)
-          quadraticTo(size.width * 0.78f, size.height * 0.94f, size.width * 0.66f, size.height)
-          lineTo(size.width, size.height)
-          close()
-        }
-        drawPath(bottomRight, brush = Brush.linearGradient(listOf(GoldDeep, GoldBright)))
-      }
-
-      Column(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-      ) {
-        // Header: Trophy + Special Offer + Close(X) + HIGHEST COMMISSION APP
-        Box(modifier = Modifier.fillMaxWidth()) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            TrophyEmblemArtwork(
-              modifier = Modifier.size(width = 112.dp, height = 118.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Column(
-              modifier = Modifier.weight(1f),
-              horizontalAlignment = Alignment.Start,
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = GlossRedCardBottom.copy(alpha = 0.90f),
+              border = BorderStroke(1.3.dp, RoyalGoldBorderBrush),
+              shadowElevation = 4.dp,
             ) {
-              // Special offer badge (leave right margin for X button)
-              Surface(
-                shape = RoundedCornerShape(50),
-                color = Color(0xFF1F0A44),
-                border = BorderStroke(1.2.dp, GoldBright),
-                modifier = Modifier.padding(end = 42.dp),
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
               ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.Star,
-                    contentDescription = null,
-                    tint = GoldBright,
-                    modifier = Modifier.size(13.dp),
-                  )
-                  Spacer(modifier = Modifier.width(4.dp))
-                  Text(
-                    text = t("SPECIAL OFFER", "विशेष ऑफ़र"),
-                    style =
-                      MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 10.sp,
-                      ),
-                    color = GoldLight,
-                    maxLines = 1,
-                  )
-                }
+                Icon(
+                  imageVector = badgeIcon,
+                  contentDescription = null,
+                  tint = RoyalGoldBright,
+                  modifier = Modifier.size(14.dp),
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                  text = badgeLabel,
+                  style =
+                    MaterialTheme.typography.labelSmall.copy(
+                      fontWeight = FontWeight.ExtraBold,
+                      fontSize = 10.5.sp,
+                      letterSpacing = 0.6.sp,
+                    ),
+                  color = RoyalGoldLight,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
+            }
 
-              Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = Color.White.copy(alpha = 0.14f),
+              border = BorderStroke(1.dp, RoyalGoldRich.copy(alpha = 0.65f)),
+            ) {
               Text(
-                text = t("HIGHEST", "सबसे अधिक"),
+                text = stepLabel,
                 style =
-                  MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 27.sp,
-                    lineHeight = 29.sp,
+                  MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
                   ),
                 color = Color.White,
-                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
               )
-              Text(
-                text = t("COMMISSION APP", "कमीशन ऐप"),
-                style =
-                  MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 20.sp,
-                    lineHeight = 23.sp,
-                  ),
-                color = GoldBright,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-
-              Spacer(modifier = Modifier.height(6.dp))
-              Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color.Transparent,
-                border = BorderStroke(1.dp, GoldLight),
-              ) {
-                Box(
-                  modifier =
-                    Modifier
-                      .background(Brush.horizontalGradient(listOf(Color(0xFFD97706), GoldBright, Color(0xFFD97706))))
-                      .padding(horizontal = 10.dp, vertical = 4.dp),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Text(
-                    text = t("= Earn More with PNP Pay! =", "= PNP Pay के साथ अधिक कमाएं! ="),
-                    style =
-                      MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontStyle = FontStyle.Italic,
-                      ),
-                    color = RoyalPurpleDeep,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
-              }
             }
           }
 
-          // Top-Right Close Button (48dp touch target)
+          // 48dp touch target Close (X) Button
           Box(
             modifier =
               Modifier
-                .align(Alignment.TopEnd)
                 .size(48.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onDismiss)
-                .testTag("popup_commission_close_button"),
+                .testTag(closeTestTag),
             contentAlignment = Alignment.Center,
           ) {
             Surface(
               shape = CircleShape,
-              color = Color(0xFF190A3B),
-              border = BorderStroke(1.8.dp, Color.White),
+              color = GlossRedCardBottom,
+              border = BorderStroke(1.5.dp, RoyalGoldBorderBrush),
+              shadowElevation = 6.dp,
               modifier = Modifier.size(34.dp),
             ) {
               Box(contentAlignment = Alignment.Center) {
                 Icon(
                   imageVector = Icons.Default.Close,
-                  contentDescription = t("Close commission popup", "कमीशन पॉपअप बंद करें"),
-                  tint = Color.White,
+                  contentDescription = closeDescription,
+                  tint = RoyalGoldLight,
                   modifier = Modifier.size(19.dp),
                 )
               }
@@ -643,283 +381,1074 @@ fun HighestCommissionPopupDialog(
           }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Side-by-Side Neon Rate Cards: USDT PRICE ₹114 & INR CASHBACK 5.2%
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-          val sideBySide = maxWidth >= 280.dp
-          if (sideBySide) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              NeonRateCard(
-                title = t("USDT PRICE", "USDT मूल्य"),
-                value = "₹$configuredUsdtRate",
-                borderBrush = Brush.linearGradient(listOf(Color(0xFF93C5FD), Color(0xFF3B82F6), Color(0xFF60A5FA))),
-                bgBrush = Brush.verticalGradient(listOf(Color(0xFF1E1B75), Color(0xFF0F174E))),
-                glowColor = Color(0xFF3B82F6),
-                modifier = Modifier.weight(1f),
-                iconContent = { TetherCoinIcon(modifier = Modifier.size(48.dp)) },
-              )
-              NeonRateCard(
-                title = t("INR CASHBACK", "INR कैशबैक"),
-                value = cashbackText,
-                borderBrush = Brush.linearGradient(listOf(Color(0xFF86EFAC), Color(0xFF22C55E), Color(0xFF4ADE80))),
-                bgBrush = Brush.verticalGradient(listOf(Color(0xFF065F46), Color(0xFF022C22))),
-                glowColor = Color(0xFF22C55E),
-                modifier = Modifier.weight(1f),
-                iconContent = { GrowthCoinsIcon(modifier = Modifier.size(48.dp)) },
-              )
-            }
-          } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-              NeonRateCard(
-                title = t("USDT PRICE", "USDT मूल्य"),
-                value = "₹$configuredUsdtRate",
-                borderBrush = Brush.linearGradient(listOf(Color(0xFF93C5FD), Color(0xFF3B82F6))),
-                bgBrush = Brush.verticalGradient(listOf(Color(0xFF1E1B75), Color(0xFF0F174E))),
-                glowColor = Color(0xFF3B82F6),
-                modifier = Modifier.fillMaxWidth(),
-                iconContent = { TetherCoinIcon(modifier = Modifier.size(44.dp)) },
-              )
-              NeonRateCard(
-                title = t("INR CASHBACK", "INR कैशबैक"),
-                value = cashbackText,
-                borderBrush = Brush.linearGradient(listOf(Color(0xFF86EFAC), Color(0xFF22C55E))),
-                bgBrush = Brush.verticalGradient(listOf(Color(0xFF065F46), Color(0xFF022C22))),
-                glowColor = Color(0xFF22C55E),
-                modifier = Modifier.fillMaxWidth(),
-                iconContent = { GrowthCoinsIcon(modifier = Modifier.size(44.dp)) },
-              )
-            }
-          }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // USDT DEPOSIT / USDT WITHDRAW Dual Banner Card
-        Surface(
-          shape = RoundedCornerShape(16.dp),
-          color = Color.Transparent,
-          border =
-            BorderStroke(
-              1.6.dp,
-              Brush.horizontalGradient(listOf(GoldBright, Color(0xFFE879F9), GoldBright)),
-            ),
-          shadowElevation = 6.dp,
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .background(
-                  Brush.horizontalGradient(
-                    listOf(Color(0xFF310A6B), Color(0xFF581C87), Color(0xFF310A6B))
-                  )
-                )
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            UsdtServiceHighlight(
-              titleTop = "USDT",
-              titleBottom = t("DEPOSIT", "जमा"),
-              subtitle = t("Fast  •  Secure  •  Easy", "तेज़  •  सुरक्षित  •  आसान"),
-              accentRingColor = Color(0xFFC084FC),
-              modifier = Modifier.weight(1f),
-            )
-            Box(
-              modifier =
-                Modifier
-                  .width(1.dp)
-                  .height(44.dp)
-                  .background(Color.White.copy(alpha = 0.25f))
-            )
-            UsdtServiceHighlight(
-              titleTop = "USDT",
-              titleBottom = t("WITHDRAW", "निकासी"),
-              subtitle = t("Quick  •  Safe  •  Reliable", "त्वरित  •  सुरक्षित  •  विश्वसनीय"),
-              accentRingColor = Color(0xFF4ADE80),
-              modifier = Modifier.weight(1f),
-            )
-          }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // 4-Column Feature Icons Row
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
-          verticalAlignment = Alignment.Top,
-        ) {
-          CommissionBadgeItem(
-            icon = Icons.Default.Security,
-            label = t("FAST &\nSECURE", "तेज़ और\nसुरक्षित"),
-            modifier = Modifier.weight(1f),
-          )
-          CommissionBadgeItem(
-            icon = Icons.Default.Bolt,
-            label = t("INSTANT\nPROCESSING", "त्वरित\nप्रोसेसिंग"),
-            modifier = Modifier.weight(1f),
-          )
-          CommissionBadgeItem(
-            icon = Icons.Default.Star,
-            label = t("BEST\nCOMMISSION", "सर्वश्रेष्ठ\nकमीशन"),
-            modifier = Modifier.weight(1f),
-          )
-          CommissionBadgeItem(
-            icon = Icons.Default.SupportAgent,
-            label = t("24/7\nSUPPORT", "24/7\nसहायता"),
-            modifier = Modifier.weight(1f),
-          )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Bottom Ribbon: More Rewards. More Benefits.
-        Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = Color.Transparent,
-          border = BorderStroke(1.4.dp, GoldRimBrush),
-          modifier = Modifier.fillMaxWidth(0.9f),
-        ) {
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .background(
-                  Brush.horizontalGradient(
-                    listOf(Color(0xFF4C1D95), Color(0xFF7E22CE), Color(0xFF4C1D95))
-                  )
-                )
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Icon(
-              imageVector = Icons.Default.Star,
-              contentDescription = null,
-              tint = GoldBright,
-              modifier = Modifier.size(14.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = t("More Rewards. More Benefits.", "अधिक इनाम। अधिक लाभ।"),
-              style =
-                MaterialTheme.typography.labelLarge.copy(
-                  fontWeight = FontWeight.ExtraBold,
-                  fontStyle = FontStyle.Italic,
-                ),
-              color = Color.White,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Icon(
-              imageVector = Icons.Default.Star,
-              contentDescription = null,
-              tint = GoldBright,
-              modifier = Modifier.size(14.dp),
-            )
-          }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Bottom Gold CTA Button Flanked by Coins
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.Center,
-        ) {
-          SmallGoldCoinDecoration(modifier = Modifier.size(30.dp))
-          Spacer(modifier = Modifier.width(8.dp))
-          Button(
-            onClick = {
-              if (onOpenDownloadPage != null) {
-                onOpenDownloadPage()
-              } else {
-                onDismiss()
-              }
-            },
-            shape = RoundedCornerShape(50),
-            colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color(0xFF1A053A)),
-            contentPadding = PaddingValues(0.dp),
-            modifier =
-              Modifier
-                .weight(1f)
-                .heightIn(min = 50.dp)
-                .shadow(10.dp, RoundedCornerShape(50))
-                .border(2.dp, GoldLight, RoundedCornerShape(50))
-                .clip(RoundedCornerShape(50))
-                .background(
-                  Brush.verticalGradient(listOf(GoldLight, GoldBright, Color(0xFFF59E0B)))
-                )
-                .testTag("popup_commission_ok_button"),
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.Center,
-              modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-            ) {
-              Text(
-                text = t("OK, GOT IT", "ठीक है, समझ गया"),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                color = Color(0xFF1A053A),
-              )
-              Spacer(modifier = Modifier.width(4.dp))
-              Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = Color(0xFF1A053A),
-                modifier = Modifier.size(24.dp),
-              )
-            }
-          }
-          Spacer(modifier = Modifier.width(8.dp))
-          SmallGoldCoinDecoration(modifier = Modifier.size(30.dp))
-        }
+        content()
       }
     }
   }
 }
 
 @Composable
-private fun SecurityShieldHeroArtwork(modifier: Modifier = Modifier) {
+private fun RoyalGoldCtaButton(
+  text: String,
+  testTag: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Button(
+    onClick = onClick,
+    shape = RoundedCornerShape(50),
+    colors =
+      ButtonDefaults.buttonColors(
+        containerColor = Color.Transparent,
+        contentColor = RoyalGoldTextDark,
+      ),
+    contentPadding = PaddingValues(0.dp),
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .heightIn(min = 50.dp)
+        .shadow(
+          elevation = 10.dp,
+          shape = RoundedCornerShape(50),
+          ambientColor = RoyalGoldBright,
+          spotColor = RoyalGoldBright,
+        )
+        .border(1.8.dp, RoyalGoldLight, RoundedCornerShape(50))
+        .clip(RoundedCornerShape(50))
+        .background(RoyalGoldGlowBrush)
+        .testTag(testTag),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center,
+      modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+    ) {
+      Text(
+        text = text,
+        style =
+          MaterialTheme.typography.titleMedium.copy(
+            fontWeight = FontWeight.Black,
+            letterSpacing = 0.3.sp,
+          ),
+        color = RoyalGoldTextDark,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Spacer(modifier = Modifier.width(6.dp))
+      Icon(
+        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        contentDescription = null,
+        tint = RoyalGoldTextDark,
+        modifier = Modifier.size(22.dp),
+      )
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Popup 1 – Special Offer
+// ---------------------------------------------------------------------------
+@Composable
+fun SpecialOfferPopupDialog(
+  state: PnpUiState = PnpUiState(),
+  onDismiss: () -> Unit,
+) {
+  val configuredUsdtRate = USDT_TO_INR_RATE.toInt()
+  val configuredCashbackPercent =
+    state.cashbackOffers.firstOrNull()?.cashbackPercent ?: CASHBACK_RATE_PERCENT
+  val cashbackPercentLabel = String.format(Locale.US, "%.1f%%", configuredCashbackPercent)
+
+  GlossyRedGoldPopupShell(
+    rootTestTag = "popup_special_offer",
+    badgeIcon = Icons.Default.Star,
+    badgeLabel = t("SPECIAL OFFER", "विशेष ऑफ़र"),
+    stepLabel = "1 / 3",
+    closeTestTag = "popup_special_offer_close_button",
+    closeDescription = t("Close Special Offer popup", "विशेष ऑफ़र पॉपअप बंद करें"),
+    onDismiss = onDismiss,
+  ) {
+    Spacer(modifier = Modifier.height(6.dp))
+
+    // Hero Row: Royal Gold Trophy Emblem + Highest Commission App Headline
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      RoyalTrophyArtwork(modifier = Modifier.size(width = 96.dp, height = 98.dp))
+      Spacer(modifier = Modifier.width(10.dp))
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = t("Highest Commission App", "सबसे अधिक कमीशन ऐप"),
+          style =
+            MaterialTheme.typography.headlineSmall.copy(
+              fontWeight = FontWeight.Black,
+              fontSize = 22.sp,
+              lineHeight = 26.sp,
+            ),
+          color = Color.White,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = GlossRedCardBottom.copy(alpha = 0.90f),
+          border = BorderStroke(1.2.dp, RoyalGoldBorderBrush),
+        ) {
+          Text(
+            text = t("PNP PAY • VIP RATES", "PNP PAY • वीआईपी दरें"),
+            style =
+              MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.5.sp,
+              ),
+            color = RoyalGoldBright,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // Side-by-side Gold-bordered Metric Cards: USDT Price ₹114 & 5.2% INR Cashback
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+      val sideBySide = maxWidth >= 270.dp
+      if (sideBySide) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          GoldMetricHighlightCard(
+            title = t("USDT Price ₹$configuredUsdtRate", "USDT मूल्य ₹$configuredUsdtRate"),
+            headlineValue = "₹$configuredUsdtRate",
+            subtitle = t("USDT Rate", "USDT दर"),
+            modifier = Modifier.weight(1f),
+            iconContent = { GoldTetherEmblem(modifier = Modifier.size(42.dp)) },
+          )
+          GoldMetricHighlightCard(
+            title = t("$cashbackPercentLabel INR Cashback", "$cashbackPercentLabel INR कैशबैक"),
+            headlineValue = cashbackPercentLabel,
+            subtitle = t("INR Cashback", "INR कैशबैक"),
+            modifier = Modifier.weight(1f),
+            iconContent = { GoldGrowthCoinsEmblem(modifier = Modifier.size(42.dp)) },
+          )
+        }
+      } else {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          GoldMetricHighlightCard(
+            title = t("USDT Price ₹$configuredUsdtRate", "USDT मूल्य ₹$configuredUsdtRate"),
+            headlineValue = "₹$configuredUsdtRate",
+            subtitle = t("USDT Rate", "USDT दर"),
+            modifier = Modifier.fillMaxWidth(),
+            iconContent = { GoldTetherEmblem(modifier = Modifier.size(40.dp)) },
+          )
+          GoldMetricHighlightCard(
+            title = t("$cashbackPercentLabel INR Cashback", "$cashbackPercentLabel INR कैशबैक"),
+            headlineValue = cashbackPercentLabel,
+            subtitle = t("INR Cashback", "INR कैशबैक"),
+            modifier = Modifier.fillMaxWidth(),
+            iconContent = { GoldGrowthCoinsEmblem(modifier = Modifier.size(40.dp)) },
+          )
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    // USDT Deposit and Withdraw Banner
+    Surface(
+      shape = RoundedCornerShape(16.dp),
+      color = Color.Transparent,
+      border = BorderStroke(1.6.dp, RoyalGoldBorderBrush),
+      shadowElevation = 6.dp,
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Column(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .background(GlossyRedInnerCardBrush)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.Center,
+        ) {
+          Box(
+            modifier =
+              Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(TetherGreen)
+                .border(1.2.dp, RoyalGoldLight, CircleShape),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Default.CurrencyExchange,
+              contentDescription = null,
+              tint = Color.White,
+              modifier = Modifier.size(16.dp),
+            )
+          }
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = t("USDT Deposit and Withdraw", "USDT जमा और निकासी"),
+            style =
+              MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.ExtraBold,
+              ),
+            color = RoyalGoldLight,
+            textAlign = TextAlign.Center,
+          )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+          text = t("BSC (BEP20) • TRON (TRC20) • Instant Verification", "BSC (BEP20) • TRON (TRC20) • त्वरित सत्यापन"),
+          style = MaterialTheme.typography.labelSmall,
+          color = Color.White.copy(alpha = 0.88f),
+          textAlign = TextAlign.Center,
+        )
+      }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // 4-Column Feature Badges: Fast & Secure, Instant Processing, Best Commission, 24/7 Support
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalAlignment = Alignment.Top,
+    ) {
+      GoldFeatureMedallion(
+        icon = Icons.Default.Security,
+        label = t("Fast &\nSecure", "तेज़ और\nसुरक्षित"),
+        modifier = Modifier.weight(1f),
+      )
+      GoldFeatureMedallion(
+        icon = Icons.Default.Bolt,
+        label = t("Instant\nProcessing", "त्वरित\nप्रोसेसिंग"),
+        modifier = Modifier.weight(1f),
+      )
+      GoldFeatureMedallion(
+        icon = Icons.Default.Star,
+        label = t("Best\nCommission", "सर्वश्रेष्ठ\nकमीशन"),
+        modifier = Modifier.weight(1f),
+      )
+      GoldFeatureMedallion(
+        icon = Icons.Default.SupportAgent,
+        label = t("24/7\nSupport", "24/7\nसहायता"),
+        modifier = Modifier.weight(1f),
+      )
+    }
+
+    Spacer(modifier = Modifier.height(14.dp))
+
+    RoyalGoldCtaButton(
+      text = t("OK, GOT IT", "ठीक है, समझ गया"),
+      testTag = "popup_special_offer_ok_button",
+      onClick = onDismiss,
+    )
+
+    Spacer(modifier = Modifier.height(4.dp))
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Popup 2 – Security
+// ---------------------------------------------------------------------------
+@Composable
+fun SecurityPopupDialog(
+  onDismiss: () -> Unit,
+) {
+  GlossyRedGoldPopupShell(
+    rootTestTag = "popup_security",
+    badgeIcon = Icons.Default.VerifiedUser,
+    badgeLabel = t("SECURITY", "सुरक्षा"),
+    stepLabel = "2 / 3",
+    closeTestTag = "popup_security_close_button",
+    closeDescription = t("Close Security popup", "सुरक्षा पॉपअप बंद करें"),
+    onDismiss = onDismiss,
+  ) {
+    Spacer(modifier = Modifier.height(4.dp))
+
+    // Royal Gold + Crimson Security Shield & Lock Artwork
+    RoyalSecurityShieldArtwork(
+      modifier = Modifier.size(width = 180.dp, height = 96.dp)
+    )
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    // Headline Banner: Your Money Is 100% Secure
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = Color.Transparent,
+      border = BorderStroke(1.8.dp, RoyalGoldBorderBrush),
+      shadowElevation = 6.dp,
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Row(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .background(GlossyRedInnerCardBrush)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+      ) {
+        Icon(
+          imageVector = Icons.Default.VerifiedUser,
+          contentDescription = null,
+          tint = RoyalGoldBright,
+          modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text =
+            buildAnnotatedString {
+              withStyle(SpanStyle(color = Color.White)) {
+                append(t("Your Money Is ", "आपका पैसा "))
+              }
+              withStyle(SpanStyle(color = RoyalGoldBright)) {
+                append(t("100% Secure", "100% सुरक्षित है"))
+              }
+            },
+          style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+          textAlign = TextAlign.Center,
+        )
+      }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // Highlight Card: No Bank Account Freeze
+    Surface(
+      shape = RoundedCornerShape(18.dp),
+      color = Color.Transparent,
+      border = BorderStroke(1.8.dp, RoyalGoldBorderBrush),
+      shadowElevation = 6.dp,
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Row(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .background(
+              Brush.horizontalGradient(
+                listOf(GlossRedCardBottom, GlossRedTop.copy(alpha = 0.85f), GlossRedCardBottom)
+              )
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        RoyalGoldHundredSeal(modifier = Modifier.size(width = 72.dp, height = 70.dp))
+        Spacer(modifier = Modifier.width(12.dp))
+        Box(
+          modifier =
+            Modifier
+              .width(1.5.dp)
+              .height(50.dp)
+              .background(RoyalGoldRich.copy(alpha = 0.65f))
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(
+          modifier = Modifier.weight(1f),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Text(
+            text = t("No Bank Account Freeze", "कोई बैंक खाता फ्रीज़ नहीं"),
+            style =
+              MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Black,
+                fontSize = 18.sp,
+                lineHeight = 22.sp,
+              ),
+            color = RoyalGoldLight,
+            textAlign = TextAlign.Center,
+          )
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text = t("Verified payouts & clean P2P settlement", "सत्यापित पेआउट और सुरक्षित निपटान"),
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.90f),
+            textAlign = TextAlign.Center,
+          )
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // 3 Security Feature Pillars: Encrypted Sign-in, Verified Security, Smooth Transactions
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.Top,
+    ) {
+      GoldSecurityPillarCard(
+        icon = Icons.Default.Lock,
+        label = t("Encrypted\nSign-in", "एन्क्रिप्टेड\nसाइन-इन"),
+        modifier = Modifier.weight(1f),
+      )
+      GoldSecurityPillarCard(
+        icon = Icons.Default.VerifiedUser,
+        label = t("Verified\nSecurity", "सत्यापित\nसुरक्षा"),
+        modifier = Modifier.weight(1f),
+      )
+      GoldSecurityPillarCard(
+        icon = Icons.Default.Bolt,
+        label = t("Smooth\nTransactions", "सुगम\nलेनदेन"),
+        modifier = Modifier.weight(1f),
+      )
+    }
+
+    Spacer(modifier = Modifier.height(14.dp))
+
+    RoyalGoldCtaButton(
+      text = t("OK, GOT IT", "ठीक है, समझ गया"),
+      testTag = "popup_security_ok_button",
+      onClick = onDismiss,
+    )
+
+    Spacer(modifier = Modifier.height(4.dp))
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Popup 3 – Cashback
+// ---------------------------------------------------------------------------
+@Composable
+fun CashbackPopupDialog(
+  state: PnpUiState = PnpUiState(),
+  onDismiss: () -> Unit,
+  onClaimCashback: () -> Unit = onDismiss,
+) {
+  val configuredCashbackPercent =
+    state.cashbackOffers.firstOrNull()?.cashbackPercent ?: CASHBACK_RATE_PERCENT
+  val cashbackText = String.format(Locale.US, "%.1f%%", configuredCashbackPercent)
+
+  GlossyRedGoldPopupShell(
+    rootTestTag = "popup_cashback",
+    badgeIcon = Icons.Default.LocalOffer,
+    badgeLabel = t("CASHBACK", "कैशबैक"),
+    stepLabel = "3 / 3",
+    closeTestTag = "popup_cashback_close_button",
+    closeDescription = t("Close Cashback popup", "कैशबैक पॉपअप बंद करें"),
+    onDismiss = onDismiss,
+  ) {
+    Spacer(modifier = Modifier.height(6.dp))
+
+    // Golden Cashback Emblem + Headline
+    RoyalCashbackHeroEmblem(
+      cashbackText = cashbackText,
+      modifier = Modifier.size(width = 148.dp, height = 78.dp),
+    )
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    Text(
+      text = t("$cashbackText Cashback on Every Deposit", "हर जमा पर $cashbackText कैशबैक"),
+      style =
+        MaterialTheme.typography.headlineSmall.copy(
+          fontWeight = FontWeight.Black,
+          fontSize = 21.sp,
+          lineHeight = 25.sp,
+        ),
+      color = Color.White,
+      textAlign = TextAlign.Center,
+    )
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    // Fast Withdraw Highlight Pill
+    Surface(
+      shape = RoundedCornerShape(50),
+      color = GlossRedCardBottom.copy(alpha = 0.92f),
+      border = BorderStroke(1.4.dp, RoyalGoldBorderBrush),
+      shadowElevation = 4.dp,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Default.Bolt,
+          contentDescription = null,
+          tint = RoyalGoldBright,
+          modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+          text = t("Fast Withdraw", "तेज़ निकासी"),
+          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+          color = RoyalGoldLight,
+        )
+      }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // Payment Partners Card: Paytm Logo, PhonePe Logo, Google Pay Logo, Navi Logo
+    Surface(
+      shape = RoundedCornerShape(16.dp),
+      color = Color.Transparent,
+      border = BorderStroke(1.5.dp, RoyalGoldBorderBrush),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Column(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .background(GlossyRedInnerCardBrush)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Text(
+          text = t("SUPPORTED UPI PAYMENT APPS", "समर्थित UPI भुगतान ऐप्स"),
+          style =
+            MaterialTheme.typography.labelSmall.copy(
+              fontWeight = FontWeight.ExtraBold,
+              letterSpacing = 0.6.sp,
+              fontSize = 10.sp,
+            ),
+          color = RoyalGoldLight,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          PopupPaymentPartnerTile(
+            label = "Paytm",
+            testTag = "popup_cashback_logo_paytm",
+            modifier = Modifier.weight(1f),
+          ) {
+            PaytmBrandLogo(modifier = Modifier.size(34.dp))
+          }
+          PopupPaymentPartnerTile(
+            label = "PhonePe",
+            testTag = "popup_cashback_logo_phonepe",
+            modifier = Modifier.weight(1f),
+          ) {
+            PhonePeBrandLogo(modifier = Modifier.size(34.dp))
+          }
+          PopupPaymentPartnerTile(
+            label = "Google Pay",
+            testTag = "popup_cashback_logo_gpay",
+            modifier = Modifier.weight(1f),
+          ) {
+            GooglePayBrandLogo(modifier = Modifier.size(34.dp))
+          }
+          PopupPaymentPartnerTile(
+            label = "Navi",
+            testTag = "popup_cashback_logo_navi",
+            modifier = Modifier.weight(1f),
+          ) {
+            NaviBrandLogo(modifier = Modifier.size(34.dp))
+          }
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    // Cashback Terms & Conditions Card
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = Color.Transparent,
+      border = BorderStroke(1.2.dp, RoyalGoldRich.copy(alpha = 0.85f)),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Column(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .background(GlossRedCardBottom.copy(alpha = 0.88f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(
+            imageVector = Icons.Default.Description,
+            contentDescription = null,
+            tint = RoyalGoldBright,
+            modifier = Modifier.size(15.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = t("Cashback Terms & Conditions", "कैशबैक नियम और शर्तें"),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+            color = RoyalGoldLight,
+          )
+        }
+        Text(
+          text =
+            t(
+              "• $cashbackText cashback applies on eligible verified deposits.\n• Rewards credit automatically after payment confirmation.\n• Fast withdraw available on settled cashback balance.",
+              "• योग्य सत्यापित जमा पर $cashbackText कैशबैक लागू होता है।\n• भुगतान पुष्टि के बाद इनाम स्वतः क्रेडिट होता है।\n• निपटाए गए कैशबैक बैलेंस पर तेज़ निकासी उपलब्ध है।",
+            ),
+          style = MaterialTheme.typography.labelSmall.copy(lineHeight = 15.sp),
+          color = Color.White.copy(alpha = 0.90f),
+        )
+      }
+    }
+
+    Spacer(modifier = Modifier.height(14.dp))
+
+    // Primary Royal Gold CTA Button: Claim Cashback Now
+    RoyalGoldCtaButton(
+      text = t("Claim Cashback Now", "अभी कैशबैक क्लेम करें"),
+      testTag = "popup_cashback_claim_button",
+      onClick = onClaimCashback,
+    )
+
+    Spacer(modifier = Modifier.height(4.dp))
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Reusable Cards, Medallions & Authentic Payment Logos
+// ---------------------------------------------------------------------------
+@Composable
+private fun GoldMetricHighlightCard(
+  title: String,
+  headlineValue: String,
+  subtitle: String,
+  modifier: Modifier = Modifier,
+  iconContent: @Composable () -> Unit,
+) {
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = Color.Transparent,
+    border = BorderStroke(1.6.dp, RoyalGoldBorderBrush),
+    shadowElevation = 5.dp,
+    modifier = modifier,
+  ) {
+    Row(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .background(GlossyRedInnerCardBrush)
+          .padding(horizontal = 10.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      iconContent()
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = title,
+          style =
+            MaterialTheme.typography.labelSmall.copy(
+              fontWeight = FontWeight.ExtraBold,
+              fontSize = 9.5.sp,
+            ),
+          color = RoyalGoldLight,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = headlineValue,
+          style =
+            MaterialTheme.typography.headlineSmall.copy(
+              fontWeight = FontWeight.Black,
+              fontSize = 23.sp,
+            ),
+          color = Color.White,
+          maxLines = 1,
+        )
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+          color = RoyalGoldBright,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun GoldFeatureMedallion(
+  icon: ImageVector,
+  label: String,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier = modifier,
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Box(
+      modifier =
+        Modifier
+          .size(36.dp)
+          .shadow(4.dp, CircleShape, ambientColor = RoyalGoldBright, spotColor = RoyalGoldBright)
+          .clip(CircleShape)
+          .background(Brush.verticalGradient(listOf(GlossRedTop, GlossRedCardBottom)))
+          .border(1.5.dp, RoyalGoldBorderBrush, CircleShape),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = RoyalGoldLight,
+        modifier = Modifier.size(18.dp),
+      )
+    }
+    Spacer(modifier = Modifier.height(5.dp))
+    Text(
+      text = label,
+      style =
+        MaterialTheme.typography.labelSmall.copy(
+          fontWeight = FontWeight.Bold,
+          fontSize = 9.5.sp,
+          lineHeight = 11.5.sp,
+        ),
+      color = Color.White,
+      textAlign = TextAlign.Center,
+      maxLines = 2,
+    )
+  }
+}
+
+@Composable
+private fun GoldSecurityPillarCard(
+  icon: ImageVector,
+  label: String,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = Color.Transparent,
+    border = BorderStroke(1.2.dp, RoyalGoldRich.copy(alpha = 0.85f)),
+    modifier = modifier,
+  ) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .background(GlossRedCardBottom.copy(alpha = 0.86f))
+          .padding(horizontal = 6.dp, vertical = 10.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Box(
+        modifier =
+          Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(GlossRedBright, GlossRedDeep)))
+            .border(1.4.dp, RoyalGoldBorderBrush, CircleShape),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = RoyalGoldLight,
+          modifier = Modifier.size(18.dp),
+        )
+      }
+      Spacer(modifier = Modifier.height(6.dp))
+      Text(
+        text = label,
+        style =
+          MaterialTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.Bold,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+          ),
+        color = Color.White,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+      )
+    }
+  }
+}
+
+@Composable
+private fun PopupPaymentPartnerTile(
+  label: String,
+  testTag: String,
+  modifier: Modifier = Modifier,
+  logoContent: @Composable () -> Unit,
+) {
+  Column(
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(12.dp))
+        .background(Color.White.copy(alpha = 0.08f))
+        .border(1.dp, RoyalGoldRich.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+        .padding(vertical = 8.dp, horizontal = 4.dp)
+        .testTag(testTag),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Surface(
+      shape = CircleShape,
+      color = Color.White,
+      border = BorderStroke(1.4.dp, RoyalGoldBorderBrush),
+      shadowElevation = 3.dp,
+      modifier = Modifier.size(40.dp),
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        logoContent()
+      }
+    }
+    Spacer(modifier = Modifier.height(5.dp))
+    Text(
+      text = label,
+      style =
+        MaterialTheme.typography.labelSmall.copy(
+          fontWeight = FontWeight.Bold,
+          fontSize = 10.sp,
+        ),
+      color = Color.White,
+      textAlign = TextAlign.Center,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+@Composable
+private fun PaytmBrandLogo(modifier: Modifier = Modifier) {
+  Box(
+    modifier =
+      modifier
+        .clip(CircleShape)
+        .background(Color.White)
+        .semantics { contentDescription = "Paytm Logo" },
+    contentAlignment = Alignment.Center,
+  ) {
+    Text(
+      text =
+        buildAnnotatedString {
+          withStyle(SpanStyle(color = Color(0xFF002970), fontWeight = FontWeight.Black)) {
+            append("pay")
+          }
+          withStyle(SpanStyle(color = Color(0xFF00BAF2), fontWeight = FontWeight.Black)) {
+            append("tm")
+          }
+        },
+      fontSize = 8.5.sp,
+      maxLines = 1,
+    )
+  }
+}
+
+@Composable
+private fun PhonePeBrandLogo(modifier: Modifier = Modifier) {
+  Box(
+    modifier =
+      modifier
+        .clip(CircleShape)
+        .background(Color(0xFF5F259F))
+        .semantics { contentDescription = "PhonePe Logo" },
+    contentAlignment = Alignment.Center,
+  ) {
+    Text(
+      text = "पे",
+      color = Color.White,
+      fontWeight = FontWeight.ExtraBold,
+      fontSize = 16.sp,
+    )
+  }
+}
+
+@Composable
+private fun GooglePayBrandLogo(modifier: Modifier = Modifier) {
+  Canvas(
+    modifier =
+      modifier
+        .padding(4.dp)
+        .semantics { contentDescription = "Google Pay Logo" }
+  ) {
+    val w = size.width
+    val h = size.height
+    val stroke = w * 0.22f
+    drawArc(
+      color = Color(0xFF4285F4),
+      startAngle = -35f,
+      sweepAngle = 115f,
+      useCenter = false,
+      style = Stroke(width = stroke, cap = StrokeCap.Round),
+    )
+    drawArc(
+      color = Color(0xFF34A853),
+      startAngle = 80f,
+      sweepAngle = 95f,
+      useCenter = false,
+      style = Stroke(width = stroke, cap = StrokeCap.Round),
+    )
+    drawArc(
+      color = Color(0xFFFBBC05),
+      startAngle = 175f,
+      sweepAngle = 70f,
+      useCenter = false,
+      style = Stroke(width = stroke, cap = StrokeCap.Round),
+    )
+    drawArc(
+      color = Color(0xFFEA4335),
+      startAngle = 245f,
+      sweepAngle = 80f,
+      useCenter = false,
+      style = Stroke(width = stroke, cap = StrokeCap.Round),
+    )
+    drawLine(
+      color = Color(0xFF4285F4),
+      start = Offset(w * 0.52f, h * 0.50f),
+      end = Offset(w * 0.90f, h * 0.50f),
+      strokeWidth = stroke * 0.85f,
+      cap = StrokeCap.Round,
+    )
+  }
+}
+
+@Composable
+private fun NaviBrandLogo(modifier: Modifier = Modifier) {
+  Box(
+    modifier =
+      modifier
+        .clip(CircleShape)
+        .background(Color(0xFF1E293B))
+        .semantics { contentDescription = "Navi Logo" },
+    contentAlignment = Alignment.Center,
+  ) {
+    Text(
+      text = "N",
+      color = Color(0xFF22C55E),
+      fontWeight = FontWeight.Black,
+      fontSize = 17.sp,
+    )
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Custom Canvas Hero Emblems (Royal Gold + Glossy Red)
+// ---------------------------------------------------------------------------
+@Composable
+private fun RoyalTrophyArtwork(modifier: Modifier = Modifier) {
+  Box(modifier = modifier, contentAlignment = Alignment.Center) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val cx = size.width * 0.5f
+
+      // Golden pedestal
+      drawRoundRect(
+        brush = Brush.verticalGradient(listOf(RoyalGoldDark, GlossRedCardBottom)),
+        topLeft = Offset(size.width * 0.22f, size.height * 0.79f),
+        size = Size(size.width * 0.56f, size.height * 0.13f),
+        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+      )
+      drawRoundRect(
+        brush = RoyalGoldBorderBrush,
+        topLeft = Offset(size.width * 0.28f, size.height * 0.72f),
+        size = Size(size.width * 0.44f, size.height * 0.08f),
+        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+      )
+
+      // Handles
+      drawArc(
+        brush = RoyalGoldBorderBrush,
+        startAngle = 90f,
+        sweepAngle = 180f,
+        useCenter = false,
+        topLeft = Offset(size.width * 0.12f, size.height * 0.24f),
+        size = Size(size.width * 0.20f, size.height * 0.28f),
+        style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round),
+      )
+      drawArc(
+        brush = RoyalGoldBorderBrush,
+        startAngle = -90f,
+        sweepAngle = 180f,
+        useCenter = false,
+        topLeft = Offset(size.width * 0.68f, size.height * 0.24f),
+        size = Size(size.width * 0.20f, size.height * 0.28f),
+        style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round),
+      )
+
+      // Stem
+      drawRect(
+        brush = RoyalGoldBorderBrush,
+        topLeft = Offset(cx - 5.dp.toPx(), size.height * 0.59f),
+        size = Size(10.dp.toPx(), size.height * 0.14f),
+      )
+
+      // Glossy gold & crimson cup
+      val bowlPath =
+        Path().apply {
+          moveTo(size.width * 0.22f, size.height * 0.21f)
+          lineTo(size.width * 0.78f, size.height * 0.21f)
+          quadraticTo(size.width * 0.76f, size.height * 0.57f, cx, size.height * 0.63f)
+          quadraticTo(size.width * 0.24f, size.height * 0.57f, size.width * 0.22f, size.height * 0.21f)
+          close()
+        }
+      drawPath(
+        path = bowlPath,
+        brush = Brush.verticalGradient(listOf(RoyalGoldBright, RoyalGoldRich, GlossRedTop)),
+      )
+      drawPath(
+        path = bowlPath,
+        color = RoyalGoldLight,
+        style = Stroke(width = 1.8.dp.toPx()),
+      )
+
+      // Royal crown on top
+      val crownPath =
+        Path().apply {
+          moveTo(cx - 13.dp.toPx(), size.height * 0.18f)
+          lineTo(cx - 15.dp.toPx(), size.height * 0.07f)
+          lineTo(cx - 5.dp.toPx(), size.height * 0.13f)
+          lineTo(cx, size.height * 0.04f)
+          lineTo(cx + 5.dp.toPx(), size.height * 0.13f)
+          lineTo(cx + 15.dp.toPx(), size.height * 0.07f)
+          lineTo(cx + 13.dp.toPx(), size.height * 0.18f)
+          close()
+        }
+      drawPath(crownPath, brush = RoyalGoldBorderBrush)
+    }
+    Text(
+      text = "PNP\nPay",
+      style =
+        MaterialTheme.typography.labelMedium.copy(
+          fontWeight = FontWeight.Black,
+          fontStyle = FontStyle.Italic,
+          lineHeight = 12.sp,
+          fontSize = 11.5.sp,
+        ),
+      color = RoyalGoldTextDark,
+      textAlign = TextAlign.Center,
+      modifier = Modifier.padding(bottom = 12.dp),
+    )
+  }
+}
+
+@Composable
+private fun RoyalSecurityShieldArtwork(modifier: Modifier = Modifier) {
   Box(modifier = modifier, contentAlignment = Alignment.Center) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val cx = size.width * 0.48f
       val cy = size.height * 0.50f
 
-      // Radial golden glow halo
+      // Radial Royal Gold glow halo
       drawCircle(
         brush =
           Brush.radialGradient(
-            colors = listOf(GoldBright.copy(alpha = 0.55f), Color.Transparent),
+            colors = listOf(RoyalGoldBright.copy(alpha = 0.45f), Color.Transparent),
             center = Offset(cx, cy),
-            radius = size.height * 0.52f,
+            radius = size.height * 0.56f,
           ),
-        radius = size.height * 0.52f,
+        radius = size.height * 0.56f,
         center = Offset(cx, cy),
       )
 
-      // Golden orbital ring
+      // Royal Gold orbital ring
       drawOval(
-        brush = GoldRimBrush,
-        topLeft = Offset(size.width * 0.14f, size.height * 0.24f),
-        size = Size(size.width * 0.72f, size.height * 0.54f),
-        style = Stroke(width = 3.5.dp.toPx()),
+        brush = RoyalGoldBorderBrush,
+        topLeft = Offset(size.width * 0.12f, size.height * 0.22f),
+        size = Size(size.width * 0.76f, size.height * 0.56f),
+        style = Stroke(width = 3.dp.toPx()),
       )
 
-      // Twinkling stars
-      drawFourPointStar(Offset(size.width * 0.14f, size.height * 0.25f), 8.dp.toPx(), GoldLight)
-      drawFourPointStar(Offset(size.width * 0.84f, size.height * 0.28f), 7.dp.toPx(), GoldBright)
-      drawFourPointStar(Offset(size.width * 0.22f, size.height * 0.72f), 5.dp.toPx(), GoldLight)
-
-      // Shield path
-      val shieldW = size.height * 0.72f
+      // Shield body
+      val shieldW = size.height * 0.70f
       val shieldH = size.height * 0.80f
       val shieldTop = cy - shieldH * 0.50f
       val shieldPath =
@@ -942,61 +1471,60 @@ private fun SecurityShieldHeroArtwork(modifier: Modifier = Modifier) {
         }
       drawPath(
         path = shieldPath,
-        brush = Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF1D4ED8), Color(0xFF1E3A8A))),
+        brush = Brush.verticalGradient(listOf(GlossRedBright, GlossRedTop, GlossRedCardBottom)),
       )
       drawPath(
         path = shieldPath,
-        brush = GoldRimBrush,
-        style = Stroke(width = 4.dp.toPx(), join = StrokeJoin.Round),
+        brush = RoyalGoldBorderBrush,
+        style = Stroke(width = 3.8.dp.toPx(), join = StrokeJoin.Round),
       )
 
-      // White checkmark inside shield
+      // Crisp white checkmark
       val checkPath =
         Path().apply {
-          moveTo(cx - shieldW * 0.21f, cy - shieldH * 0.01f)
-          lineTo(cx - shieldW * 0.04f, cy + shieldH * 0.15f)
-          lineTo(cx + shieldW * 0.23f, cy - shieldH * 0.16f)
+          moveTo(cx - shieldW * 0.20f, cy - shieldH * 0.01f)
+          lineTo(cx - shieldW * 0.04f, cy + shieldH * 0.14f)
+          lineTo(cx + shieldW * 0.22f, cy - shieldH * 0.15f)
         }
       drawPath(
         path = checkPath,
         color = Color.White,
-        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
       )
 
-      // Gold padlock anchored on bottom-right of shield
+      // Royal Gold padlock anchored on bottom-right
       val lockX = cx + shieldW * 0.34f
-      val lockY = cy + shieldH * 0.14f
+      val lockY = cy + shieldH * 0.15f
       val lockW = shieldW * 0.44f
       val lockH = shieldH * 0.34f
       drawArc(
-        brush = GoldRimBrush,
+        brush = RoyalGoldBorderBrush,
         startAngle = 180f,
         sweepAngle = 180f,
         useCenter = false,
         topLeft = Offset(lockX - lockW * 0.28f, lockY - lockH * 0.62f),
         size = Size(lockW * 0.56f, lockH * 0.85f),
-        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
+        style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round),
       )
       drawRoundRect(
-        brush = Brush.verticalGradient(listOf(GoldLight, GoldBright, Color(0xFFD97706))),
+        brush = Brush.verticalGradient(listOf(RoyalGoldBright, RoyalGoldRich)),
         topLeft = Offset(lockX - lockW * 0.5f, lockY - lockH * 0.15f),
         size = Size(lockW, lockH),
         cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
       )
       drawRoundRect(
-        color = Color(0xFF92400E),
+        color = RoyalGoldLight,
         topLeft = Offset(lockX - lockW * 0.5f, lockY - lockH * 0.15f),
         size = Size(lockW, lockH),
         cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-        style = Stroke(width = 1.5.dp.toPx()),
+        style = Stroke(width = 1.4.dp.toPx()),
       )
-      // Keyhole
-      drawCircle(color = Color(0xFF451A03), radius = 3.dp.toPx(), center = Offset(lockX, lockY + lockH * 0.28f))
+      drawCircle(color = GlossRedCardBottom, radius = 2.6.dp.toPx(), center = Offset(lockX, lockY + lockH * 0.28f))
       drawLine(
-        color = Color(0xFF451A03),
+        color = GlossRedCardBottom,
         start = Offset(lockX, lockY + lockH * 0.30f),
         end = Offset(lockX, lockY + lockH * 0.56f),
-        strokeWidth = 2.6.dp.toPx(),
+        strokeWidth = 2.4.dp.toPx(),
         cap = StrokeCap.Round,
       )
     }
@@ -1004,7 +1532,7 @@ private fun SecurityShieldHeroArtwork(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SecurityHundredBadge(modifier: Modifier = Modifier) {
+private fun RoyalGoldHundredSeal(modifier: Modifier = Modifier) {
   Box(modifier = modifier, contentAlignment = Alignment.Center) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val cx = size.width * 0.5f
@@ -1018,12 +1546,12 @@ private fun SecurityHundredBadge(modifier: Modifier = Modifier) {
         }
       drawPath(
         path = path,
-        brush = Brush.verticalGradient(listOf(Color(0xFF1F1638), Color(0xFF090612))),
+        brush = Brush.verticalGradient(listOf(GlossRedCardTop, GlossRedCardBottom)),
       )
       drawPath(
         path = path,
-        brush = GoldRimBrush,
-        style = Stroke(width = 3.dp.toPx(), join = StrokeJoin.Round),
+        brush = RoyalGoldBorderBrush,
+        style = Stroke(width = 2.8.dp.toPx(), join = StrokeJoin.Round),
       )
     }
     Column(
@@ -1032,23 +1560,23 @@ private fun SecurityHundredBadge(modifier: Modifier = Modifier) {
     ) {
       Text(
         text = "100%",
-        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, fontSize = 18.sp),
-        color = GoldBright,
-        lineHeight = 19.sp,
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, fontSize = 17.sp),
+        color = RoyalGoldBright,
+        lineHeight = 18.sp,
       )
       Text(
         text = t("SECURE", "सुरक्षित"),
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = 10.sp),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = 9.5.sp),
         color = Color.White,
-        lineHeight = 11.sp,
+        lineHeight = 10.sp,
       )
       Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         repeat(3) {
           Icon(
             imageVector = Icons.Default.Star,
             contentDescription = null,
-            tint = GoldBright,
-            modifier = Modifier.size(10.dp),
+            tint = RoyalGoldBright,
+            modifier = Modifier.size(9.dp),
           )
         }
       }
@@ -1057,430 +1585,149 @@ private fun SecurityHundredBadge(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SecurityMiniFeature(
-  icon: ImageVector,
-  label: String,
+private fun RoyalCashbackHeroEmblem(
+  cashbackText: String,
   modifier: Modifier = Modifier,
 ) {
-  Column(
-    modifier = modifier.padding(horizontal = 4.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-  ) {
-    Box(
-      modifier =
-        Modifier
-          .size(34.dp)
-          .clip(CircleShape)
-          .background(
-            Brush.verticalGradient(listOf(RoyalPurpleBright, Color(0xFF4C1D95)))
-          )
-          .border(1.2.dp, GoldBright, CircleShape),
-      contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-        imageVector = icon,
-        contentDescription = null,
-        tint = Color.White,
-        modifier = Modifier.size(18.dp),
-      )
-    }
-    Spacer(modifier = Modifier.height(5.dp))
-    Text(
-      text = label,
-      style =
-        MaterialTheme.typography.labelSmall.copy(
-          fontWeight = FontWeight.Bold,
-          fontSize = 11.sp,
-          lineHeight = 13.sp,
-        ),
-      color = SecurityInk,
-      textAlign = TextAlign.Center,
-    )
-  }
-}
-
-@Composable
-private fun TrophyEmblemArtwork(modifier: Modifier = Modifier) {
   Box(modifier = modifier, contentAlignment = Alignment.Center) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val cx = size.width * 0.5f
-
-      // Pedestal
-      drawRoundRect(
-        brush = Brush.verticalGradient(listOf(Color(0xFF6B21A8), Color(0xFF2E1065))),
-        topLeft = Offset(size.width * 0.22f, size.height * 0.78f),
-        size = Size(size.width * 0.56f, size.height * 0.14f),
-        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+      val cy = size.height * 0.5f
+      drawCircle(
+        brush =
+          Brush.radialGradient(
+            colors = listOf(RoyalGoldBright.copy(alpha = 0.45f), Color.Transparent),
+            center = Offset(cx, cy),
+            radius = size.width * 0.45f,
+          ),
+        radius = size.width * 0.45f,
+        center = Offset(cx, cy),
       )
-      drawRoundRect(
-        brush = GoldRimBrush,
-        topLeft = Offset(size.width * 0.28f, size.height * 0.71f),
-        size = Size(size.width * 0.44f, size.height * 0.08f),
-        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+      drawCircle(
+        brush = Brush.verticalGradient(listOf(RoyalGoldBright, RoyalGoldRich, RoyalGoldDark)),
+        radius = size.height * 0.44f,
+        center = Offset(cx, cy),
       )
-
-      // Golden laurel leaves left & right
-      for (i in 0..4) {
-        val yOff = size.height * (0.28f + i * 0.09f)
-        drawOval(
-          brush = GoldRimBrush,
-          topLeft = Offset(size.width * 0.08f + i * 2.dp.toPx(), yOff),
-          size = Size(12.dp.toPx(), 6.dp.toPx()),
-        )
-        drawOval(
-          brush = GoldRimBrush,
-          topLeft = Offset(size.width * 0.80f - i * 2.dp.toPx(), yOff),
-          size = Size(12.dp.toPx(), 6.dp.toPx()),
-        )
-      }
-
-      // Trophy handles
-      drawArc(
-        brush = GoldRimBrush,
-        startAngle = 90f,
-        sweepAngle = 180f,
-        useCenter = false,
-        topLeft = Offset(size.width * 0.14f, size.height * 0.24f),
-        size = Size(size.width * 0.20f, size.height * 0.28f),
-        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
+      drawCircle(
+        color = RoyalGoldLight,
+        radius = size.height * 0.44f,
+        center = Offset(cx, cy),
+        style = Stroke(width = 2.4.dp.toPx()),
       )
-      drawArc(
-        brush = GoldRimBrush,
-        startAngle = -90f,
-        sweepAngle = 180f,
-        useCenter = false,
-        topLeft = Offset(size.width * 0.66f, size.height * 0.24f),
-        size = Size(size.width * 0.20f, size.height * 0.28f),
-        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
+      drawCircle(
+        color = GlossRedCardBottom,
+        radius = size.height * 0.35f,
+        center = Offset(cx, cy),
       )
-
-      // Trophy stem
-      drawRect(
-        brush = GoldRimBrush,
-        topLeft = Offset(cx - 6.dp.toPx(), size.height * 0.58f),
-        size = Size(12.dp.toPx(), size.height * 0.14f),
-      )
-
-      // Trophy bowl
-      val bowlPath =
-        Path().apply {
-          moveTo(size.width * 0.22f, size.height * 0.20f)
-          lineTo(size.width * 0.78f, size.height * 0.20f)
-          quadraticTo(size.width * 0.76f, size.height * 0.56f, cx, size.height * 0.62f)
-          quadraticTo(size.width * 0.24f, size.height * 0.56f, size.width * 0.22f, size.height * 0.20f)
-          close()
-        }
-      drawPath(
-        path = bowlPath,
-        brush = Brush.verticalGradient(listOf(GoldLight, GoldBright, Color(0xFFD97706))),
-      )
-      drawPath(
-        path = bowlPath,
-        color = Color(0xFF92400E),
-        style = Stroke(width = 1.5.dp.toPx()),
-      )
-
-      // Small gold crown on top
-      val crownPath =
-        Path().apply {
-          moveTo(cx - 14.dp.toPx(), size.height * 0.17f)
-          lineTo(cx - 16.dp.toPx(), size.height * 0.06f)
-          lineTo(cx - 6.dp.toPx(), size.height * 0.12f)
-          lineTo(cx, size.height * 0.03f)
-          lineTo(cx + 6.dp.toPx(), size.height * 0.12f)
-          lineTo(cx + 16.dp.toPx(), size.height * 0.06f)
-          lineTo(cx + 14.dp.toPx(), size.height * 0.17f)
-          close()
-        }
-      drawPath(crownPath, brush = GoldRimBrush)
     }
-    Text(
-      text = "PNP\nPay",
-      style =
-        MaterialTheme.typography.labelLarge.copy(
-          fontWeight = FontWeight.Black,
-          fontStyle = FontStyle.Italic,
-          lineHeight = 14.sp,
-          fontSize = 13.sp,
-        ),
-      color = Color(0xFF1E1B4B),
-      textAlign = TextAlign.Center,
-      modifier = Modifier.padding(bottom = 14.dp),
-    )
-  }
-}
-
-@Composable
-private fun NeonRateCard(
-  title: String,
-  value: String,
-  borderBrush: Brush,
-  bgBrush: Brush,
-  glowColor: Color,
-  modifier: Modifier = Modifier,
-  iconContent: @Composable () -> Unit,
-) {
-  Surface(
-    shape = RoundedCornerShape(16.dp),
-    color = Color.Transparent,
-    border = BorderStroke(1.8.dp, borderBrush),
-    shadowElevation = 4.dp,
-    modifier = modifier,
-  ) {
-    Row(
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .background(bgBrush)
-          .padding(horizontal = 10.dp, vertical = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      iconContent()
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = title,
-          style =
-            MaterialTheme.typography.labelSmall.copy(
-              fontWeight = FontWeight.ExtraBold,
-              fontSize = 10.sp,
-            ),
-          color = Color.White,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-          text = value,
-          style =
-            MaterialTheme.typography.headlineSmall.copy(
-              fontWeight = FontWeight.Black,
-              fontSize = 26.sp,
-            ),
-          color = GoldBright,
-          maxLines = 1,
-        )
-      }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+      Text(
+        text = cashbackText,
+        style =
+          MaterialTheme.typography.titleLarge.copy(
+            fontWeight = FontWeight.Black,
+            fontSize = 18.sp,
+          ),
+        color = RoyalGoldBright,
+      )
+      Text(
+        text = t("CASHBACK", "कैशबैक"),
+        style =
+          MaterialTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 8.sp,
+          ),
+        color = Color.White,
+      )
     }
   }
 }
 
 @Composable
-private fun TetherCoinIcon(modifier: Modifier = Modifier) {
+private fun GoldTetherEmblem(modifier: Modifier = Modifier) {
   Box(modifier = modifier, contentAlignment = Alignment.Center) {
     Canvas(modifier = Modifier.fillMaxSize()) {
-      val r = size.minDimension * 0.39f
-      val center = Offset(size.width * 0.5f, size.height * 0.58f)
+      val r = size.minDimension * 0.40f
+      val center = Offset(size.width * 0.5f, size.height * 0.56f)
       drawCircle(
         brush = Brush.verticalGradient(listOf(Color(0xFF34D399), TetherGreen, TetherGreenDark)),
         radius = r,
         center = center,
       )
       drawCircle(
-        color = Color.White,
+        brush = RoyalGoldBorderBrush,
         radius = r,
         center = center,
-        style = Stroke(width = 1.8.dp.toPx()),
+        style = Stroke(width = 2.dp.toPx()),
       )
-      // Tiny crown
       val crown =
         Path().apply {
-          moveTo(center.x - 9.dp.toPx(), center.y - r + 1.dp.toPx())
-          lineTo(center.x - 10.dp.toPx(), center.y - r - 7.dp.toPx())
-          lineTo(center.x - 4.dp.toPx(), center.y - r - 3.dp.toPx())
-          lineTo(center.x, center.y - r - 9.dp.toPx())
-          lineTo(center.x + 4.dp.toPx(), center.y - r - 3.dp.toPx())
-          lineTo(center.x + 10.dp.toPx(), center.y - r - 7.dp.toPx())
-          lineTo(center.x + 9.dp.toPx(), center.y - r + 1.dp.toPx())
+          moveTo(center.x - 8.dp.toPx(), center.y - r + 1.dp.toPx())
+          lineTo(center.x - 9.dp.toPx(), center.y - r - 6.dp.toPx())
+          lineTo(center.x - 3.dp.toPx(), center.y - r - 2.dp.toPx())
+          lineTo(center.x, center.y - r - 8.dp.toPx())
+          lineTo(center.x + 3.dp.toPx(), center.y - r - 2.dp.toPx())
+          lineTo(center.x + 9.dp.toPx(), center.y - r - 6.dp.toPx())
+          lineTo(center.x + 8.dp.toPx(), center.y - r + 1.dp.toPx())
           close()
         }
-      drawPath(crown, brush = GoldRimBrush)
+      drawPath(crown, brush = RoyalGoldBorderBrush)
     }
     Text(
       text = "₮",
       color = Color.White,
-      fontSize = 20.sp,
+      fontSize = 18.sp,
       fontWeight = FontWeight.ExtraBold,
-      modifier = Modifier.padding(top = 6.dp),
+      modifier = Modifier.padding(top = 5.dp),
     )
   }
 }
 
 @Composable
-private fun GrowthCoinsIcon(modifier: Modifier = Modifier) {
+private fun GoldGrowthCoinsEmblem(modifier: Modifier = Modifier) {
   Canvas(modifier = modifier) {
-    // Rising green arrow
     val arrow =
       Path().apply {
-        moveTo(size.width * 0.14f, size.height * 0.62f)
-        lineTo(size.width * 0.36f, size.height * 0.42f)
-        lineTo(size.width * 0.54f, size.height * 0.48f)
+        moveTo(size.width * 0.14f, size.height * 0.60f)
+        lineTo(size.width * 0.36f, size.height * 0.40f)
+        lineTo(size.width * 0.54f, size.height * 0.46f)
         lineTo(size.width * 0.84f, size.height * 0.18f)
       }
     drawPath(
       path = arrow,
-      color = Color(0xFF4ADE80),
-      style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+      color = RoyalGoldBright,
+      style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
-    // Arrow head
     drawLine(
-      color = Color(0xFF4ADE80),
+      color = RoyalGoldBright,
       start = Offset(size.width * 0.84f, size.height * 0.18f),
       end = Offset(size.width * 0.68f, size.height * 0.20f),
-      strokeWidth = 3.dp.toPx(),
+      strokeWidth = 2.8.dp.toPx(),
       cap = StrokeCap.Round,
     )
     drawLine(
-      color = Color(0xFF4ADE80),
+      color = RoyalGoldBright,
       start = Offset(size.width * 0.84f, size.height * 0.18f),
       end = Offset(size.width * 0.82f, size.height * 0.34f),
-      strokeWidth = 3.dp.toPx(),
+      strokeWidth = 2.8.dp.toPx(),
       cap = StrokeCap.Round,
     )
-    // Stacked gold coins
     repeat(3) { idx ->
       val topY = size.height * (0.76f - idx * 0.08f)
       drawOval(
-        brush = GoldRimBrush,
+        brush = RoyalGoldBorderBrush,
         topLeft = Offset(size.width * 0.18f, topY),
-        size = Size(size.width * 0.30f, 7.dp.toPx()),
+        size = Size(size.width * 0.30f, 6.5.dp.toPx()),
       )
     }
     repeat(4) { idx ->
       val topY = size.height * (0.78f - idx * 0.08f)
       drawOval(
-        brush = GoldRimBrush,
+        brush = RoyalGoldBorderBrush,
         topLeft = Offset(size.width * 0.52f, topY),
-        size = Size(size.width * 0.34f, 7.dp.toPx()),
+        size = Size(size.width * 0.34f, 6.5.dp.toPx()),
       )
     }
-  }
-}
-
-@Composable
-private fun UsdtServiceHighlight(
-  titleTop: String,
-  titleBottom: String,
-  subtitle: String,
-  accentRingColor: Color,
-  modifier: Modifier = Modifier,
-) {
-  Row(
-    modifier = modifier.padding(horizontal = 4.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Box(
-      modifier =
-        Modifier
-          .size(40.dp)
-          .clip(CircleShape)
-          .background(Color.White.copy(alpha = 0.12f))
-          .border(1.5.dp, accentRingColor, CircleShape),
-      contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-        imageVector = Icons.Default.AccountBalanceWallet,
-        contentDescription = null,
-        tint = Color.White,
-        modifier = Modifier.size(20.dp),
-      )
-      Box(
-        modifier =
-          Modifier
-            .align(Alignment.BottomEnd)
-            .size(16.dp)
-            .clip(CircleShape)
-            .background(TetherGreen)
-            .border(1.dp, Color.White, CircleShape),
-        contentAlignment = Alignment.Center,
-      ) {
-        Text("₮", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
-      }
-    }
-
-    Column(modifier = Modifier.weight(1f)) {
-      Text(
-        text = titleTop,
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
-        color = Color.White,
-        maxLines = 1,
-      )
-      Text(
-        text = titleBottom,
-        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, fontSize = 14.sp),
-        color = GoldBright,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Text(
-        text = subtitle,
-        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
-        color = Color.White.copy(alpha = 0.90f),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-    }
-  }
-}
-
-@Composable
-private fun CommissionBadgeItem(
-  icon: ImageVector,
-  label: String,
-  modifier: Modifier = Modifier,
-) {
-  Column(
-    modifier = modifier,
-    horizontalAlignment = Alignment.CenterHorizontally,
-  ) {
-    Box(
-      modifier =
-        Modifier
-          .size(34.dp)
-          .clip(CircleShape)
-          .background(Color(0xFF1F0A44))
-          .border(1.4.dp, GoldBright, CircleShape),
-      contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-        imageVector = icon,
-        contentDescription = null,
-        tint = GoldLight,
-        modifier = Modifier.size(18.dp),
-      )
-    }
-    Spacer(modifier = Modifier.height(4.dp))
-    Text(
-      text = label,
-      style =
-        MaterialTheme.typography.labelSmall.copy(
-          fontWeight = FontWeight.Bold,
-          fontSize = 9.5.sp,
-          lineHeight = 11.sp,
-        ),
-      color = Color.White,
-      textAlign = TextAlign.Center,
-      maxLines = 2,
-    )
-  }
-}
-
-@Composable
-private fun SmallGoldCoinDecoration(modifier: Modifier = Modifier) {
-  Box(
-    modifier =
-      modifier
-        .clip(CircleShape)
-        .background(Brush.radialGradient(listOf(GoldLight, GoldBright, Color(0xFFD97706))))
-        .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape),
-    contentAlignment = Alignment.Center,
-  ) {
-    Text(
-      text = "₮",
-      color = Color(0xFF78350F),
-      fontWeight = FontWeight.Black,
-      fontSize = 14.sp,
-    )
   }
 }
 
@@ -1502,6 +1749,9 @@ private fun DrawScope.drawFourPointStar(
   drawPath(path, color = color)
 }
 
+// ---------------------------------------------------------------------------
+// OrderScreen In-Order Security Reminder Dialog (Preserved)
+// ---------------------------------------------------------------------------
 @Composable
 fun YourMoneyIsSafeAlertDialog(
   onDismiss: () -> Unit,
@@ -1513,7 +1763,7 @@ fun YourMoneyIsSafeAlertDialog(
     Surface(
       shape = RoundedCornerShape(22.dp),
       color = Color.White,
-      border = BorderStroke(1.5.dp, Color(0xFFBFDBFE)),
+      border = BorderStroke(1.5.dp, RedBorder),
       shadowElevation = 14.dp,
       modifier =
         Modifier
@@ -1534,16 +1784,16 @@ fun YourMoneyIsSafeAlertDialog(
               .clip(CircleShape)
               .background(
                 Brush.verticalGradient(
-                  listOf(Color(0xFFDBEAFE), Color(0xFFEFF6FF))
+                  listOf(LightPink, LightRedBackground)
                 )
               )
-              .border(1.5.dp, Color(0xFF1565D8), CircleShape),
+              .border(1.5.dp, RedPremium, CircleShape),
           contentAlignment = Alignment.Center,
         ) {
           Icon(
             imageVector = Icons.Default.VerifiedUser,
             contentDescription = t("Your Money Is Safe", "आपका पैसा सुरक्षित है"),
-            tint = Color(0xFF1565D8),
+            tint = RedPremium,
             modifier = Modifier.size(32.dp),
           )
         }
@@ -1551,7 +1801,7 @@ fun YourMoneyIsSafeAlertDialog(
         Text(
           text = t("Your Money Is Safe", "आपका पैसा सुरक्षित है"),
           style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-          color = Color(0xFF0D47A1),
+          color = PrimaryTextDark,
           textAlign = TextAlign.Center,
         )
 
@@ -1562,7 +1812,7 @@ fun YourMoneyIsSafeAlertDialog(
               "आपकी धनराशि और लेनदेन रिकॉर्ड सुरक्षित हैं। कृपया अपने भुगतान विवरण सत्यापित करें और अपनी लेनदेन रसीद सुरक्षित रखें।",
             ),
           style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-          color = Color(0xFF334155),
+          color = SecondaryTextGray,
           textAlign = TextAlign.Center,
         )
 
@@ -1573,13 +1823,16 @@ fun YourMoneyIsSafeAlertDialog(
           shape = RoundedCornerShape(24.dp),
           colors =
             ButtonDefaults.buttonColors(
-              containerColor = Color(0xFF1565D8),
+              containerColor = Color.Transparent,
               contentColor = Color.White,
             ),
+          contentPadding = PaddingValues(0.dp),
           modifier =
             Modifier
               .fillMaxWidth()
               .heightIn(min = 48.dp)
+              .clip(RoundedCornerShape(24.dp))
+              .background(Brush.horizontalGradient(listOf(RedGradStart, RedGradEnd)))
               .testTag("popup_money_safe_ok_button"),
         ) {
           Text(
@@ -1591,4 +1844,3 @@ fun YourMoneyIsSafeAlertDialog(
     }
   }
 }
-

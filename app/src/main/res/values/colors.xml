@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="pnp_primary">#FF08BFAE</color>
-    <color name="pnp_primary_dark">#FF009E91</color>
-    <color name="pnp_primary_light">#FF55E6D9</color>
-    <color name="pnp_mint">#FFE6FFFB</color>
-    <color name="pnp_mint_light">#FFF3FFFD</color>
-    <color name="pnp_navy">#FF10264B</color>
-    <color name="pnp_border">#FFD9F5EF</color>
-    <color name="black">#FF000000</color>
+    <color name="pnp_primary">#FFFF0000</color>
+    <color name="pnp_primary_dark">#FF99001A</color>
+    <color name="pnp_primary_light">#FFFF3333</color>
+    <color name="pnp_mint">#FFFFE1E6</color>
+    <color name="pnp_mint_light">#FFFFF0F2</color>
+    <color name="pnp_navy">#FF080808</color>
+    <color name="pnp_border">#FFFF4D5A</color>
+    <color name="black">#FF080808</color>
     <color name="white">#FFFFFFFF</color>
 </resources>

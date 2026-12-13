@@ -96,8 +96,10 @@ import com.example.ui.i18n.localizedSubtitle
 import com.example.ui.i18n.localizedTag
 import com.example.ui.i18n.localizedTitle
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpError
+import com.example.ui.theme.RedBorder
 import com.example.ui.theme.TurqBackground
 import com.example.ui.theme.TurqBackgroundSecondary
 import com.example.ui.theme.TurqBannerCyan
@@ -605,8 +607,12 @@ fun HomeScreen(
             showProfilePhotoDialog = false
             onNavigate(PnpRoutes.ACCOUNT)
           },
-          border = BorderStroke(1.dp, TurqPrimary),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+          border = BorderStroke(1.2.dp, RedBorder),
+          colors =
+            ButtonDefaults.outlinedButtonColors(
+              containerColor = BlackCard,
+              contentColor = Color.White,
+            ),
         ) {
           Text(t("My Account", "मेरा खाता"))
         }

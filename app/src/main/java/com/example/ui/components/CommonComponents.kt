@@ -74,6 +74,8 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.localizeRuntimeMessage
 import com.example.ui.i18n.localizedLabel
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
+import com.example.ui.theme.BlackPremium
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpBackgroundSecondary
 import com.example.ui.theme.PnpCardWhite
@@ -82,7 +84,6 @@ import com.example.ui.theme.PnpErrorBg
 import com.example.ui.theme.PnpGreen
 import com.example.ui.theme.PnpGreenBorder
 import com.example.ui.theme.PnpGreenDark
-import com.example.ui.theme.PnpGreenLight
 import com.example.ui.theme.PnpGreenSoft
 import com.example.ui.theme.PnpPending
 import com.example.ui.theme.PnpPendingBg
@@ -90,13 +91,18 @@ import com.example.ui.theme.PnpSuccess
 import com.example.ui.theme.PnpSuccessBg
 import com.example.ui.theme.PnpTextPrimary
 import com.example.ui.theme.PnpTextSecondary
+import com.example.ui.theme.RedBorder
+import com.example.ui.theme.RedBright
+import com.example.ui.theme.RedDark
+import com.example.ui.theme.RedGradEnd
+import com.example.ui.theme.RedGradStart
+import com.example.ui.theme.RedPrimary
 import com.example.ui.theme.TurqBorder
 import com.example.ui.theme.TurqCardShadow
 import com.example.ui.theme.TurqCardWhite
 import com.example.ui.theme.TurqHeaderEnd
 import com.example.ui.theme.TurqHeaderStart
 import com.example.ui.theme.TurqIcon
-import com.example.ui.theme.TurqLight
 import com.example.ui.theme.TurqPending
 import com.example.ui.theme.TurqPendingBg
 import com.example.ui.theme.TurqPrimary
@@ -105,8 +111,6 @@ import com.example.ui.theme.TurqSuccess
 import com.example.ui.theme.TurqSuccessBg
 import com.example.ui.theme.TurqTextPrimary
 import com.example.ui.theme.TurqTextSecondary
-import com.example.ui.theme.TurqWalletEnd
-import com.example.ui.theme.TurqWalletStart
 
 object PnpRoutes {
   const val LOGIN = "login"
@@ -245,6 +249,13 @@ fun PnpTopBar(
           content = actions,
         )
       }
+      Box(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .height(1.5.dp)
+            .background(RedBright.copy(alpha = 0.75f))
+      )
     }
   }
 }
@@ -270,8 +281,8 @@ fun PnpCard(
           Modifier.shadow(
             elevation = 8.dp,
             shape = RoundedCornerShape(18.dp),
-            ambientColor = TurqCardShadow.copy(alpha = 0.28f),
-            spotColor = TurqCardShadow.copy(alpha = 0.28f),
+            ambientColor = TurqCardShadow.copy(alpha = 0.18f),
+            spotColor = TurqCardShadow.copy(alpha = 0.18f),
           )
         } else {
           Modifier
@@ -391,11 +402,11 @@ fun CopyableFieldRow(
         onCopied("$label copied")
       },
       shape = RoundedCornerShape(10.dp),
-      border = BorderStroke(1.dp, PnpGreen),
+      border = BorderStroke(1.dp, RedBorder),
       colors =
         ButtonDefaults.outlinedButtonColors(
-          containerColor = PnpCardWhite,
-          contentColor = PnpGreen,
+          containerColor = BlackCard,
+          contentColor = Color.White,
         ),
       modifier = Modifier.height(36.dp).testTag(testTag),
       contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
@@ -469,20 +480,21 @@ fun PnpBottomBar(
   currentRoute: String?,
   onNavigate: (String) -> Unit,
 ) {
+  val inactiveNavColor = Color(0xFFB8B8B8)
   Surface(
-    color = TurqCardWhite,
+    color = BlackPremium,
     shadowElevation = 0.dp,
     modifier =
       Modifier
         .fillMaxWidth()
         .shadow(
           elevation = 12.dp,
-          ambientColor = TurqCardShadow.copy(alpha = 0.30f),
-          spotColor = TurqCardShadow.copy(alpha = 0.30f),
+          ambientColor = RedPrimary.copy(alpha = 0.28f),
+          spotColor = RedPrimary.copy(alpha = 0.28f),
         ),
   ) {
     Column {
-      HorizontalDivider(color = TurqBorder)
+      HorizontalDivider(color = RedBorder.copy(alpha = 0.35f))
       Row(
         modifier =
           Modifier
@@ -517,16 +529,16 @@ fun PnpBottomBar(
                     .shadow(
                       elevation = 10.dp,
                       shape = CircleShape,
-                      ambientColor = TurqCardShadow.copy(alpha = 0.50f),
-                      spotColor = TurqCardShadow.copy(alpha = 0.50f),
+                      ambientColor = RedPrimary.copy(alpha = 0.55f),
+                      spotColor = RedPrimary.copy(alpha = 0.55f),
                     )
                     .clip(CircleShape)
                     .background(
-                      Brush.linearGradient(listOf(TurqWalletStart, TurqWalletEnd))
+                      Brush.linearGradient(listOf(RedGradStart, RedGradEnd))
                     )
                     .border(
                       width = if (isSelected) 2.5.dp else 1.5.dp,
-                      color = if (isSelected) TurqLight else Color.White,
+                      color = if (isSelected) Color.White else RedBorder,
                       shape = CircleShape,
                     ),
                 contentAlignment = Alignment.Center,
@@ -545,7 +557,7 @@ fun PnpBottomBar(
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.sp,
                   ),
-                color = if (isSelected) TurqPrimary else TurqTextPrimary,
+                color = if (isSelected) RedBright else Color.White,
                 maxLines = 1,
                 modifier = Modifier.offset(y = (-4).dp),
               )
@@ -566,14 +578,14 @@ fun PnpBottomBar(
                 modifier =
                   Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(if (isSelected) TurqSoft else Color.Transparent)
+                    .background(if (isSelected) RedDark.copy(alpha = 0.40f) else Color.Transparent)
                     .padding(horizontal = 12.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
               ) {
                 Icon(
                   imageVector = if (isSelected) tab.activeIcon else tab.inactiveIcon,
                   contentDescription = tabLabel,
-                  tint = if (isSelected) TurqPrimary else TurqTextPrimary,
+                  tint = if (isSelected) RedBright else inactiveNavColor,
                   modifier = Modifier.size(22.dp),
                 )
               }
@@ -585,7 +597,7 @@ fun PnpBottomBar(
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 10.sp,
                   ),
-                color = if (isSelected) TurqPrimary else TurqTextPrimary,
+                color = if (isSelected) Color.White else inactiveNavColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -602,9 +614,10 @@ fun PnpNavigationRail(
   currentRoute: String?,
   onNavigate: (String) -> Unit,
 ) {
+  val inactiveNavColor = Color(0xFFB8B8B8)
   NavigationRail(
-    containerColor = TurqCardWhite,
-    modifier = Modifier.border(1.dp, TurqBorder),
+    containerColor = BlackPremium,
+    modifier = Modifier.border(1.dp, RedBorder.copy(alpha = 0.35f)),
   ) {
     Spacer(modifier = Modifier.height(16.dp))
     mainTabs.forEach { tab ->
@@ -624,11 +637,11 @@ fun PnpNavigationRail(
         label = { Text(tabLabel, maxLines = 1) },
         colors =
           NavigationRailItemDefaults.colors(
-            selectedIconColor = TurqPrimary,
-            selectedTextColor = TurqPrimary,
-            unselectedIconColor = TurqTextPrimary,
-            unselectedTextColor = TurqTextPrimary,
-            indicatorColor = TurqSoft,
+            selectedIconColor = RedBright,
+            selectedTextColor = Color.White,
+            unselectedIconColor = inactiveNavColor,
+            unselectedTextColor = inactiveNavColor,
+            indicatorColor = RedDark.copy(alpha = 0.45f),
           ),
         modifier = Modifier.testTag(tab.tag),
       )
@@ -674,11 +687,11 @@ fun PnpConfirmDialog(
     dismissButton = {
       OutlinedButton(
         onClick = onDismiss,
-        border = BorderStroke(1.dp, accent),
+        border = BorderStroke(1.2.dp, RedBorder),
         colors =
           ButtonDefaults.outlinedButtonColors(
-            containerColor = cardBg,
-            contentColor = if (useTurquoiseTheme) TurqIcon else accent,
+            containerColor = BlackCard,
+            contentColor = Color.White,
           ),
         modifier = Modifier.testTag("dialog_cancel_button"),
       ) {

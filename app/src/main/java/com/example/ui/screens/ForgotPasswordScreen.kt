@@ -65,6 +65,8 @@ import com.example.ui.components.UsdtAbstractLogo
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.localizeRuntimeMessage
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
+import com.example.ui.theme.BlackPremium
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpCardWhite
 import com.example.ui.theme.PnpError
@@ -77,6 +79,9 @@ import com.example.ui.theme.PnpPending
 import com.example.ui.theme.PnpPendingBg
 import com.example.ui.theme.PnpTextPrimary
 import com.example.ui.theme.PnpTextSecondary
+import com.example.ui.theme.RedBorder
+import com.example.ui.theme.RedDark
+import com.example.ui.theme.WhiteText
 
 @Composable
 fun ForgotPasswordScreen(
@@ -166,7 +171,7 @@ fun ForgotPasswordScreen(
           modifier =
             Modifier
               .fillMaxWidth()
-              .background(Brush.linearGradient(listOf(PnpGreen, PnpGreenDark)))
+              .background(Brush.linearGradient(listOf(BlackPremium, RedDark)))
               .padding(horizontal = 16.dp, vertical = 18.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -430,11 +435,11 @@ fun ForgotPasswordScreen(
                   },
                   enabled = !state.otpSendingInProgress && !isRecoveryOtpCooldownActive,
                   shape = RoundedCornerShape(14.dp),
-                  border = BorderStroke(1.2.dp, PnpGreen),
+                  border = BorderStroke(1.2.dp, RedBorder),
                   colors =
                     ButtonDefaults.outlinedButtonColors(
-                      containerColor = PnpGreenSoft,
-                      contentColor = PnpGreenDark,
+                      containerColor = BlackCard,
+                      contentColor = WhiteText,
                     ),
                   contentPadding = PaddingValues(horizontal = 14.dp),
                   modifier = Modifier.height(54.dp).testTag("forgot_resend_otp_button"),

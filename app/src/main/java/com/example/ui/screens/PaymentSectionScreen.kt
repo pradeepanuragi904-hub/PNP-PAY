@@ -66,22 +66,22 @@ import com.example.ui.i18n.t
 import com.example.ui.theme.JetBrainsMono
 
 private val PayBgCream = Color(0xFFFFFFFF)
-private val PayOrangeStart = Color(0xFF0D47A1)
-private val PayOrangeEnd = Color(0xFF1D6CF6)
-private val PayOrangeActive = Color(0xFF1565D8)
-private val PayNoticeBg = Color(0xFFEFF6FF)
-private val PayNoticeText = Color(0xFF0F172A)
-private val PayTabInactive = Color(0xFFEFF6FF)
-private val PayTabInactiveText = Color(0xFF1E3A8A)
-private val PayRateBg = Color(0xFFDBEAFE)
-private val PayRateText = Color(0xFF0D47A1)
-private val PayRewardOrange = Color(0xFF1565D8)
+private val PayOrangeStart = Color(0xFF080808)
+private val PayOrangeEnd = Color(0xFF99001A)
+private val PayOrangeActive = Color(0xFFE60026)
+private val PayNoticeBg = Color(0xFFFFF0F2)
+private val PayNoticeText = Color(0xFF171717)
+private val PayTabInactive = Color(0xFFFFF0F2)
+private val PayTabInactiveText = Color(0xFF99001A)
+private val PayRateBg = Color(0xFFFFE1E6)
+private val PayRateText = Color(0xFF99001A)
+private val PayRewardOrange = Color(0xFFE60026)
 private val PayCashbackGreen = Color(0xFF16A34A)
-private val PayDividerOrange = Color(0xFF93C5FD)
-private val PayFinalBg = Color(0xFFEFF6FF)
-private val PaySummaryBg = Color(0xFFEFF6FF)
-private val PaySummaryHighlight = Color(0xFF1565D8)
-private val PayDarkInk = Color(0xFF0F172A)
+private val PayDividerOrange = Color(0xFFFF4D5A)
+private val PayFinalBg = Color(0xFFFFF0F2)
+private val PaySummaryBg = Color(0xFFFFF0F2)
+private val PaySummaryHighlight = Color(0xFFE60026)
+private val PayDarkInk = Color(0xFF171717)
 
 @Composable
 fun PaymentSectionScreen(
@@ -414,8 +414,8 @@ private fun PaymentSectionOrderCard(
     color = Color.White,
     shadowElevation = 3.dp,
     border =
-      if (isSelected) BorderStroke(1.5.dp, PayOrangeActive)
-      else BorderStroke(1.dp, Color(0xFFBFDBFE)),
+      if (isSelected) BorderStroke(1.5.dp, Color(0xFFFF0000))
+      else BorderStroke(1.dp, Color(0xFFFF4D5A)),
     modifier =
       Modifier
         .fillMaxWidth()
@@ -511,7 +511,7 @@ private fun PaymentSectionOrderCard(
               .fillMaxWidth()
               .heightIn(min = 48.dp)
               .clip(RoundedCornerShape(30.dp))
-              .background(Brush.horizontalGradient(listOf(Color(0xFF1565D8), Color(0xFF1D6CF6))))
+              .background(Brush.horizontalGradient(listOf(Color(0xFFFF3333), Color(0xFF990000))))
               .clickable(onClick = onReceive)
               .testTag("payment_receive_${order.id}"),
           contentAlignment = Alignment.Center,

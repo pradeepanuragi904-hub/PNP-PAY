@@ -93,21 +93,33 @@ import com.example.ui.components.formatCountdown
 import com.example.ui.components.formatInr
 import com.example.ui.i18n.localizedLabel
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
+import com.example.ui.theme.BlackPremium
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.LightPink
+import com.example.ui.theme.LightRedBackground
 import com.example.ui.theme.PnpCardWhite
 import com.example.ui.theme.PnpTextPrimary
 import com.example.ui.theme.PnpTextSecondary
+import com.example.ui.theme.PrimaryTextDark
+import com.example.ui.theme.RedBorder
+import com.example.ui.theme.RedBright
+import com.example.ui.theme.RedDark
+import com.example.ui.theme.RedPremium
+import com.example.ui.theme.SecondaryTextGray
+import com.example.ui.theme.WhiteBackground
+import com.example.ui.theme.WhiteText
 
-private val OrderPageBg = Color(0xFFFFFFFF)
-private val OrderMintBg = Color(0xFFEFF6FF)
-private val OrderEmerald = Color(0xFF1565D8)
-private val OrderEmeraldLabel = Color(0xFF0D47A1)
-private val OrderDivider = Color(0xFFBFDBFE)
+private val OrderPageBg = WhiteBackground
+private val OrderMintBg = LightRedBackground
+private val OrderEmerald = RedPremium
+private val OrderEmeraldLabel = RedDark
+private val OrderDivider = LightPink
 private val OrderNoticeOrange = Color(0xFFDB761E)
-private val OrderRedNote = Color(0xFFC0392B)
-private val OrderIfscBg = Color(0xFFFFF8DC)
-private val OrderIfscText = Color(0xFFB37A00)
-private val OrderMintPillBg = Color(0xFFDBEAFE)
+private val OrderRedNote = RedDark
+private val OrderIfscBg = LightRedBackground
+private val OrderIfscText = RedDark
+private val OrderMintPillBg = LightPink
 
 private val PRESET_UPI_APP_NAMES =
   listOf(
@@ -187,49 +199,61 @@ fun OrderScreen(
     }
 
   Column(modifier = Modifier.fillMaxSize().background(OrderPageBg)) {
-    // Clean Mint-White Order Header matching screenshot
+    // Premium Black -> Dark Red Order Header
     Surface(
-      color = Color.White,
+      color = Color.Transparent,
       shadowElevation = 2.dp,
       modifier = Modifier.fillMaxWidth(),
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+      Column(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .background(
+              androidx.compose.ui.graphics.Brush.horizontalGradient(
+                listOf(BlackPremium, RedDark),
+              )
+            )
       ) {
-        if (onBack != null) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          if (onBack != null) {
+            IconButton(
+              onClick = onBack,
+              modifier = Modifier.size(48.dp).testTag("back_button"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = t("Back", "वापस"),
+                tint = WhiteText,
+              )
+            }
+          } else {
+            Spacer(modifier = Modifier.width(8.dp))
+          }
+
+          Text(
+            text = t("Order", "ऑर्डर"),
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            color = WhiteText,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f),
+          )
+
           IconButton(
-            onClick = onBack,
-            modifier = Modifier.size(48.dp).testTag("back_button"),
+            onClick = { showMoneySafeAlert = true },
+            modifier = Modifier.size(48.dp).testTag("order_money_safe_button"),
           ) {
             Icon(
-              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-              contentDescription = t("Back", "वापस"),
-              tint = OrderEmerald,
+              imageVector = Icons.Default.VerifiedUser,
+              contentDescription = t("Your Money Is Safe", "आपका पैसा सुरक्षित है"),
+              tint = RedBright,
             )
           }
-        } else {
-          Spacer(modifier = Modifier.width(8.dp))
         }
-
-        Text(
-          text = t("Order", "ऑर्डर"),
-          style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-          color = OrderEmerald,
-          textAlign = TextAlign.Center,
-          modifier = Modifier.weight(1f),
-        )
-
-        IconButton(
-          onClick = { showMoneySafeAlert = true },
-          modifier = Modifier.size(48.dp).testTag("order_money_safe_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Default.VerifiedUser,
-            contentDescription = t("Your Money Is Safe", "आपका पैसा सुरक्षित है"),
-            tint = OrderEmerald,
-          )
-        }
+        Box(modifier = Modifier.fillMaxWidth().height(1.5.dp).background(RedBright.copy(alpha = 0.7f)))
       }
     }
 
@@ -327,7 +351,7 @@ fun OrderScreen(
                     withStyle(SpanStyle(color = OrderEmeraldLabel, fontWeight = FontWeight.ExtraBold)) {
                       append("INR ")
                     }
-                    withStyle(SpanStyle(color = Color(0xFF111827), fontWeight = FontWeight.ExtraBold)) {
+                    withStyle(SpanStyle(color = PrimaryTextDark, fontWeight = FontWeight.ExtraBold)) {
                       append(String.format("%,.2f", order.inrAmount))
                     }
                   },
@@ -341,7 +365,7 @@ fun OrderScreen(
               Surface(
                 shape = RoundedCornerShape(25.dp),
                 color = Color.White,
-                border = BorderStroke(1.dp, Color(0xFFDDDDDD)),
+                border = BorderStroke(1.dp, RedBorder.copy(alpha = 0.45f)),
               ) {
                 Text(
                   text =
@@ -355,7 +379,7 @@ fun OrderScreen(
                     fontFamily = JetBrainsMono,
                     fontWeight = FontWeight.Bold,
                   ),
-                  color = Color(0xFF333333),
+                  color = PrimaryTextDark,
                   modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
                 )
               }
@@ -458,7 +482,7 @@ fun OrderScreen(
                 Text(
                   text = t("Payout Wallet:", "भुगतान वॉलेट:"),
                   style = MaterialTheme.typography.bodyMedium,
-                  color = Color(0xFF738091),
+                  color = SecondaryTextGray,
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Row(
@@ -473,7 +497,7 @@ fun OrderScreen(
                         Modifier
                           .size(24.dp)
                           .clip(RoundedCornerShape(6.dp))
-                          .background(Color(0xFF1D4ED8)),
+                          .background(RedDark),
                       contentAlignment = Alignment.Center,
                     ) {
                       Text(
@@ -491,7 +515,7 @@ fun OrderScreen(
                         fontWeight = if (walletLabel.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
                         fontStyle = if (walletLabel.isBlank()) FontStyle.Italic else FontStyle.Normal,
                       ),
-                    color = if (walletLabel.isBlank()) Color(0xFFAAB3B8) else Color(0xFF202532),
+                    color = if (walletLabel.isBlank()) SecondaryTextGray else PrimaryTextDark,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -516,7 +540,7 @@ fun OrderScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     Surface(
                       shape = RoundedCornerShape(12.dp),
-                      color = Color(0xFFF1F5F9),
+                      color = LightRedBackground,
                       modifier = Modifier.testTag("order_payout_wallet_locked_badge"),
                     ) {
                       Row(
@@ -527,13 +551,13 @@ fun OrderScreen(
                         Icon(
                           imageVector = Icons.Default.Lock,
                           contentDescription = t("Payout wallet locked", "भुगतान वॉलेट लॉक"),
-                          tint = Color(0xFF64748B),
+                          tint = SecondaryTextGray,
                           modifier = Modifier.size(12.dp),
                         )
                         Text(
                           text = t("Locked", "लॉक"),
                           style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                          color = Color(0xFF64748B),
+                          color = SecondaryTextGray,
                         )
                       }
                     }
@@ -582,7 +606,7 @@ fun OrderScreen(
                 Text(
                   text = t("Status:", "स्थिति:"),
                   style = MaterialTheme.typography.bodyMedium,
-                  color = Color(0xFF738091),
+                  color = SecondaryTextGray,
                 )
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
@@ -618,7 +642,7 @@ fun OrderScreen(
                     Text(
                       text = t("Cancel", "रद्द करें"),
                       style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                      color = if (isClosedOrExpired) Color(0xFF9CA3AF) else OrderEmerald,
+                      color = if (isClosedOrExpired) Color(0xFF9CA3AF) else OrderEmeraldLabel,
                       modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
                     )
                   }
@@ -687,14 +711,14 @@ fun OrderScreen(
                 border =
                   BorderStroke(
                     1.5.dp,
-                    if (uploadEnabled) Color(0xFF1565D8) else Color(0xFFD1D5DB),
+                    if (uploadEnabled) RedBorder else Color(0xFFD1D5DB),
                   ),
                 colors =
                   ButtonDefaults.outlinedButtonColors(
-                    containerColor = Color.White,
-                    contentColor = OrderEmerald,
-                    disabledContainerColor = Color(0xFFF8FAFC),
-                    disabledContentColor = Color(0xFF94A3B8),
+                    containerColor = BlackCard,
+                    contentColor = WhiteText,
+                    disabledContainerColor = LightRedBackground,
+                    disabledContentColor = SecondaryTextGray,
                   ),
                 modifier =
                   Modifier
@@ -803,11 +827,11 @@ fun OrderScreen(
               OutlinedButton(
                 onClick = { showContinueDialog = true },
                 shape = RoundedCornerShape(30.dp),
-                border = BorderStroke(1.dp, OrderEmerald),
+                border = BorderStroke(1.2.dp, RedBorder),
                 colors =
                   ButtonDefaults.outlinedButtonColors(
-                    containerColor = Color.White,
-                    contentColor = OrderEmerald,
+                    containerColor = BlackCard,
+                    contentColor = WhiteText,
                   ),
                 modifier = Modifier.fillMaxWidth().height(46.dp).testTag("order_continue_button"),
               ) {
@@ -899,8 +923,8 @@ fun OrderScreen(
       dismissButton = {
         OutlinedButton(
           onClick = { showEditWalletDialog = false },
-          border = BorderStroke(1.dp, OrderEmerald),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = OrderEmerald),
+          border = BorderStroke(1.dp, RedBorder),
+          colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
         ) {
           Text(t("Cancel", "रद्द करें"))
         }
@@ -941,8 +965,8 @@ fun OrderScreen(
       dismissButton = {
         OutlinedButton(
           onClick = { showReceiptChooser = false },
-          border = BorderStroke(1.dp, OrderEmerald),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = OrderEmerald),
+          border = BorderStroke(1.dp, RedBorder),
+          colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
         ) {
           Text(t("Cancel", "रद्द करें"))
         }
@@ -1142,7 +1166,7 @@ private fun OrderBankSearchCard(
         if (matchingBanks.isEmpty()) {
           Surface(
             shape = RoundedCornerShape(12.dp),
-            color = Color(0xFFF8FAFC),
+            color = LightRedBackground,
             border = BorderStroke(1.dp, OrderDivider),
             modifier = Modifier.fillMaxWidth().testTag("order_bank_search_empty"),
           ) {
@@ -1242,7 +1266,7 @@ private fun OrderKeyValueCopyRow(
       Text(
         text = label,
         style = MaterialTheme.typography.bodyMedium,
-        color = Color(0xFF738091),
+        color = SecondaryTextGray,
       )
       Spacer(modifier = Modifier.width(8.dp))
       Row(
@@ -1258,7 +1282,7 @@ private fun OrderKeyValueCopyRow(
               fontWeight = if (value.isBlank()) FontWeight.Normal else FontWeight.Medium,
               fontStyle = if (value.isBlank()) FontStyle.Italic else FontStyle.Normal,
             ),
-          color = if (value.isBlank()) Color(0xFFAAB3B8) else Color(0xFF202532),
+          color = if (value.isBlank()) SecondaryTextGray else PrimaryTextDark,
           textAlign = TextAlign.End,
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,

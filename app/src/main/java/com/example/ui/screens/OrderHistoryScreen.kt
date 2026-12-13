@@ -98,11 +98,16 @@ import com.example.ui.theme.TurqWalletEnd
 import com.example.ui.theme.TurqWalletStart
 import java.io.File
 
-private val NoticeBg = Color(0xFFEAF4FF)
-private val NoticeBorder = Color(0xFF93C5FD)
-private val NoticeBluePill = Color(0xFF1D4ED8)
+import com.example.ui.theme.LightRedBackground
+import com.example.ui.theme.RedBorder
+import com.example.ui.theme.RedDark
+import com.example.ui.theme.RedPremium
+
+private val NoticeBg = LightRedBackground
+private val NoticeBorder = RedBorder
+private val NoticeBluePill = RedDark
 private val StatusYellowPill = Color(0xFFF97316)
-private val StatusReviewBlue = Color(0xFF1D6CF6)
+private val StatusReviewBlue = RedPremium
 private val StatusSuccessGreen = Color(0xFF16A34A)
 private val StatusFailedRed = Color(0xFFEF233C)
 

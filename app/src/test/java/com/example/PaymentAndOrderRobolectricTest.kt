@@ -30,8 +30,11 @@ import com.example.model.UserProfile
 import com.example.model.UserUsdtWallet
 import com.example.model.getPaymentSectionOrders
 import com.example.model.isValidUsdtWithdrawalAddress
-import com.example.ui.components.AccountSecurityPopupDialog
-import com.example.ui.components.HighestCommissionPopupDialog
+import com.example.ui.components.CashbackPopupDialog
+import com.example.ui.components.SecurityPopupDialog
+import com.example.ui.components.SpecialOfferPopupDialog
+import com.example.ui.components.StartupPopupStage
+import com.example.ui.components.advanceStartupPopup
 import com.example.ui.screens.MyAccountScreen
 import com.example.ui.screens.OrderScreen
 import com.example.ui.screens.PaymentSectionScreen
@@ -560,45 +563,80 @@ class PaymentAndOrderRobolectricTest {
 
   @Test
   fun startupPopups_displayRequiredDetailsAndDismissWithOkOrClose() {
+    var specialOfferDismissedCount = 0
     var securityDismissedCount = 0
-    var commissionDismissedCount = 0
-    var showSecurity by mutableStateOf(true)
+    var cashbackClaimedCount = 0
+    var stage by mutableStateOf(StartupPopupStage.SPECIAL_OFFER)
 
     composeTestRule.setContent {
       PnpPayTheme {
-        if (showSecurity) {
-          AccountSecurityPopupDialog(
-            onDismiss = {
-              securityDismissedCount += 1
-              showSecurity = false
-            },
-          )
-        } else {
-          HighestCommissionPopupDialog(
-            state = PnpUiState(),
-            onDismiss = { commissionDismissedCount += 1 },
-          )
+        when (stage) {
+          StartupPopupStage.SPECIAL_OFFER -> {
+            SpecialOfferPopupDialog(
+              state = PnpUiState(),
+              onDismiss = {
+                specialOfferDismissedCount += 1
+                stage = advanceStartupPopup(stage)
+              },
+            )
+          }
+          StartupPopupStage.SECURITY -> {
+            SecurityPopupDialog(
+              onDismiss = {
+                securityDismissedCount += 1
+                stage = advanceStartupPopup(stage)
+              },
+            )
+          }
+          StartupPopupStage.CASHBACK -> {
+            CashbackPopupDialog(
+              state = PnpUiState(),
+              onDismiss = { stage = advanceStartupPopup(stage) },
+              onClaimCashback = {
+                cashbackClaimedCount += 1
+                stage = StartupPopupStage.DISMISSED
+              },
+            )
+          }
+          StartupPopupStage.DISMISSED -> Unit
         }
       }
     }
 
+    // Popup 1 – Special Offer
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("popup_account_security").assertIsDisplayed()
-    composeTestRule.onNodeWithText("NO BANK ACCOUNT").assertIsDisplayed()
-    composeTestRule.onNodeWithText("FREEZE!").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("popup_special_offer").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Highest Commission App").assertIsDisplayed()
+    composeTestRule.onNodeWithText("₹114").assertIsDisplayed()
+    composeTestRule.onNodeWithText("5.2%").assertIsDisplayed()
+    composeTestRule.onNodeWithText("USDT Deposit and Withdraw").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("popup_special_offer_close_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("popup_special_offer_ok_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, specialOfferDismissedCount)
+
+    // Popup 2 – Security
+    composeTestRule.onNodeWithTag("popup_security").assertIsDisplayed()
+    composeTestRule.onNodeWithText("No Bank Account Freeze").assertIsDisplayed()
     composeTestRule.onNodeWithTag("popup_security_close_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("popup_security_ok_button").performClick()
     composeTestRule.waitForIdle()
     assertEquals(1, securityDismissedCount)
 
-    composeTestRule.onNodeWithTag("popup_highest_commission").assertIsDisplayed()
-    composeTestRule.onNodeWithText("HIGHEST").assertIsDisplayed()
-    composeTestRule.onNodeWithText("COMMISSION APP").assertIsDisplayed()
-    composeTestRule.onNodeWithText("₹114").assertIsDisplayed()
-    composeTestRule.onNodeWithText("5.2%").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("popup_commission_close_button").performClick()
+    // Popup 3 – Cashback
+    composeTestRule.onNodeWithTag("popup_cashback").assertIsDisplayed()
+    composeTestRule.onNodeWithText("5.2% Cashback on Every Deposit").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Fast Withdraw").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("popup_cashback_logo_paytm").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("popup_cashback_logo_phonepe").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("popup_cashback_logo_gpay").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("popup_cashback_logo_navi").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Cashback Terms & Conditions").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("popup_cashback_close_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("popup_cashback_claim_button").performClick()
     composeTestRule.waitForIdle()
-    assertEquals(1, commissionDismissedCount)
+    assertEquals(1, cashbackClaimedCount)
+    assertEquals(StartupPopupStage.DISMISSED, stage)
   }
 
   @Test

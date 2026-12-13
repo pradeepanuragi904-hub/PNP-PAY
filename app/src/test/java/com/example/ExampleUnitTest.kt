@@ -136,11 +136,13 @@ import com.example.model.validateWithdrawalRequest
 import com.example.ui.components.QrCodeEncoder
 import com.example.ui.components.StartupPopupStage
 import com.example.ui.components.advanceStartupPopup
+import com.example.ui.theme.BlackPremium
 import com.example.ui.theme.PnpBackground
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpGreen
 import com.example.ui.theme.PnpPending
 import com.example.ui.theme.PnpSuccess
+import com.example.ui.theme.RedDark
 import com.example.ui.theme.TurqBackground
 import com.example.ui.theme.TurqHeaderEnd
 import com.example.ui.theme.TurqHeaderStart
@@ -2679,15 +2681,15 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun blueWhiteThemeAndStatusColors_preserveBlueThemeAndGreenRedOrangeStatuses() {
+  fun redBlackWhiteThemeAndStatusColors_preserveRedThemeAndGreenRedOrangeStatuses() {
     assertEquals(androidx.compose.ui.graphics.Color.White, PnpBackground)
     assertEquals(androidx.compose.ui.graphics.Color.White, TurqBackground)
 
-    // Primary headers & buttons use Blue (blue channel dominates red & green)
-    assertTrue(PnpGreen.blue > PnpGreen.red && PnpGreen.blue > PnpGreen.green)
-    assertTrue(TurqPrimary.blue > TurqPrimary.red && TurqPrimary.blue > TurqPrimary.green)
-    assertTrue(TurqHeaderStart.blue > TurqHeaderStart.red && TurqHeaderStart.blue > TurqHeaderStart.green)
-    assertTrue(TurqHeaderEnd.blue > TurqHeaderEnd.red && TurqHeaderEnd.blue > TurqHeaderEnd.green)
+    // Primary buttons & headers use Red + Premium Black palette
+    assertTrue(PnpGreen.red > PnpGreen.green && PnpGreen.red > PnpGreen.blue)
+    assertTrue(TurqPrimary.red > TurqPrimary.green && TurqPrimary.red > TurqPrimary.blue)
+    assertEquals(BlackPremium, TurqHeaderStart)
+    assertEquals(RedDark, TurqHeaderEnd)
 
     // Status colors: SUCCESS = GREEN, FAILED = RED, PENDING = ORANGE
     assertEquals(androidx.compose.ui.graphics.Color(0xFF16A34A), PnpSuccess)
@@ -3424,9 +3426,11 @@ class ExampleUnitTest {
 
   @Test
   fun startupPopupStage_transitionsSequentiallyAndUsesConfiguredRates() {
-    var stage = StartupPopupStage.ACCOUNT_SECURITY
+    var stage = StartupPopupStage.SPECIAL_OFFER
     stage = advanceStartupPopup(stage)
-    assertEquals(StartupPopupStage.HIGHEST_COMMISSION, stage)
+    assertEquals(StartupPopupStage.SECURITY, stage)
+    stage = advanceStartupPopup(stage)
+    assertEquals(StartupPopupStage.CASHBACK, stage)
     stage = advanceStartupPopup(stage)
     assertEquals(StartupPopupStage.DISMISSED, stage)
     // Dismissed state remains terminal so popups do not stack or re-trigger

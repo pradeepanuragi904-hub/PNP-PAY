@@ -73,9 +73,11 @@ import com.example.ui.components.PnpRoutes
 import com.example.ui.components.PnpTopBar
 import com.example.ui.components.formatInr
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpWhite
+import com.example.ui.theme.RedBorder
 import com.example.ui.theme.TurqBackground
 import com.example.ui.theme.TurqBackgroundSecondary
 import com.example.ui.theme.TurqBorder
@@ -90,6 +92,7 @@ import com.example.ui.theme.TurqPrimary
 import com.example.ui.theme.TurqSoft
 import com.example.ui.theme.TurqTextPrimary
 import com.example.ui.theme.TurqTextSecondary
+import com.example.ui.theme.WhiteText
 
 @Composable
 fun StatisticsScreen(
@@ -324,7 +327,7 @@ fun StatisticsScreen(
               val top = size.height - barHeight
               val isBarSelected = index == safeIdx
               drawRoundRect(
-                color = if (isBarSelected) TurqPrimary else TurqLight,
+                color = if (isBarSelected) TurqPrimary else RedBorder.copy(alpha = 0.45f),
                 topLeft = Offset(left, top),
                 size = Size(barWidth, barHeight),
                 cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
@@ -871,8 +874,8 @@ fun StatisticsScreen(
         OutlinedButton(
           enabled = !isSubmittingRedeem,
           onClick = { confirmPoints = null },
-          border = BorderStroke(1.dp, TurqPrimary),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+          border = BorderStroke(1.dp, RedBorder),
+          colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
         ) {
           Text(t("Cancel", "रद्द करें"))
         }
@@ -956,8 +959,8 @@ fun StatisticsScreen(
         OutlinedButton(
           enabled = !isSubmittingCoinRedeem,
           onClick = { confirmCoins = null },
-          border = BorderStroke(1.dp, TurqPrimary),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+          border = BorderStroke(1.dp, RedBorder),
+          colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
         ) {
           Text(t("Cancel", "रद्द करें"))
         }
@@ -1016,10 +1019,11 @@ private fun RedeemPointsModalDialog(
                 pointsInput = maxPts.toString()
                 errorText = null
               },
-              border = BorderStroke(1.dp, TurqPrimary),
+              border = BorderStroke(1.dp, RedBorder),
+              colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             ) {
-              Text(t("Max", "अधिकतम"), style = MaterialTheme.typography.labelSmall, color = TurqPrimary)
+              Text(t("Max", "अधिकतम"), style = MaterialTheme.typography.labelSmall, color = WhiteText)
             }
           }
         }
@@ -1080,8 +1084,8 @@ private fun RedeemPointsModalDialog(
     dismissButton = {
       OutlinedButton(
         onClick = onDismiss,
-        border = BorderStroke(1.dp, TurqPrimary),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+        border = BorderStroke(1.dp, RedBorder),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
       ) {
         Text(t("Cancel", "रद्द करें"))
       }
@@ -1137,10 +1141,11 @@ private fun RedeemCoinsModalDialog(
                 coinsInput = maxCoins.toString()
                 errorText = null
               },
-              border = BorderStroke(1.dp, TurqPrimary),
+              border = BorderStroke(1.dp, RedBorder),
+              colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             ) {
-              Text(t("Max", "अधिकतम"), style = MaterialTheme.typography.labelSmall, color = TurqPrimary)
+              Text(t("Max", "अधिकतम"), style = MaterialTheme.typography.labelSmall, color = WhiteText)
             }
           }
         }
@@ -1200,8 +1205,8 @@ private fun RedeemCoinsModalDialog(
     dismissButton = {
       OutlinedButton(
         onClick = onDismiss,
-        border = BorderStroke(1.dp, TurqPrimary),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+        border = BorderStroke(1.dp, RedBorder),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
       ) {
         Text(t("Cancel", "रद्द करें"))
       }

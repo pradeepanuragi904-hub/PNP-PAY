@@ -60,7 +60,10 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.localizeRuntimeMessage
 import com.example.ui.i18n.localizedLabel
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
+import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpWhite
+import com.example.ui.theme.RedBorder
 import com.example.ui.theme.TurqBorder
 import com.example.ui.theme.TurqCardWhite
 import com.example.ui.theme.TurqDeep
@@ -102,6 +105,7 @@ fun IndianBankPickerDialog(
     Surface(
       shape = RoundedCornerShape(20.dp),
       color = Color.White,
+      border = BorderStroke(1.dp, TurqBorder),
       shadowElevation = 8.dp,
       modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 640.dp),
     ) {
@@ -228,8 +232,12 @@ fun IndianBankPickerDialog(
                 }
                 addBankError = null
               },
-              border = BorderStroke(1.dp, TurqPrimary),
-              colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqDeep),
+              border = BorderStroke(1.2.dp, RedBorder),
+              colors =
+                ButtonDefaults.outlinedButtonColors(
+                  containerColor = BlackCard,
+                  contentColor = Color.White,
+                ),
               modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_add_new_bank_toggle"),
             ) {
               Icon(Icons.Default.Add, contentDescription = t("Add New Bank", "नया बैंक जोड़ें"), modifier = Modifier.size(18.dp))
@@ -281,7 +289,7 @@ fun IndianBankPickerDialog(
                   }
                 }
                 addBankError?.let { err ->
-                  Text(text = localizeRuntimeMessage(err, LocalAppLanguage.current), style = MaterialTheme.typography.bodySmall, color = Color(0xFFB91C1C))
+                  Text(text = localizeRuntimeMessage(err, LocalAppLanguage.current), style = MaterialTheme.typography.bodySmall, color = PnpError)
                 }
                 Row(
                   modifier = Modifier.fillMaxWidth(),
@@ -289,6 +297,12 @@ fun IndianBankPickerDialog(
                 ) {
                   OutlinedButton(
                     onClick = { showAddBankForm = false },
+                    border = BorderStroke(1.2.dp, RedBorder),
+                    colors =
+                      ButtonDefaults.outlinedButtonColors(
+                        containerColor = BlackCard,
+                        contentColor = Color.White,
+                      ),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                   ) {
                     Text(t("Cancel", "रद्द करें"))

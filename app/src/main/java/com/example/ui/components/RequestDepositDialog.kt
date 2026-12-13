@@ -67,13 +67,17 @@ import com.example.model.MINIMUM_USDT_DEPOSIT_ERROR
 import com.example.model.convertInrToUsdt
 import com.example.model.convertUsdtToInr
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.LightPink
+import com.example.ui.theme.LightRedBackground
 import com.example.ui.theme.PnpError
+import com.example.ui.theme.RedBorder
+import com.example.ui.theme.RedGradEnd
+import com.example.ui.theme.RedGradStart
 import com.example.ui.theme.TurqBorder
 import com.example.ui.theme.TurqCardShadow
 import com.example.ui.theme.TurqCardWhite
-import com.example.ui.theme.TurqHeaderEnd
-import com.example.ui.theme.TurqHeaderStart
 import com.example.ui.theme.TurqIcon
 import com.example.ui.theme.TurqPrimary
 import com.example.ui.theme.TurqSoft
@@ -166,7 +170,7 @@ fun RequestDepositDialog(
               .clip(RoundedCornerShape(14.dp))
               .background(
                 Brush.horizontalGradient(
-                  listOf(Color(0xFFC8FAF0), Color(0xFFE7FDF9))
+                  listOf(LightPink, LightRedBackground)
                 )
               )
               .clickable(onClick = onOpenUsdtNetworks)
@@ -213,7 +217,7 @@ fun RequestDepositDialog(
           // INR Box (non-editable, navigates to PaymentSectionScreen)
           Surface(
             shape = RoundedCornerShape(12.dp),
-            color = Color(0xFFF3F8FF),
+            color = LightRedBackground,
             border =
               BorderStroke(
                 width = if (activeCurrency == CurrencyType.INR) 1.5.dp else 1.dp,
@@ -258,7 +262,7 @@ fun RequestDepositDialog(
           // USDT Box (non-editable, navigates to UsdtDepositScreen)
           Surface(
             shape = RoundedCornerShape(12.dp),
-            color = Color(0xFFF3F8FF),
+            color = LightRedBackground,
             border =
               BorderStroke(
                 width = if (activeCurrency == CurrencyType.USDT) 1.5.dp else 1.dp,
@@ -374,8 +378,12 @@ fun RequestDepositDialog(
           OutlinedButton(
             onClick = onDismiss,
             shape = RoundedCornerShape(50),
-            border = BorderStroke(1.2.dp, TurqPrimary),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+            border = BorderStroke(1.2.dp, RedBorder),
+            colors =
+              ButtonDefaults.outlinedButtonColors(
+                containerColor = BlackCard,
+                contentColor = Color.White,
+              ),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
           ) {
             Text(
@@ -403,7 +411,7 @@ fun RequestDepositDialog(
                   .fillMaxWidth()
                   .heightIn(min = 48.dp)
                   .clip(RoundedCornerShape(50))
-                  .background(Brush.horizontalGradient(listOf(TurqHeaderStart, TurqHeaderEnd))),
+                  .background(Brush.horizontalGradient(listOf(RedGradStart, RedGradEnd))),
               contentAlignment = Alignment.Center,
             ) {
               Text(
@@ -667,13 +675,13 @@ private fun DepositTealWalletIcon(modifier: Modifier = Modifier) {
     val w = size.width
     val h = size.height
     drawRoundRect(
-      brush = Brush.linearGradient(listOf(TurqHeaderStart, TurqHeaderEnd)),
+      brush = Brush.linearGradient(listOf(RedGradStart, RedGradEnd)),
       topLeft = Offset(w * 0.08f, h * 0.18f),
       size = Size(w * 0.84f, h * 0.68f),
       cornerRadius = CornerRadius(w * 0.18f, w * 0.18f),
     )
     drawRoundRect(
-      color = Color(0xFF0D47A1),
+      color = BlackCard,
       topLeft = Offset(w * 0.56f, h * 0.40f),
       size = Size(w * 0.36f, h * 0.24f),
       cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),

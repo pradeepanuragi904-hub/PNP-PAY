@@ -84,6 +84,7 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.localizeRuntimeMessage
 import com.example.ui.i18n.localizedLabel
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpErrorBg
@@ -92,11 +93,13 @@ import com.example.ui.theme.PnpPendingBg
 import com.example.ui.theme.PnpSuccess
 import com.example.ui.theme.PnpSuccessBg
 import com.example.ui.theme.PnpWhite
+import com.example.ui.theme.RedBorder
 import com.example.ui.theme.TurqBackground
 import com.example.ui.theme.TurqBackgroundSecondary
 import com.example.ui.theme.TurqBorder
 import com.example.ui.theme.TurqCardWhite
 import com.example.ui.theme.TurqDeep
+import com.example.ui.theme.WhiteText
 import com.example.ui.theme.TurqIcon
 import com.example.ui.theme.TurqPrimary
 import com.example.ui.theme.TurqSoft
@@ -1603,8 +1606,8 @@ private fun AdminReferralHistoryCard(
     Spacer(modifier = Modifier.height(8.dp))
     OutlinedButton(
       onClick = onOpenDetails,
-      border = BorderStroke(1.dp, TurqPrimary),
-      colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqDeep),
+      border = BorderStroke(1.dp, RedBorder),
+      colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
       modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_ref_hist_open_${referral.referralId}"),
     ) {
       Text(t("View Full Audit Details", "पूर्ण ऑडिट विवरण देखें"))

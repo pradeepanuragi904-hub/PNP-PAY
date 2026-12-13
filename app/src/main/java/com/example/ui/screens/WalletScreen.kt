@@ -102,9 +102,11 @@ import com.example.ui.i18n.localizeRuntimeMessage
 import com.example.ui.i18n.localizedLabel
 import com.example.ui.i18n.t
 import androidx.compose.ui.draw.shadow
+import com.example.ui.theme.BlackCard
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpErrorBg
+import com.example.ui.theme.RedBorder
 import com.example.ui.theme.TurqBackground
 import com.example.ui.theme.TurqBackgroundSecondary
 import com.example.ui.theme.TurqBorder
@@ -122,6 +124,7 @@ import com.example.ui.theme.TurqTextPrimary
 import com.example.ui.theme.TurqTextSecondary
 import com.example.ui.theme.TurqWalletEnd
 import com.example.ui.theme.TurqWalletStart
+import com.example.ui.theme.WhiteText
 
 private val PayoutAccentTurquoise = TurqIcon
 private val PayoutSoftBg = TurqSoft
@@ -875,8 +878,8 @@ fun WalletScreen(
           OutlinedButton(
             onClick = { activeModal = null },
             enabled = !modalLoading,
-            border = BorderStroke(1.dp, TurqPrimary),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+            border = BorderStroke(1.dp, RedBorder),
+            colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
             modifier = Modifier.heightIn(min = 48.dp),
           ) {
             Text(t("Cancel", "रद्द करें"))
@@ -1079,8 +1082,8 @@ fun WalletScreen(
           OutlinedButton(
             onClick = { activeModal = null },
             enabled = !modalLoading,
-            border = BorderStroke(1.dp, TurqPrimary),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+            border = BorderStroke(1.dp, RedBorder),
+            colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
             modifier = Modifier.heightIn(min = 48.dp),
           ) {
             Text(t("Cancel", "रद्द करें"))
@@ -1238,8 +1241,8 @@ fun WalletScreen(
           OutlinedButton(
             onClick = { activeModal = null },
             enabled = !modalLoading,
-            border = BorderStroke(1.dp, TurqPrimary),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+            border = BorderStroke(1.dp, RedBorder),
+            colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
             modifier = Modifier.heightIn(min = 48.dp),
           ) {
             Text(t("Cancel", "रद्द करें"))
@@ -1424,8 +1427,8 @@ private fun UpiProviderRow(
             if (!account.isVerified || expired) {
               OutlinedButton(
                 onClick = { onVerifyClick(account) },
-                border = BorderStroke(1.dp, TurqPrimary),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+                border = BorderStroke(1.dp, RedBorder),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 modifier = Modifier.heightIn(min = 34.dp).testTag("wallet_verify_upi_${account.id}"),
               ) {

@@ -40,11 +40,10 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.example.ui.i18n.t
-import com.example.ui.theme.TurqBorder
-import com.example.ui.theme.TurqCardWhite
-import com.example.ui.theme.TurqIcon
-import com.example.ui.theme.TurqPrimary
-import com.example.ui.theme.TurqTextPrimary
+import com.example.ui.theme.BlackCard
+import com.example.ui.theme.RedBorder
+import com.example.ui.theme.RedBright
+import androidx.compose.ui.graphics.Color
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -349,11 +348,11 @@ fun GoogleSignInButton(
     },
     enabled = !isLoading,
     shape = RoundedCornerShape(14.dp),
-    border = BorderStroke(1.2.dp, TurqBorder),
+    border = BorderStroke(1.2.dp, RedBorder),
     colors =
       ButtonDefaults.outlinedButtonColors(
-        containerColor = TurqCardWhite,
-        contentColor = TurqTextPrimary,
+        containerColor = BlackCard,
+        contentColor = Color.White,
       ),
     modifier = modifier.fillMaxWidth().height(50.dp).testTag("login_google_signin_button"),
   ) {
@@ -364,24 +363,25 @@ fun GoogleSignInButton(
       if (isLoading) {
         CircularProgressIndicator(
           modifier = Modifier.size(20.dp),
-          color = TurqPrimary,
+          color = RedBright,
           strokeWidth = 2.dp,
         )
         Text(
           text = t("Signing in with Google...", "Google से साइन इन हो रहा है..."),
           style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+          color = Color.White,
         )
       } else {
         Icon(
           imageVector = Icons.Default.AccountCircle,
           contentDescription = t("Google Sign-In", "Google साइन-इन"),
-          tint = TurqIcon,
+          tint = RedBright,
           modifier = Modifier.size(22.dp),
         )
         Text(
           text = t("Sign in with Google", "Google से साइन इन करें"),
           style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-          color = TurqTextPrimary,
+          color = Color.White,
         )
       }
     }

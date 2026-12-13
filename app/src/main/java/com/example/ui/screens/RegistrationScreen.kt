@@ -65,8 +65,10 @@ import com.example.ui.components.UsdtAbstractLogo
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.localizeRuntimeMessage
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpErrorBg
+import com.example.ui.theme.RedBorder
 import com.example.ui.theme.TurqBorder
 import com.example.ui.theme.TurqCardShadow
 import com.example.ui.theme.TurqCardWhite
@@ -79,6 +81,7 @@ import com.example.ui.theme.TurqPrimary
 import com.example.ui.theme.TurqSoft
 import com.example.ui.theme.TurqTextPrimary
 import com.example.ui.theme.TurqTextSecondary
+import com.example.ui.theme.WhiteText
 
 @Composable
 fun RegistrationScreen(
@@ -411,11 +414,11 @@ fun RegistrationScreen(
                   }
                 },
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.2.dp, TurqPrimary),
+                border = BorderStroke(1.2.dp, RedBorder),
                 colors =
                   ButtonDefaults.outlinedButtonColors(
-                    containerColor = TurqSoft,
-                    contentColor = TurqIcon,
+                    containerColor = BlackCard,
+                    contentColor = WhiteText,
                   ),
                 contentPadding = PaddingValues(horizontal = 14.dp),
                 modifier = Modifier.height(54.dp).testTag("register_send_otp_button"),

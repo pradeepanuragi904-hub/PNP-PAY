@@ -52,24 +52,24 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val SplashBgStart = Color(0xFFEAFFFD)
-private val SplashBgMid = Color(0xFFC9FFF7)
-private val SplashBgEnd = Color(0xFFF4FFFE)
+private val SplashBgStart = Color(0xFF080808)
+private val SplashBgMid = Color(0xFF330008)
+private val SplashBgEnd = Color(0xFF080808)
 
-private val SplashLogoGradStart = Color(0xFF18DDC7)
-private val SplashLogoGradEnd = Color(0xFF008F82)
-private val SplashLogoShadow = Color(0xFF00BEAA)
-private val SplashSymbolShadow = Color(0xFF00B4A0)
+private val SplashLogoGradStart = Color(0xFFFF3333)
+private val SplashLogoGradEnd = Color(0xFF990000)
+private val SplashLogoShadow = Color(0xFFFF3333)
+private val SplashSymbolShadow = Color(0xFFFF4D5A)
 
-private val SplashTextNavy = Color(0xFF102B4B)
-private val SplashTextTeal = Color(0xFF08BFAE)
+private val SplashTextWhite = Color(0xFFFFFFFF)
+private val SplashTextRed = Color(0xFFFF3333)
 
-private val SplashOrbitOneTop = Color(0xFF08CBB8)
-private val SplashOrbitOneBottom = Color(0xFF65E9DC)
-private val SplashOrbitTwoLeft = Color(0xFF50E1D3)
-private val SplashOrbitTwoRight = Color(0xFF00B9A7)
+private val SplashOrbitOneTop = Color(0xFFFF3333)
+private val SplashOrbitOneBottom = Color(0xFFFF4D5A)
+private val SplashOrbitTwoLeft = Color(0xFFFF0000)
+private val SplashOrbitTwoRight = Color(0xFF99001A)
 
-private val SplashBubbleColor = Color(0xFF08CBB8)
+private val SplashBubbleColor = Color(0xFFFF3333)
 
 @Composable
 fun LaunchSplashOverlay(
@@ -317,7 +317,7 @@ fun LaunchSplashOverlay(
       )
     }
 
-    // Launch Logo Card: 155.dp x 155.dp, radius 32.dp, white bg, soft teal border, logoOpen animation
+    // Launch Logo Card: 155.dp x 155.dp, radius 32.dp, Card Black bg, bright red border, logoOpen animation
     Column(
       modifier =
         Modifier
@@ -328,12 +328,12 @@ fun LaunchSplashOverlay(
           }
           .size(155.dp)
           .clip(RoundedCornerShape(32.dp))
-          .background(Color.White)
-          .border(1.5.dp, SplashLogoShadow.copy(alpha = 0.22f), RoundedCornerShape(32.dp)),
+          .background(Color(0xFF171717))
+          .border(1.8.dp, SplashLogoShadow.copy(alpha = 0.65f), RoundedCornerShape(32.dp)),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.Center,
     ) {
-      // Logo Symbol: 85.dp x 85.dp, radius 23.dp, gradient #18ddc7 -> #008f82
+      // Logo Symbol: 85.dp x 85.dp, radius 23.dp, Red gradient #FF3333 -> #990000
       Box(
         modifier =
           Modifier
@@ -344,7 +344,7 @@ fun LaunchSplashOverlay(
                 colors = listOf(SplashLogoGradStart, SplashLogoGradEnd),
               )
             )
-            .border(1.dp, SplashSymbolShadow.copy(alpha = 0.25f), RoundedCornerShape(23.dp)),
+            .border(1.dp, SplashSymbolShadow.copy(alpha = 0.45f), RoundedCornerShape(23.dp)),
         contentAlignment = Alignment.Center,
       ) {
         Text(
@@ -362,10 +362,10 @@ fun LaunchSplashOverlay(
       Text(
         text =
           buildAnnotatedString {
-            withStyle(SpanStyle(color = SplashTextNavy)) {
+            withStyle(SpanStyle(color = SplashTextWhite)) {
               append("PNP ")
             }
-            withStyle(SpanStyle(color = SplashTextTeal)) {
+            withStyle(SpanStyle(color = SplashTextRed)) {
               append("Pay")
             }
           },

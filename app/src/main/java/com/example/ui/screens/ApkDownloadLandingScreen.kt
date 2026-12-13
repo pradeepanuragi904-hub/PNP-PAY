@@ -78,23 +78,21 @@ import com.example.BuildConfig
 import com.example.model.CASHBACK_RATE_PERCENT
 import com.example.model.PnpUiState
 import com.example.model.USDT_TO_INR_RATE
+import com.example.ui.theme.BlackCard
+import com.example.ui.theme.BlackPremium
+import com.example.ui.theme.LightPink
+import com.example.ui.theme.RedBorder
+import com.example.ui.theme.RedBright
+import com.example.ui.theme.RedDark
+import com.example.ui.theme.RedGradEnd
+import com.example.ui.theme.RedGradStart
+import com.example.ui.theme.RedPremium
 import java.util.Locale
 
-private val NavyMidnight = Color(0xFF030B1E)
-private val NavyDeep = Color(0xFF071638)
-private val RoyalBlueMid = Color(0xFF0E2C75)
-private val RoyalBlueBright = Color(0xFF2563EB)
-private val CyanGlow = Color(0xFF38BDF8)
-
-private val GoldShimmer = Color(0xFFFFF5B8)
-private val GoldVibrant = Color(0xFFFACC15)
-private val GoldAmber = Color(0xFFEAB308)
-private val GoldBronze = Color(0xFFB45309)
-
-private val GoldRim =
-  Brush.linearGradient(listOf(GoldShimmer, GoldVibrant, GoldAmber, GoldBronze))
-private val GoldButtonBrush =
-  Brush.verticalGradient(listOf(GoldShimmer, GoldVibrant, Color(0xFFF59E0B), GoldAmber))
+private val RedRim =
+  Brush.linearGradient(listOf(LightPink, RedBright, RedPremium, RedGradEnd))
+private val RedButtonBrush =
+  Brush.verticalGradient(listOf(RedGradStart, RedPremium, RedGradEnd))
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -117,20 +115,20 @@ fun ApkDownloadLandingScreen(
         .fillMaxSize()
         .background(
           Brush.verticalGradient(
-            0.0f to NavyMidnight,
-            0.28f to NavyDeep,
-            0.62f to Color(0xFF0A215A),
-            1.0f to NavyMidnight,
+            0.0f to BlackPremium,
+            0.28f to BlackCard,
+            0.62f to Color(0xFF330009),
+            1.0f to BlackPremium,
           )
         )
         .testTag("apk_download_landing_screen"),
   ) {
-    // Subtle glowing royal-blue background flares & horizon skyline accents
+    // Subtle glowing red background flares & horizon accents
     Canvas(modifier = Modifier.fillMaxSize()) {
       drawCircle(
         brush =
           Brush.radialGradient(
-            colors = listOf(RoyalBlueBright.copy(alpha = 0.28f), Color.Transparent),
+            colors = listOf(RedPremium.copy(alpha = 0.28f), Color.Transparent),
             center = Offset(size.width * 0.78f, size.height * 0.22f),
             radius = size.width * 0.55f,
           ),
@@ -140,7 +138,7 @@ fun ApkDownloadLandingScreen(
       drawCircle(
         brush =
           Brush.radialGradient(
-            colors = listOf(CyanGlow.copy(alpha = 0.16f), Color.Transparent),
+            colors = listOf(RedBright.copy(alpha = 0.16f), Color.Transparent),
             center = Offset(size.width * 0.22f, size.height * 0.58f),
             radius = size.width * 0.50f,
           ),
@@ -148,7 +146,7 @@ fun ApkDownloadLandingScreen(
         center = Offset(size.width * 0.22f, size.height * 0.58f),
       )
       drawLine(
-        brush = Brush.horizontalGradient(listOf(Color.Transparent, GoldVibrant.copy(alpha = 0.45f), Color.Transparent)),
+        brush = Brush.horizontalGradient(listOf(Color.Transparent, RedBright.copy(alpha = 0.45f), Color.Transparent)),
         start = Offset(0f, size.height * 0.44f),
         end = Offset(size.width, size.height * 0.44f),
         strokeWidth = 1.5.dp.toPx(),
@@ -243,7 +241,7 @@ fun ApkDownloadLandingScreen(
               Modifier
                 .weight(1f)
                 .height(1.5.dp)
-                .background(Brush.horizontalGradient(listOf(Color.Transparent, GoldVibrant)))
+                .background(Brush.horizontalGradient(listOf(Color.Transparent, RedBright)))
           )
           Spacer(modifier = Modifier.width(8.dp))
           Text(
@@ -253,7 +251,7 @@ fun ApkDownloadLandingScreen(
                 fontWeight = FontWeight.ExtraBold,
                 fontStyle = FontStyle.Italic,
               ),
-            color = GoldShimmer,
+            color = LightPink,
           )
           Spacer(modifier = Modifier.width(8.dp))
           Box(
@@ -261,7 +259,7 @@ fun ApkDownloadLandingScreen(
               Modifier
                 .weight(1f)
                 .height(1.5.dp)
-                .background(Brush.horizontalGradient(listOf(GoldVibrant, Color.Transparent)))
+                .background(Brush.horizontalGradient(listOf(RedBright, Color.Transparent)))
           )
         }
 
@@ -303,11 +301,11 @@ fun ApkDownloadLandingScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Recharge Rebate Banner + Large Golden DOWNLOAD APK CTA
+        // Recharge Rebate Banner + Large Red DOWNLOAD APK CTA
         Surface(
           shape = RoundedCornerShape(18.dp),
           color = Color.Transparent,
-          border = BorderStroke(1.5.dp, GoldRim),
+          border = BorderStroke(1.5.dp, RedRim),
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(
@@ -315,7 +313,7 @@ fun ApkDownloadLandingScreen(
               Modifier
                 .fillMaxWidth()
                 .background(
-                  Brush.verticalGradient(listOf(Color(0xFF0A2056), Color(0xFF061335)))
+                  Brush.verticalGradient(listOf(BlackCard, Color(0xFF2B0007)))
                 )
                 .padding(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -331,14 +329,14 @@ fun ApkDownloadLandingScreen(
                   Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Brush.verticalGradient(listOf(RoyalBlueBright, RoyalBlueMid)))
-                    .border(1.2.dp, GoldVibrant, RoundedCornerShape(12.dp)),
+                    .background(Brush.verticalGradient(listOf(RedGradStart, RedGradEnd)))
+                    .border(1.2.dp, LightPink, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center,
               ) {
                 Icon(
                   imageVector = Icons.Default.CardGiftcard,
                   contentDescription = "Recharge Rebate",
-                  tint = GoldVibrant,
+                  tint = Color.White,
                   modifier = Modifier.size(26.dp),
                 )
               }
@@ -354,11 +352,11 @@ fun ApkDownloadLandingScreen(
                         fontWeight = FontWeight.Black,
                         fontStyle = FontStyle.Italic,
                       ),
-                    color = GoldShimmer,
+                    color = Color.White,
                   )
                   Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = Color(0xFFDC2626),
+                    color = RedPremium,
                   ) {
                     Text(
                       text = "100% VERIFIED",
@@ -380,14 +378,14 @@ fun ApkDownloadLandingScreen(
               }
             }
 
-            // Large Golden DOWNLOAD APK Button
+            // Large Red Gradient DOWNLOAD APK Button
             Button(
               onClick = onDownloadApk,
               shape = RoundedCornerShape(50),
               colors =
                 ButtonDefaults.buttonColors(
                   containerColor = Color.Transparent,
-                  contentColor = NavyMidnight,
+                  contentColor = Color.White,
                 ),
               contentPadding = PaddingValues(0.dp),
               modifier =
@@ -395,8 +393,8 @@ fun ApkDownloadLandingScreen(
                   .fillMaxWidth()
                   .heightIn(min = 56.dp)
                   .clip(RoundedCornerShape(50))
-                  .border(2.dp, GoldShimmer, RoundedCornerShape(50))
-                  .background(GoldButtonBrush)
+                  .border(2.dp, LightPink, RoundedCornerShape(50))
+                  .background(RedButtonBrush)
                   .testTag("apk_download_cta_button"),
             ) {
               Row(
@@ -407,7 +405,7 @@ fun ApkDownloadLandingScreen(
                 Icon(
                   imageVector = Icons.Default.Download,
                   contentDescription = "Download APK",
-                  tint = NavyMidnight,
+                  tint = Color.White,
                   modifier = Modifier.size(24.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -418,13 +416,13 @@ fun ApkDownloadLandingScreen(
                       fontWeight = FontWeight.Black,
                       letterSpacing = 0.6.sp,
                     ),
-                  color = NavyMidnight,
+                  color = Color.White,
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(
                   imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                   contentDescription = null,
-                  tint = NavyMidnight,
+                  tint = Color.White,
                   modifier = Modifier.size(24.dp),
                 )
               }
@@ -433,7 +431,7 @@ fun ApkDownloadLandingScreen(
             Text(
               text = "Latest Version : v${BuildConfig.VERSION_NAME}  |  Signed Official Release APK",
               style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-              color = GoldShimmer.copy(alpha = 0.9f),
+              color = LightPink,
               textAlign = TextAlign.Center,
             )
           }
@@ -444,8 +442,8 @@ fun ApkDownloadLandingScreen(
         // Bottom Trust Bar
         Surface(
           shape = RoundedCornerShape(14.dp),
-          color = Color(0xFF071638),
-          border = BorderStroke(1.dp, GoldVibrant.copy(alpha = 0.55f)),
+          color = BlackCard,
+          border = BorderStroke(1.dp, RedBorder.copy(alpha = 0.65f)),
           modifier = Modifier.fillMaxWidth(),
         ) {
           Row(
@@ -453,9 +451,9 @@ fun ApkDownloadLandingScreen(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            TrustPill(Icons.Default.Security, "100% Secure\n& Reliable", Color(0xFF4ADE80), Modifier.weight(1f))
-            TrustPill(Icons.Default.RocketLaunch, "Fast & Stable\nPerformance", CyanGlow, Modifier.weight(1f))
-            TrustPill(Icons.Default.Public, "Official\nPlatform", GoldVibrant, Modifier.weight(1f))
+            TrustPill(Icons.Default.Security, "100% Secure\n& Reliable", Color(0xFF16A34A), Modifier.weight(1f))
+            TrustPill(Icons.Default.RocketLaunch, "Fast & Stable\nPerformance", RedBright, Modifier.weight(1f))
+            TrustPill(Icons.Default.Public, "Official\nPlatform", LightPink, Modifier.weight(1f))
           }
         }
 
@@ -490,8 +488,8 @@ private fun LandingTopBar(
           .minimumInteractiveComponentSize()
           .size(48.dp)
           .clip(CircleShape)
-          .background(Color(0xFF0E255C))
-          .border(1.2.dp, GoldVibrant.copy(alpha = 0.7f), CircleShape)
+          .background(BlackCard)
+          .border(1.2.dp, RedBorder, CircleShape)
           .testTag("apk_download_back_button"),
     ) {
       Icon(
@@ -507,7 +505,7 @@ private fun LandingTopBar(
       Text(
         text = buildAnnotatedString {
           withStyle(SpanStyle(color = Color.White)) { append("PNP ") }
-          withStyle(SpanStyle(color = GoldVibrant)) { append("PAY") }
+          withStyle(SpanStyle(color = RedBright)) { append("PAY") }
         },
         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic),
         maxLines = 1,
@@ -515,7 +513,7 @@ private fun LandingTopBar(
       Text(
         text = "Official APK Download",
         style = MaterialTheme.typography.labelSmall,
-        color = Color(0xFFBFDBFE),
+        color = LightPink,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -524,12 +522,12 @@ private fun LandingTopBar(
     Surface(
       shape = RoundedCornerShape(50),
       color = Color.Transparent,
-      border = BorderStroke(1.2.dp, GoldShimmer),
+      border = BorderStroke(1.2.dp, LightPink),
       modifier =
         Modifier
           .heightIn(min = 48.dp)
           .clip(RoundedCornerShape(50))
-          .background(GoldButtonBrush)
+          .background(RedButtonBrush)
           .clickable(onClick = onDownloadApk)
           .testTag("apk_download_header_cta"),
     ) {
@@ -540,14 +538,14 @@ private fun LandingTopBar(
         Icon(
           imageVector = Icons.Default.Download,
           contentDescription = "Download APK",
-          tint = NavyMidnight,
+          tint = Color.White,
           modifier = Modifier.size(16.dp),
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(
           text = "Download APK",
           style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-          color = NavyMidnight,
+          color = Color.White,
           maxLines = 1,
         )
       }
@@ -568,20 +566,20 @@ private fun HeroCopyAndChecklist(modifier: Modifier = Modifier) {
           fontWeight = FontWeight.Black,
           fontStyle = FontStyle.Italic,
         ),
-      color = GoldShimmer,
+      color = Color.White,
       modifier = Modifier.testTag("apk_download_welcome_title"),
     )
 
     Text(
       text = "Your Money. Your Rewards. Your Future.",
       style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-      color = GoldVibrant,
+      color = RedBright,
     )
 
     Surface(
       shape = RoundedCornerShape(50),
-      color = Color(0xFF0A2056),
-      border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.7f)),
+      color = BlackCard,
+      border = BorderStroke(1.dp, RedBorder),
     ) {
       Text(
         text = "Trusted Earning & Payment Platform",
@@ -611,13 +609,13 @@ private fun HeroCopyAndChecklist(modifier: Modifier = Modifier) {
             Modifier
               .size(20.dp)
               .clip(CircleShape)
-              .background(GoldVibrant),
+              .background(RedBright),
           contentAlignment = Alignment.Center,
         ) {
           Icon(
             imageVector = Icons.Default.Check,
             contentDescription = null,
-            tint = NavyMidnight,
+            tint = Color.White,
             modifier = Modifier.size(13.dp),
           )
         }
@@ -642,11 +640,11 @@ private fun Smartphone3DShowcase(modifier: Modifier = Modifier) {
       val cy = size.height * 0.48f
       val globeRadius = size.height * 0.40f
 
-      // Glowing Royal Blue Globe backdrop
+      // Glowing Crimson Globe backdrop
       drawCircle(
         brush =
           Brush.radialGradient(
-            colors = listOf(Color(0xFF1D4ED8), Color(0xFF0B256B), Color.Transparent),
+            colors = listOf(RedPremium.copy(alpha = 0.55f), Color(0xFF45000C), Color.Transparent),
             center = Offset(cx, cy),
             radius = globeRadius * 1.35f,
           ),
@@ -654,19 +652,19 @@ private fun Smartphone3DShowcase(modifier: Modifier = Modifier) {
         center = Offset(cx, cy),
       )
       drawCircle(
-        color = CyanGlow.copy(alpha = 0.28f),
+        color = RedBright.copy(alpha = 0.35f),
         radius = globeRadius,
         center = Offset(cx, cy),
         style = Stroke(width = 1.5.dp.toPx()),
       )
       drawOval(
-        color = CyanGlow.copy(alpha = 0.22f),
+        color = RedBright.copy(alpha = 0.25f),
         topLeft = Offset(cx - globeRadius * 0.92f, cy - globeRadius * 0.38f),
         size = Size(globeRadius * 1.84f, globeRadius * 0.76f),
         style = Stroke(width = 1.dp.toPx()),
       )
 
-      // Tilted 3D Smartphone Frame (Metallic Gold Bezel + Midnight Screen)
+      // Tilted 3D Smartphone Frame (Red Bezel + Black Screen)
       val phoneW = size.height * 0.50f
       val phoneH = size.height * 0.80f
       val phoneLeft = cx - phoneW * 0.50f
@@ -675,31 +673,31 @@ private fun Smartphone3DShowcase(modifier: Modifier = Modifier) {
       rotate(degrees = 10f, pivot = Offset(cx, cy)) {
         // 3D depth rim
         drawRoundRect(
-          brush = GoldRim,
+          brush = RedRim,
           topLeft = Offset(phoneLeft - 4.dp.toPx(), phoneTop + 3.dp.toPx()),
           size = Size(phoneW + 8.dp.toPx(), phoneH + 4.dp.toPx()),
           cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
         )
-        // Phone inner dark royal blue screen
+        // Phone inner dark screen
         drawRoundRect(
-          brush = Brush.verticalGradient(listOf(Color(0xFF0A2A7E), Color(0xFF051238), Color(0xFF030A22))),
+          brush = Brush.verticalGradient(listOf(Color(0xFF2B0008), BlackCard, BlackPremium)),
           topLeft = Offset(phoneLeft + 3.dp.toPx(), phoneTop + 5.dp.toPx()),
           size = Size(phoneW - 6.dp.toPx(), phoneH - 10.dp.toPx()),
           cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
         )
         // Crowned Emblem inside screen
-        drawGoldCrown(
+        drawRedCrown(
           centerTop = Offset(cx, phoneTop + phoneH * 0.16f),
           width = phoneW * 0.34f,
           height = phoneH * 0.09f,
         )
         drawCircle(
-          brush = GoldRim,
+          brush = RedRim,
           radius = phoneW * 0.16f,
           center = Offset(cx, phoneTop + phoneH * 0.33f),
           style = Stroke(width = 2.5.dp.toPx()),
         )
-        // Ascending gold bar chart inside screen
+        // Ascending red bar chart inside screen
         val barHeights = listOf(0.08f, 0.12f, 0.16f, 0.21f, 0.27f)
         val startBarX = phoneLeft + phoneW * 0.18f
         val barW = phoneW * 0.10f
@@ -708,7 +706,7 @@ private fun Smartphone3DShowcase(modifier: Modifier = Modifier) {
         barHeights.forEachIndexed { idx, frac ->
           val h = phoneH * frac
           drawRoundRect(
-            brush = Brush.verticalGradient(listOf(GoldShimmer, GoldVibrant, GoldBronze)),
+            brush = Brush.verticalGradient(listOf(LightPink, RedBright, RedGradEnd)),
             topLeft = Offset(startBarX + idx * (barW + gap), baselineY - h),
             size = Size(barW, h),
             cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
@@ -722,14 +720,14 @@ private fun Smartphone3DShowcase(modifier: Modifier = Modifier) {
           }
         drawPath(
           path = arrowPath,
-          color = GoldShimmer,
+          color = LightPink,
           style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round),
         )
       }
 
-      // Orbiting Golden Ring Swoosh
+      // Orbiting Red Ring Swoosh
       drawArc(
-        brush = GoldRim,
+        brush = RedRim,
         startAngle = 15f,
         sweepAngle = 155f,
         useCenter = false,
@@ -738,10 +736,10 @@ private fun Smartphone3DShowcase(modifier: Modifier = Modifier) {
         style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round),
       )
 
-      // Floating Golden Rupee Coins
-      drawFloatingRupeeCoin(Offset(cx - phoneW * 0.78f, cy - phoneH * 0.10f), 16.dp.toPx())
-      drawFloatingRupeeCoin(Offset(cx + phoneW * 0.82f, cy - phoneH * 0.24f), 14.dp.toPx())
-      drawFloatingRupeeCoin(Offset(cx - phoneW * 0.56f, cy - phoneH * 0.36f), 12.dp.toPx())
+      // Floating Red Coins
+      drawFloatingCoin(Offset(cx - phoneW * 0.78f, cy - phoneH * 0.10f), 16.dp.toPx())
+      drawFloatingCoin(Offset(cx + phoneW * 0.82f, cy - phoneH * 0.24f), 14.dp.toPx())
+      drawFloatingCoin(Offset(cx - phoneW * 0.56f, cy - phoneH * 0.36f), 12.dp.toPx())
     }
 
     // "PNP PAY" centered label overlay inside phone
@@ -757,15 +755,15 @@ private fun Smartphone3DShowcase(modifier: Modifier = Modifier) {
       Text(
         text = "Earn • Play • Withdraw",
         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-        color = GoldShimmer,
+        color = LightPink,
       )
     }
 
     // Bottom-Right 100% SAFE & SECURE Seal
     Surface(
       shape = CircleShape,
-      color = Color(0xFF0A1D4E),
-      border = BorderStroke(2.dp, GoldVibrant),
+      color = BlackCard,
+      border = BorderStroke(2.dp, RedBright),
       modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
     ) {
       Column(
@@ -775,7 +773,7 @@ private fun Smartphone3DShowcase(modifier: Modifier = Modifier) {
         Text(
           text = "100%",
           style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
-          color = GoldVibrant,
+          color = RedBright,
         )
         Text(
           text = "SAFE &\nSECURE",
@@ -796,14 +794,14 @@ private fun CashbackHighlightCard(
   Surface(
     shape = RoundedCornerShape(18.dp),
     color = Color.Transparent,
-    border = BorderStroke(1.8.dp, GoldRim),
+    border = BorderStroke(1.8.dp, RedRim),
     modifier = modifier.testTag("apk_download_cashback_card"),
   ) {
     Column(
       modifier =
         Modifier
           .fillMaxWidth()
-          .background(Brush.verticalGradient(listOf(Color(0xFF064E3B), Color(0xFF022C22))))
+          .background(Brush.verticalGradient(listOf(Color(0xFF45000C), BlackPremium)))
           .padding(horizontal = 10.dp, vertical = 12.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -816,7 +814,7 @@ private fun CashbackHighlightCard(
       Text(
         text = "₹$cashbackNumber",
         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black),
-        color = Color(0xFF86EFAC),
+        color = RedBright,
       )
       Text(
         text = "Cashback ₹$cashbackNumber INR",
@@ -826,12 +824,12 @@ private fun CashbackHighlightCard(
       )
       Surface(
         shape = RoundedCornerShape(6.dp),
-        color = GoldVibrant,
+        color = RedPremium,
       ) {
         Text(
           text = "Earn More, Every Task",
           style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = 10.sp),
-          color = NavyMidnight,
+          color = Color.White,
           modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -849,14 +847,14 @@ private fun UsdtRateHighlightCard(
   Surface(
     shape = RoundedCornerShape(18.dp),
     color = Color.Transparent,
-    border = BorderStroke(1.8.dp, GoldRim),
+    border = BorderStroke(1.8.dp, RedRim),
     modifier = modifier.testTag("apk_download_usdt_card"),
   ) {
     Column(
       modifier =
         Modifier
           .fillMaxWidth()
-          .background(Brush.verticalGradient(listOf(Color(0xFF172554), Color(0xFF0B1538))))
+          .background(Brush.verticalGradient(listOf(BlackCard, Color(0xFF3A000A))))
           .padding(horizontal = 10.dp, vertical = 12.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -869,7 +867,7 @@ private fun UsdtRateHighlightCard(
       Text(
         text = "₹$usdtRateInt",
         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black),
-        color = GoldVibrant,
+        color = RedBright,
       )
       Text(
         text = "1 USDT = ₹$usdtRateInt INR",
@@ -879,12 +877,12 @@ private fun UsdtRateHighlightCard(
       )
       Surface(
         shape = RoundedCornerShape(6.dp),
-        color = GoldVibrant,
+        color = RedPremium,
       ) {
         Text(
           text = "Trade Smarter, Earn Bigger",
           style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = 10.sp),
-          color = NavyMidnight,
+          color = Color.White,
           modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -902,8 +900,8 @@ private fun FeatureTile(
 ) {
   Surface(
     shape = RoundedCornerShape(14.dp),
-    color = Color(0xFF0A2056),
-    border = BorderStroke(1.2.dp, CyanGlow.copy(alpha = 0.65f)),
+    color = BlackCard,
+    border = BorderStroke(1.2.dp, RedBorder.copy(alpha = 0.70f)),
     modifier = modifier,
   ) {
     Column(
@@ -916,14 +914,14 @@ private fun FeatureTile(
           Modifier
             .size(34.dp)
             .clip(CircleShape)
-            .background(Color(0xFF112D75))
-            .border(1.dp, GoldVibrant, CircleShape),
+            .background(RedDark)
+            .border(1.dp, RedBright, CircleShape),
         contentAlignment = Alignment.Center,
       ) {
         Icon(
           imageVector = icon,
           contentDescription = null,
-          tint = GoldVibrant,
+          tint = Color.White,
           modifier = Modifier.size(18.dp),
         )
       }
@@ -968,18 +966,18 @@ private fun TrustPill(
 private fun CrownedLogoMark(modifier: Modifier = Modifier) {
   Box(modifier = modifier, contentAlignment = Alignment.Center) {
     Canvas(modifier = Modifier.fillMaxSize()) {
-      drawGoldCrown(
+      drawRedCrown(
         centerTop = Offset(size.width * 0.5f, 1.dp.toPx()),
         width = size.width * 0.58f,
         height = size.height * 0.24f,
       )
       drawCircle(
-        brush = Brush.verticalGradient(listOf(RoyalBlueBright, RoyalBlueMid)),
+        brush = Brush.verticalGradient(listOf(RedGradStart, RedGradEnd)),
         radius = size.width * 0.38f,
         center = Offset(size.width * 0.5f, size.height * 0.62f),
       )
       drawCircle(
-        brush = GoldRim,
+        brush = RedRim,
         radius = size.width * 0.38f,
         center = Offset(size.width * 0.5f, size.height * 0.62f),
         style = Stroke(width = 1.8.dp.toPx()),
@@ -988,13 +986,13 @@ private fun CrownedLogoMark(modifier: Modifier = Modifier) {
     Text(
       text = "P",
       style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic),
-      color = GoldShimmer,
+      color = Color.White,
       modifier = Modifier.padding(top = 8.dp),
     )
   }
 }
 
-private fun DrawScope.drawGoldCrown(
+private fun DrawScope.drawRedCrown(
   centerTop: Offset,
   width: Float,
   height: Float,
@@ -1010,21 +1008,21 @@ private fun DrawScope.drawGoldCrown(
       lineTo(centerTop.x + width * 0.45f, centerTop.y + height)
       close()
     }
-  drawPath(path = path, brush = GoldRim)
-  drawPath(path = path, color = GoldBronze, style = Stroke(width = 1.dp.toPx(), join = StrokeJoin.Round))
+  drawPath(path = path, brush = RedRim)
+  drawPath(path = path, color = RedGradEnd, style = Stroke(width = 1.dp.toPx(), join = StrokeJoin.Round))
 }
 
-private fun DrawScope.drawFloatingRupeeCoin(
+private fun DrawScope.drawFloatingCoin(
   center: Offset,
   radius: Float,
 ) {
   drawCircle(
-    brush = Brush.verticalGradient(listOf(GoldShimmer, GoldVibrant, GoldBronze)),
+    brush = Brush.verticalGradient(listOf(LightPink, RedBright, RedGradEnd)),
     radius = radius,
     center = center,
   )
   drawCircle(
-    color = GoldShimmer,
+    color = LightPink,
     radius = radius * 0.78f,
     center = center,
     style = Stroke(width = 1.2.dp.toPx()),

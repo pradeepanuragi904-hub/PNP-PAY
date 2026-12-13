@@ -58,9 +58,11 @@ import com.example.ui.components.PnpTopBar
 import com.example.ui.components.formatInr
 import com.example.ui.i18n.localizedLabel
 import com.example.ui.i18n.t
+import com.example.ui.theme.BlackCard
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.PnpError
 import com.example.ui.theme.PnpErrorBg
+import com.example.ui.theme.RedBorder
 import com.example.ui.theme.TurqBackground
 import com.example.ui.theme.TurqBackgroundSecondary
 import com.example.ui.theme.TurqBorder
@@ -74,6 +76,7 @@ import com.example.ui.theme.TurqSuccess
 import com.example.ui.theme.TurqSuccessBg
 import com.example.ui.theme.TurqTextPrimary
 import com.example.ui.theme.TurqTextSecondary
+import com.example.ui.theme.WhiteText
 
 private const val THIRTY_DAYS_MILLIS = 30L * 24L * 60L * 60L * 1000L
 
@@ -382,11 +385,11 @@ private fun BuyOrderCard(
       OutlinedButton(
         onClick = { onCopyPaymentCode(order.paymentCode) },
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, TurqPrimary),
+        border = BorderStroke(1.dp, RedBorder),
         colors =
           ButtonDefaults.outlinedButtonColors(
-            containerColor = TurqCardWhite,
-            contentColor = TurqIcon,
+            containerColor = BlackCard,
+            contentColor = WhiteText,
           ),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
         modifier = Modifier.heightIn(min = 38.dp).testTag("buy_order_copy_${order.id}"),

@@ -108,11 +108,18 @@ import com.example.ui.theme.TurqSuccessBg
 import com.example.ui.theme.TurqTextPrimary
 import com.example.ui.theme.TurqTextSecondary
 
-private val WithdrawBoltGreen = Color(0xFF1565D8)
-private val WithdrawEditBlue = Color(0xFF0D47A1)
-private val WithdrawOptionSelectedBg = Color(0xFFEFF6FF)
-private val WithdrawOptionUnselectedBg = Color(0xFFF8FAFF)
-private val WithdrawStatusBannerBg = Color(0xFFEFF6FF)
+import com.example.ui.theme.BlackCard
+import com.example.ui.theme.LightRedBackground
+import com.example.ui.theme.RedBorder
+import com.example.ui.theme.RedDark
+import com.example.ui.theme.RedPremium
+import com.example.ui.theme.WhiteText
+
+private val WithdrawBoltGreen = RedPremium
+private val WithdrawEditBlue = RedDark
+private val WithdrawOptionSelectedBg = LightRedBackground
+private val WithdrawOptionUnselectedBg = Color(0xFFFFFAFA)
+private val WithdrawStatusBannerBg = LightRedBackground
 private val TronGreen = Color(0xFF22A06B)
 private val BscGold = Color(0xFFF3BA2F)
 private val EthIndigo = Color(0xFF627EEA)
@@ -1018,8 +1025,8 @@ private fun WithdrawalRequestDialog(
     dismissButton = {
       OutlinedButton(
         onClick = onDismiss,
-        border = BorderStroke(1.dp, TurqPrimary),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = TurqIcon),
+        border = BorderStroke(1.dp, RedBorder),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = BlackCard, contentColor = WhiteText),
         modifier = Modifier.heightIn(min = 48.dp),
       ) {
         Text(t("Cancel", "रद्द करें"))
@@ -1048,7 +1055,7 @@ private fun WalletCoinsIllustration(modifier: Modifier = Modifier) {
     )
     // Clasp strap
     drawRoundRect(
-      color = Color(0xFF0D47A1),
+      color = BlackCard,
       topLeft = Offset(w * 0.58f, h * 0.45f),
       size = Size(w * 0.32f, h * 0.22f),
       cornerRadius = CornerRadius(w * 0.11f, w * 0.11f),
